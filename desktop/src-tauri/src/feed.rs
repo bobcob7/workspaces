@@ -2,17 +2,13 @@
 //! workspace on this machine, and which of its items are new enough to alert.
 
 use crate::mail::Pace;
-use crate::model::Entry;
-use crate::runner::{parse_json, ws_error, AppError, Runner};
+use crate::runner::{AppError, Runner};
 use crate::tray::attention::{truncate, Attention, Event};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncRead, AsyncReadExt};
-use tokio::process::Command;
 
 /// The file in the app's data folder that keeps what has been seen.
 pub const FILE_NAME: &str = "feed-seen.json";
@@ -32,6 +28,11 @@ pub struct FeedItem {
     pub id: String,
     pub workspace: String,
     pub workspace_name: String,
+    /// The loop's name, for `loop_blocked`; "" otherwise.
+    #[serde(rename = "loop")]
+    pub loop_name: String,
+    /// The parent workspace's name, for `via` "child"; "" otherwise.
+    pub parent_name: String,
     #[serde(rename = "type")]
     pub kind: String,
     pub via: String,
@@ -103,7 +104,7 @@ impl Seen {
 
 /// The next `Seen`, and an event for each open item that isn't quiet and
 /// hasn't been seen.
-pub fn step(seen: &Seen, feed: &Feed, entries: &[Entry]) -> (Seen, Vec<Event>) {
+pub fn step(seen: &Seen, feed: &Feed) -> (Seen, Vec<Event>) {
     let known: BTreeSet<&str> = seen.0.iter().map(String::as_str).collect();
     let mut current = Vec::new();
     let mut events = Vec::new();
@@ -120,14 +121,16 @@ pub fn step(seen: &Seen, feed: &Feed, entries: &[Entry]) -> (Seen, Vec<Event>) {
         }
         current.push(item.id.as_str());
     }
-    locate(&mut events, entries);
     (seen.with(current.into_iter()), events)
 }
 
 /// What an item asks of the person; None for a type this app doesn't know.
 fn attention(item: &FeedItem) -> Option<Attention> {
     Some(match item.kind.as_str() {
-        "question" if item.via == "child" => Attention::ChildAsks,
+        // Without the parent's name, the child is named as the one asking.
+        "question" if item.via == "child" && !clean(&item.parent_name).is_empty() => {
+            Attention::ChildAsks
+        }
         "question" => Attention::Asks,
         "approval" => Attention::NeedsInput,
         "message" => Attention::Told,
@@ -140,42 +143,43 @@ fn attention(item: &FeedItem) -> Option<Attention> {
 
 /// The event of an item, keyed by its workspace id: the key of a local entry.
 fn event(item: &FeedItem, attention: Attention) -> Event {
-    let name = clean(&item.workspace_name);
+    let named = match attention {
+        Attention::LoopItem => &item.loop_name,
+        Attention::ChildAsks => &item.parent_name,
+        _ => &item.workspace_name,
+    };
+    let name = [named, &item.workspace_name, &item.workspace]
+        .into_iter()
+        .map(|text| clean(text))
+        .find(|text| !text.is_empty())
+        .unwrap_or_default();
     Event {
         key: item.workspace.clone(),
-        name: if name.is_empty() {
-            clean(&item.workspace)
-        } else {
-            name
-        },
+        name,
         snippet: clean(&item.title),
         attention,
         item: Some(item.id.clone()),
     }
 }
 
-/// Names each loop run's event after its loop, from the listing.
-pub fn locate(events: &mut [Event], entries: &[Entry]) {
-    for event in events {
-        if event.attention != Attention::LoopItem {
-            continue;
-        }
-        let run = entries
-            .iter()
-            .find(|entry| entry.environment == "local" && entry.key == event.key)
-            .and_then(|entry| entry.loop_run.as_ref());
-        if let Some(run) = run {
-            event.name = clean(&run.loop_name);
-        }
+/// The event that says the feed can't be read, so no item will alert.
+fn unreadable() -> Event {
+    Event {
+        key: String::new(),
+        name: "Inbox".to_string(),
+        snippet: String::new(),
+        attention: Attention::FeedUnreadable,
+        item: Some("feed-unreadable".to_string()),
     }
 }
 
 /// The workspaces with an open question, whose agents' own "needs input" and
-/// "done" would alert a second time.
+/// "done" would alert a second time. A quiet question never alerts, so it
+/// stands in for nothing.
 pub fn asking(feed: &Feed) -> BTreeSet<String> {
     feed.items
         .iter()
-        .filter(|item| item.open && item.kind == "question")
+        .filter(|item| item.open && !item.quiet && item.kind == "question")
         .map(|item| item.workspace.clone())
         .collect()
 }
@@ -207,7 +211,9 @@ const TIMING: Timing = Timing {
 };
 
 /// Runs until `publish` returns false, or `ws` turns out to have no feed.
-/// `publish` gets every answer, with the events of its new items.
+/// `publish` gets every answer, with the events of its new items. When an
+/// answer can't be read, it gets an empty feed and an event saying so, once
+/// until a later answer is read.
 pub async fn watch_forever(
     runner: Runner,
     seen_file: Option<PathBuf>,
@@ -225,6 +231,7 @@ async fn watch(
     let mut seen = seen_file.as_deref().and_then(Seen::load);
     let mut version = String::new();
     let mut quick = 0u32;
+    let mut told_unreadable = false;
     loop {
         let started = Instant::now();
         let feed = match fetch(&runner, &version, timing.call).await {
@@ -238,13 +245,21 @@ async fn watch(
             }
             Err(err) => {
                 eprintln!("feed: watching failed: {}: {}", err.code, err.message);
+                if err.code == "unexpected_output" && !told_unreadable {
+                    told_unreadable = true;
+                    // The empty feed also forgets who was asking.
+                    if !publish(&Feed::default(), &[unreadable()]) {
+                        return;
+                    }
+                }
                 tokio::time::sleep(timing.retry).await;
                 continue;
             }
         };
+        told_unreadable = false;
         // With nothing to compare to, this is the first run: nothing is new.
         let (next, events) = match &seen {
-            Some(seen) => step(seen, &feed, &[]),
+            Some(seen) => step(seen, &feed),
             None => (Seen::all(&feed), Vec::new()),
         };
         if !publish(&feed, &events) {
@@ -288,66 +303,17 @@ fn feed_args(version: &str) -> Vec<String> {
     args
 }
 
-/// One `ws message feed` call. `Runner` reads all a program prints, so this
-/// runs `ws` itself to stop at OUTPUT_MAX.
+/// One `ws message feed` call.
 async fn fetch(runner: &Runner, version: &str, limit: Duration) -> Result<Feed, AppError> {
-    let failed = |err: std::io::Error| match err.kind() {
-        std::io::ErrorKind::NotFound => AppError::new(
-            "ws_missing",
-            format!("`ws` isn't on PATH ({})", runner.path()),
-        ),
-        _ => AppError::new("internal", format!("running ws: {err}")),
-    };
-    let mut child = Command::new("ws")
-        .args(feed_args(version))
-        .env("PATH", runner.path())
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(failed)?;
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
-    let finished = async {
-        let (out, err) = tokio::try_join!(read_capped(stdout), read_capped(stderr))?;
-        let status = child.wait().await.map_err(failed)?;
-        Ok::<_, AppError>((status, out, err))
-    };
-    let (status, out, err) = tokio::time::timeout(limit, finished)
+    runner
+        .ws_json_capped(&feed_args(version), limit, OUTPUT_MAX)
         .await
-        .map_err(|_| AppError::new("ws_timeout", "ws message feed didn't finish"))??;
-    if !status.success() {
-        return Err(ws_error(String::from_utf8_lossy(&err).trim()));
-    }
-    parse_json(&out, "ws")
-}
-
-/// All of `source`, or an error once it has given more than OUTPUT_MAX.
-async fn read_capped(source: Option<impl AsyncRead + Unpin>) -> Result<Vec<u8>, AppError> {
-    let mut out = Vec::new();
-    if let Some(source) = source {
-        // A read error ends the output; the exit status says how it went.
-        let _ = source
-            .take(OUTPUT_MAX as u64 + 1)
-            .read_to_end(&mut out)
-            .await;
-    }
-    if out.len() > OUTPUT_MAX {
-        return Err(AppError::new(
-            "unexpected_output",
-            format!("ws printed more than {OUTPUT_MAX} bytes"),
-        ));
-    }
-    Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Status, WsLoopRun};
     use crate::test_support::{scripted_ws, ws_calls};
-    use crate::tray::attention::testing::entry;
 
     fn item(id: &str, kind: &str) -> FeedItem {
         FeedItem {
@@ -376,7 +342,7 @@ mod tests {
     #[test]
     fn step_raises_an_open_item_once() {
         let feed = feed(vec![item("m-1", "question")]);
-        let (seen, events) = step(&Seen::default(), &feed, &[]);
+        let (seen, events) = step(&Seen::default(), &feed);
         assert_eq!(
             events,
             vec![Event {
@@ -387,7 +353,7 @@ mod tests {
                 item: Some("m-1".to_string()),
             }]
         );
-        assert!(step(&seen, &feed, &[]).1.is_empty());
+        assert!(step(&seen, &feed).1.is_empty());
     }
 
     #[test]
@@ -401,7 +367,7 @@ mod tests {
             ..item("m-2", "question")
         };
         let items = vec![quiet, closed, item("m-3", "from_the_future")];
-        let (seen, events) = step(&Seen::default(), &feed(items), &[]);
+        let (seen, events) = step(&Seen::default(), &feed(items));
         assert!(events.is_empty());
         assert_eq!(seen, Seen::default());
     }
@@ -410,6 +376,7 @@ mod tests {
     fn step_maps_each_type() {
         let child = FeedItem {
             via: "child".to_string(),
+            parent_name: "Parent".to_string(),
             ..item("m-1", "question")
         };
         let items = vec![
@@ -420,7 +387,7 @@ mod tests {
             item("m-5", "blocked_action"),
             item("m-6", "untrusted"),
         ];
-        let got: Vec<Attention> = step(&Seen::default(), &feed(items), &[])
+        let got: Vec<Attention> = step(&Seen::default(), &feed(items))
             .1
             .iter()
             .map(|e| e.attention)
@@ -439,18 +406,40 @@ mod tests {
     }
 
     #[test]
-    fn step_names_a_loop_run_after_its_loop() {
-        let mut run = entry("w1", Status::NeedsInput);
-        run.loop_run = Some(WsLoopRun {
-            loop_name: "deps-bump".to_string(),
-            attention: Some("blocked".to_string()),
-        });
-        let (_, events) = step(
-            &Seen::default(),
-            &feed(vec![item("m-1", "loop_blocked")]),
-            &[run],
+    fn step_names_a_loop_item_and_a_childs_question_after_their_fields() {
+        let items = r#"[
+            {"id":"m-1","workspace":"w1","workspace_name":"run-7","type":"loop_blocked",
+             "loop":"deps-bump","parent_name":"","open":true},
+            {"id":"m-2","workspace":"w2","workspace_name":"t1-impl","type":"question",
+             "via":"child","loop":"","parent_name":"Fix login","open":true}
+        ]"#;
+        let items: Vec<FeedItem> = serde_json::from_str(items).unwrap();
+        let (_, events) = step(&Seen::default(), &feed(items));
+        let got: Vec<(&str, Attention)> = events
+            .iter()
+            .map(|e| (e.name.as_str(), e.attention))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("deps-bump", Attention::LoopItem),
+                ("Fix login", Attention::ChildAsks),
+            ]
         );
-        assert_eq!(events[0].name, "deps-bump");
+        assert_eq!(events[1].key, "w2", "a tap opens the child");
+    }
+
+    #[test]
+    fn step_without_the_new_fields_names_the_items_own_workspace() {
+        let child = FeedItem {
+            via: "child".to_string(),
+            ..item("m-1", "question")
+        };
+        let items = vec![child, item("m-2", "loop_blocked")];
+        let (_, events) = step(&Seen::default(), &feed(items));
+        assert_eq!(events[0].attention, Attention::Asks);
+        assert_eq!(events[0].name, "Fix login");
+        assert_eq!(events[1].name, "Fix login");
     }
 
     #[test]
@@ -460,7 +449,7 @@ mod tests {
             title: "é".repeat(300),
             ..item("m-1", "question")
         };
-        let (_, events) = step(&Seen::default(), &feed(vec![hostile]), &[]);
+        let (_, events) = step(&Seen::default(), &feed(vec![hostile]));
         assert_eq!(events[0].name, "a[2J b");
         assert_eq!(events[0].snippet.chars().count(), TEXT_MAX);
     }
@@ -470,10 +459,10 @@ mod tests {
         let old: Vec<String> = (0..SEEN_MAX).map(|i| format!("old-{i}")).collect();
         let seen = Seen::default().with(old.iter().map(String::as_str));
         let open = feed(vec![item("old-499", "question"), item("new", "question")]);
-        let (next, events) = step(&seen, &open, &[]);
+        let (next, events) = step(&seen, &open);
         assert_eq!(ids(&events), ["new"]);
         assert_eq!(next.0.len(), SEEN_MAX);
-        assert!(step(&next, &open, &[]).1.is_empty());
+        assert!(step(&next, &open).1.is_empty());
     }
 
     #[test]
@@ -482,7 +471,12 @@ mod tests {
             workspace: "w2".to_string(),
             ..item("m-2", "message")
         };
-        let got = asking(&feed(vec![item("m-1", "question"), other]));
+        let quiet = FeedItem {
+            workspace: "w3".to_string(),
+            quiet: true,
+            ..item("m-3", "question")
+        };
+        let got = asking(&feed(vec![item("m-1", "question"), other, quiet]));
         assert_eq!(got, BTreeSet::from(["w1".to_string()]));
     }
 
@@ -588,6 +582,46 @@ mod tests {
         let err = fetch(&runner, "", QUICK.call).await.unwrap_err();
         assert_eq!(err.code, "unexpected_output");
         assert!(err.message.contains("more than"), "{}", err.message);
+    }
+
+    #[tokio::test]
+    async fn an_oversized_answer_is_told_once_until_one_is_read() {
+        let data = tempfile::tempdir().unwrap();
+        let big = "head -c 17000000 /dev/zero";
+        let (_dir, runner) = scripted_ws(&[big, big, &answer("a", &[]), big]);
+        let mut got = Vec::new();
+        let publish = |feed: &Feed, events: &[Event]| {
+            assert!(feed.items.is_empty());
+            got.push(
+                ids(events)
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect::<Vec<_>>(),
+            );
+            got.len() < 3
+        };
+        watch(runner, Some(data.path().join(FILE_NAME)), QUICK, publish).await;
+        let told = vec!["feed-unreadable".to_string()];
+        assert_eq!(got, [told.clone(), vec![], told]);
+    }
+
+    #[tokio::test]
+    async fn a_ws_that_returns_at_once_with_nothing_new_is_slowed_down() {
+        let data = tempfile::tempdir().unwrap();
+        let (dir, runner) = scripted_ws(&[&answer("a", &[])]);
+        let timing = Timing {
+            pace: Pace {
+                min_call: Duration::from_secs(10),
+                base: Duration::from_millis(200),
+                max: Duration::from_millis(200),
+            },
+            ..QUICK
+        };
+        let file = Some(data.path().join(FILE_NAME));
+        let watching = watch(runner, file, timing, |_, _| true);
+        let _ = tokio::time::timeout(Duration::from_secs(1), watching).await;
+        let calls = ws_calls(&dir).len();
+        assert!((2..=8).contains(&calls), "{calls} calls in 1 s");
     }
 
     #[test]
