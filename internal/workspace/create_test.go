@@ -76,18 +76,22 @@ func TestStore_Create(t *testing.T) {
 		assert.Equal(t, filepath.Join(e.store.root, ws.ID), ws.Path)
 		assert.Equal(t, testNow(), ws.CreatedAt)
 		assert.Equal(t, []Repo{{
-			ID: "example.test/o/n", Spec: "n", Path: RootRepoPath, Upstream: gittest.URL("o", "n"),
+			ID: "example.test/o/n", Spec: "n", Path: "n", Upstream: gittest.URL("o", "n"),
 			Ref: "main", RefKind: "branch", Commit: e.main,
 		}}, ws.Repos)
 		got, err := readRecord(e.store.recordPath(ws.ID))
 		require.NoError(t, err)
 		assert.Equal(t, ws, got)
 		assert.NoDirExists(t, filepath.Join(e.store.stateOf(ws.ID), "building"))
-		assert.Equal(t, "origin/main", e.gitOut(t, ws.Path, "rev-parse", "--abbrev-ref", "@{upstream}"))
-		assert.DirExists(t, filepath.Join(ws.Path, ".git"))
-		assert.NoDirExists(t, filepath.Join(ws.Path, "n"))
-		assert.True(t, ws.RootRepo())
-		exclude, err := os.ReadFile(filepath.Join(ws.Path, ".git", "info", "exclude"))
+		assert.Equal(t, "origin/main", e.gitOut(t, filepath.Join(ws.Path, "n"), "rev-parse", "--abbrev-ref", "@{upstream}"))
+		assert.DirExists(t, filepath.Join(ws.Path, "n", ".git"))
+		assert.NoDirExists(t, filepath.Join(ws.Path, ".git"))
+		assert.False(t, ws.RootRepo())
+		assert.Equal(t, ".", ws.SessionDir)
+		assert.Equal(t, layoutVersion, ws.Version)
+		assert.Equal(t, ws.Path, ws.TrustDir())
+		assert.Equal(t, filepath.Join(ws.Path, "n"), ws.OneRepoDir())
+		exclude, err := os.ReadFile(filepath.Join(ws.Path, "n", ".git", "info", "exclude"))
 		require.NoError(t, err)
 		for _, line := range WSExcludes {
 			assert.Contains(t, string(exclude), line+"\n")
@@ -289,8 +293,8 @@ func TestStore_Create(t *testing.T) {
 		for _, name := range []string{"a", "b"} {
 			ws, err := createUnlocked(t, e.store, CreateOptions{Name: name, Specs: mustSpecs(t, "n@feat")})
 			require.NoError(t, err)
-			e.gitOut(t, ws.Path, "commit", "-q", "--allow-empty", "-m", "work in "+name)
-			paths = append(paths, ws.Path)
+			e.gitOut(t, ws.OneRepoDir(), "commit", "-q", "--allow-empty", "-m", "work in "+name)
+			paths = append(paths, ws.OneRepoDir())
 		}
 		a := e.gitOut(t, paths[0], "rev-parse", "HEAD")
 		b := e.gitOut(t, paths[1], "rev-parse", "HEAD")
@@ -327,6 +331,18 @@ func okGit() *gitRunnerMock {
 }
 
 func TestStore_resolveAll(t *testing.T) {
+	t.Run("a repo named like one of ws's folders", func(t *testing.T) {
+		for _, name := range []string{".ws-artifacts", ".ws-wiki", ".ws-out", ".ws-context", ".WS-Out", ".claude", ".CLAUDE"} {
+			s := newTestStore(t, nil, fakeCache())
+			_, err := s.resolveAll(t.Context(), mustSpecs(t, name), false)
+			assert.ErrorIs(t, err, ErrSpecConflict, name)
+		}
+	})
+	t.Run("another repo with a leading dot", func(t *testing.T) {
+		s := newTestStore(t, nil, fakeCache())
+		_, err := s.resolveAll(t.Context(), mustSpecs(t, ".github"), false)
+		assert.NoError(t, err)
+	})
 	t.Run("keeps spec order", func(t *testing.T) {
 		s := newTestStore(t, nil, fakeCache())
 		targets, err := s.resolveAll(t.Context(), mustSpecs(t, "a", "o/b"), false)
@@ -549,6 +565,19 @@ func TestStore_build(t *testing.T) {
 	})
 }
 
+func TestStore_build_excludeFile(t *testing.T) {
+	t.Parallel()
+	// The mocked git stands in for a clone that leaves .git/info unusable.
+	g := &gitRunnerMock{RunFunc: func(_ context.Context, dir string, _ ...string) ([]byte, error) {
+		writeFile(t, filepath.Join(dir, ".git", "info"), "not a directory")
+		return nil, nil
+	}}
+	s := newTestStore(t, g, fakeCache())
+	_, err := createUnlocked(t, s, CreateOptions{Specs: mustSpecs(t, "a@main")})
+	require.ErrorContains(t, err, "excluding ws's files from example.test/o/a")
+	assertNothingCreated(t, s)
+}
+
 func TestStore_addRepo(t *testing.T) {
 	newTarget := func(t *testing.T, s *Store) target {
 		t.Helper()
@@ -558,29 +587,14 @@ func TestStore_addRepo(t *testing.T) {
 	}
 	t.Run("records the resolved repo", func(t *testing.T) {
 		s := newTestStore(t, okGit(), fakeCache())
-		r, err := s.addRepo(t.Context(), t.TempDir(), new(newTarget(t, s)), false, false)
+		r, err := s.addRepo(t.Context(), t.TempDir(), new(newTarget(t, s)), false)
 		require.NoError(t, err)
 		assert.Equal(t, Repo{ID: "example.test/o/a", Spec: "a@main", Path: "a", Upstream: "https://example.test/o/a.git", Ref: "main", RefKind: "branch", Commit: "abc"}, r)
-	})
-	t.Run("a root repo is recorded at the workspace itself", func(t *testing.T) {
-		s := newTestStore(t, okGit(), fakeCache())
-		r, err := s.addRepo(t.Context(), t.TempDir(), new(newTarget(t, s)), false, true)
-		require.NoError(t, err)
-		assert.Equal(t, RootRepoPath, r.Path)
-	})
-	t.Run("a root repo whose exclude file can't be written", func(t *testing.T) {
-		s := newTestStore(t, okGit(), fakeCache())
-		dir := t.TempDir()
-		writeFile(t, filepath.Join(dir, ".git", "info"), "not a directory")
-		r, err := s.addRepo(t.Context(), dir, new(newTarget(t, s)), false, true)
-		require.Error(t, err)
-		require.ErrorContains(t, err, "excluding ws's files from example.test/o/a")
-		assert.Equal(t, Repo{}, r)
 	})
 	t.Run("offline doesn't touch upstream", func(t *testing.T) {
 		c := fakeCache()
 		s := newTestStore(t, okGit(), c)
-		_, err := s.addRepo(t.Context(), t.TempDir(), new(newTarget(t, s)), true, false)
+		_, err := s.addRepo(t.Context(), t.TempDir(), new(newTarget(t, s)), true)
 		require.NoError(t, err)
 		assert.Empty(t, c.FetchCalls())
 		assert.Empty(t, c.AddCalls())
@@ -589,13 +603,13 @@ func TestStore_addRepo(t *testing.T) {
 		c := fakeCache()
 		c.ResolveRefFunc = func(context.Context, repo.ID, string) (cache.Ref, error) { return cache.Ref{}, cache.ErrRefNotFound }
 		s := newTestStore(t, okGit(), c)
-		_, err := s.addRepo(t.Context(), t.TempDir(), new(newTarget(t, s)), false, false)
+		_, err := s.addRepo(t.Context(), t.TempDir(), new(newTarget(t, s)), false)
 		assert.ErrorIs(t, err, cache.ErrRefNotFound)
 	})
 	t.Run("clone failure", func(t *testing.T) {
 		g := &gitRunnerMock{RunFunc: func(context.Context, string, ...string) ([]byte, error) { return nil, errTest }}
 		s := newTestStore(t, g, fakeCache())
-		_, err := s.addRepo(t.Context(), t.TempDir(), new(newTarget(t, s)), false, false)
+		_, err := s.addRepo(t.Context(), t.TempDir(), new(newTarget(t, s)), false)
 		require.ErrorIs(t, err, errTest)
 		assert.ErrorContains(t, err, "cloning example.test/o/a")
 	})

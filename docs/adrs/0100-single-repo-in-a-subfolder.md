@@ -1,30 +1,10 @@
 # 0100. A one-repo workspace holds its repo in a subfolder, and its session starts above it
 
-- Status: Proposed. **Deferred** (2026-12-24): not built, and the user has not
-  yet chosen
+- Status: Proposed
 - Date: 2026-12-24
 - Amends: [0091](0091-session-in-workspace-directory.md): replaces D2 for a
   workspace with one repo, and D6's rule for recognising a legacy workspace.
   The rest of 0091 stands.
-
-## Deferred
-
-This is decision 13 of the [spec](../design/notifications/spec.md). It is
-deferred, and nothing below is built. A new one-repo workspace keeps the layout
-of [0091](0091-session-in-workspace-directory.md): the repo is the workspace
-directory. Tasks T5 to T8 of the
-[task list](../design/notifications/tasks.md) are not in the first pull request.
-
-Tests showed:
-
-- With the session above the repo, the repo's `.claude/settings.json` (deny
-  rules included), `env`, hooks and `.mcp.json` never load.
-- `--add-dir` restores none of them, and it needs its own trust entry for the
-  repo.
-- In the current layout, trusting only the workspace directory is enough.
-
-The user has not yet chosen what to do. The text below is the proposal as it was
-written, before these results.
 
 ## Context
 

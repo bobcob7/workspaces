@@ -93,7 +93,7 @@ func fakeShellScript(t *testing.T, dir string) string {
 	script := "#!/bin/sh\n" +
 		"out=" + dir + "\n" +
 		`{ echo "args=$*"; echo "pwd=$(pwd -P)"; echo "WS_ID=$WS_ID"; echo "WS_WORKSPACE=$WS_WORKSPACE";` +
-		` [ -e /dev/fd/3 ] && echo "fd3=open"; [ -d "$WS_WORKSPACE/.git" ] && echo "repo=yes"; } > "$out/out"` + "\n" +
+		` [ -e /dev/fd/3 ] && echo "fd3=open"; [ -d "$WS_WORKSPACE/n/.git" ] && echo "repo=yes"; } > "$out/out"` + "\n" +
 		`touch "$out/started"` + "\n" +
 		`while [ ! -e "$out/go" ]; do sleep 0.02; done` + "\n" +
 		"exit 9\n"
@@ -292,13 +292,14 @@ func TestApp_runShell(t *testing.T) {
 }
 
 func TestApp_shellSession(t *testing.T) {
-	for _, tt := range []struct{ name, path string }{
-		{"runs the shell in the workspace directory, with one repo at the root", workspace.RootRepoPath},
-		{"runs the shell in the workspace directory, with a legacy one repo in a subdirectory", "n"},
+	for _, tt := range []struct{ name, path, sessionDir string }{
+		{"runs the shell in the workspace directory, with one repo at the root", workspace.RootRepoPath, ""},
+		{"runs the shell in the workspace directory, with a legacy one repo in a subdirectory", "n", ""},
+		{"runs the shell in the workspace directory, above its one repo", "n", "."},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newShellEnv(t)
-			e.ws.Repos = []workspace.Repo{{ID: "example.test/o/n", Path: tt.path}}
+			e.ws.SessionDir, e.ws.Repos = tt.sessionDir, []workspace.Repo{{ID: "example.test/o/n", Path: tt.path}}
 			lock, ok, err := lockfile.TryExclusiveLock(e.lockPath)
 			require.NoError(t, err)
 			require.True(t, ok)

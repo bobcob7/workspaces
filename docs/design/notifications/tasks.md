@@ -34,22 +34,16 @@ your task, the sections of [design.md](design.md) it names, and
 
 ## Order
 
-**Decision 13 is deferred, and T5 to T8 are not in PR 1.** Don't start them, and
-don't redesign them. Tests showed that with the session above the repo, the
-repo's `.claude/settings.json` (deny rules included), `env`, hooks and
-`.mcp.json` never load; that `--add-dir` restores none of them and needs its own
-trust entry for the repo; and that trusting only the workspace directory is
-enough in the current layout. The user has not yet chosen what to do.
-
-T25 and T29 build on `StartOptions` fields and `instructions.go` that T6 would
-have added.
+**T6, T7 and T8 are ON HOLD** until the user answers a question about decision
+13 (design.md, section 6). Don't start them, and don't redesign them. PR 1 isn't
+complete without an answer.
 
 Each PR is green on its own (`V-all-go`, `V-all-ui`, `V-all-rust` for what it
 touches) and merges in this order.
 
 | PR and branch | Wave 1 | Wave 2 | Wave 3 | Wave 4 |
 |---|---|---|---|---|
-| 1. `feat/notify` | T1 ∥ T9 (T5 deferred) | T2 ∥ T4 | T3 (T6 deferred) | (T7, T8 deferred) |
+| 1. `feat/notify` | T1 ∥ T5 ∥ T9 | T2 ∥ T4 | T3 ∥ T6 (on hold) | T7 ∥ T8 (on hold) |
 | 2. `feat/notify-mailbox` | T10 | T11 | T12 | T13 ∥ T14 ∥ T15 ∥ T16, then T17 |
 | 3. `feat/notify-inbox` | T18 ∥ T19 | T20 | T21 ∥ T22 | T23 |
 | 4. `feat/notify-questions` | T24 | T25 ∥ T27 | T26 | T28, then T29 |
@@ -59,11 +53,11 @@ touches) and merges in this order.
 | [T1](#t1-check-claude-code-and-record-its-screens) Live checks | **Sonnet** | none | T5, T9 |
 | [T2](#t2-type-only-at-the-input-box) Safe typing | **Sonnet** | T1 | T4 |
 | [T3](#t3-say-that-a-dialog-is-open) Dialog errors | Haiku | T2 | T6 |
-| [T4](#t4-trust-every-workspace) Trust | **Sonnet** | T1 | T2 |
-| [T5](#t5-record-the-session-directory) Record, **DEFERRED** | **Sonnet** | none | T1, T9 |
-| [T6](#t6-start-claude-above-the-repo) Start options, **DEFERRED** | **Sonnet** | T1, T4, T5 | T3 |
-| [T7](#t7-the-ws-runner-reads-the-repos-instructions) Runner, **DEFERRED** | Haiku | T5, T6 | T8 |
-| [T8](#t8-prompts-and-guides-for-the-new-layout) Prompts, guides, **DEFERRED** | Haiku | T3, T6 | T7 |
+| [T4](#t4-trust-every-workspace) Trust | **Sonnet** | T1, T5 | T2 |
+| [T5](#t5-record-the-session-directory) Record | **Sonnet** | none | T1, T9 |
+| [T6](#t6-start-claude-above-the-repo) Start options, **ON HOLD** | **Sonnet** | T1, T4, T5 | T3 |
+| [T7](#t7-the-ws-runner-reads-the-repos-instructions) Runner, **ON HOLD** | Haiku | T5, T6 | T8 |
+| [T8](#t8-prompts-and-guides-for-the-new-layout) Prompts, guides, **ON HOLD** | Haiku | T3, T6 | T7 |
 | [T9](#t9-keep-the-web-password-from-agents) Password | Haiku | none | T1, T5 |
 | [T10](#t10-mail-service-the-person-withdraw-read-and-limits) Service | **Sonnet** | PR 1 | none |
 | [T11](#t11-the-feed-and-the-10-minute-rule) Feed | **Sonnet** | T10 | none |
@@ -298,7 +292,7 @@ Read: design.md, section 5, the last table.
 
 ## T4. Trust every workspace
 
-**Sonnet.** Depends on: T1 (row a must be yes).
+**Sonnet.** Depends on: T1 (row a must be yes), T5.
 
 Read: design.md, section 4; ADR 0101.
 
@@ -347,8 +341,6 @@ change.
 **Verify:** V-claude, V-cli, V-lifetime, V-lint.
 
 ## T5. Record the session directory
-
-**DEFERRED** (decision 13). Not in PR 1.
 
 **Sonnet.** Depends on: none.
 
@@ -399,7 +391,7 @@ func (ws *Workspace) OneRepoDir() string
 
 ## T6. Start Claude above the repo
 
-**DEFERRED** (decision 13). Not in PR 1. Don't start it.
+**ON HOLD** until the user answers a question about decision 13. Don't start it.
 Found in testing, for whoever picks it up (design.md, section 6):
 
 - `--add-dir <repo>` needs a trust entry for the repo folder itself, which `ws`
@@ -454,7 +446,7 @@ workspace with a scratch `WS_CONFIG_DIR` and ask it which folder its repo is in.
 
 ## T7. The `ws` runner reads the repo's instructions
 
-**DEFERRED** with T6. Don't start it.
+**ON HOLD** with T6. Don't start it.
 
 **Haiku.** Depends on: T5, T6.
 
@@ -485,7 +477,7 @@ V-cli, V-lint.
 
 ## T8. Prompts and guides for the new layout
 
-**DEFERRED** with T6. Don't start it.
+**ON HOLD** with T6. Don't start it.
 
 **Haiku.** Depends on: T3, T6.
 

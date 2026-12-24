@@ -878,7 +878,7 @@ func (a *App) startAgent(ctx context.Context, ws *workspace.Workspace, args []st
 
 // agentDir is the directory the session starts in: the workspace's session
 // directory (Workspace.TrustDir), which is the workspace directory except for
-// a one-repo workspace made under ADR 0028, whose session runs in its repo. ws
+// an old one-repo workspace whose session runs in its repo (ADR 0091). ws
 // trusts it in Claude Code first (ADR 0101). A trust ws adds is recorded
 // first, so removing the workspace, on any path, takes it back. The returned
 // error is why trusting failed, for startError. Any failure is also a

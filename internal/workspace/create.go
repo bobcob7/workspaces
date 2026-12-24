@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -97,6 +98,9 @@ func (s *Store) resolveAll(ctx context.Context, specs []repo.Spec, offline bool)
 		if err != nil {
 			return nil, err
 		}
+		if isWSFolder(res.ID.Name) {
+			return nil, fmt.Errorf("%w: %s would be checked out as %q, a folder ws keeps for itself", ErrSpecConflict, res.ID, res.ID.Name)
+		}
 		if prev, ok := seen[res.ID.Name]; ok {
 			if prev == res.ID.String() {
 				return nil, fmt.Errorf("%w: %s is listed twice", ErrSpecConflict, res.ID)
@@ -107,6 +111,16 @@ func (s *Store) resolveAll(ctx context.Context, specs []repo.Spec, offline bool)
 		targets = append(targets, target{spec: *sp, res: res})
 	}
 	return targets, nil
+}
+
+// isWSFolder reports whether name is one of the folders ws writes in a
+// workspace, or .claude, which Claude Code reads as project settings, in any
+// case, as some filesystems ignore it.
+func isWSFolder(name string) bool {
+	if strings.EqualFold(name, ".claude") {
+		return true
+	}
+	return slices.ContainsFunc(WSExcludes, func(e string) bool { return strings.EqualFold(name, strings.Trim(e, "/")) })
 }
 
 func (s *Store) resolve(ctx context.Context, sp *repo.Spec, offline bool) (cache.Resolution, error) {
@@ -184,11 +198,17 @@ func (s *Store) build(ctx context.Context, id string, opts CreateOptions, target
 	}
 	ws := Workspace{ID: id, Name: strings.TrimSpace(opts.Name), Path: s.dir(id), CreatedAt: s.now().UTC().Truncate(time.Second), Hidden: opts.Hidden, Parent: opts.Parent, Environment: s.environmentFor(opts.Parent, opts.Environment)}
 	for i := range targets {
-		r, err := s.addRepo(ctx, building, &targets[i], opts.Offline, len(targets) == 1)
+		r, err := s.addRepo(ctx, building, &targets[i], opts.Offline)
 		if err != nil {
 			return Workspace{}, err
 		}
 		ws.Repos = append(ws.Repos, r)
+	}
+	if len(ws.Repos) == 1 {
+		ws.SessionDir = RootRepoPath
+		if err := writeExclude(filepath.Join(building, ws.Repos[0].Path)); err != nil {
+			return Workspace{}, fmt.Errorf("excluding ws's files from %s: %w", ws.Repos[0].ID, err)
+		}
 	}
 	if err := writeRecord(s.recordPath(id), &ws); err != nil {
 		return Workspace{}, err
@@ -219,9 +239,8 @@ func (s *Store) environmentFor(parentID, environment string) string {
 }
 
 // addRepo brings one repo's cache entry up to date, resolves its ref, and
-// clones it into dir: into dir itself when root (a one-repo workspace,
-// ADR 0091), else into a subdirectory named for the repo.
-func (s *Store) addRepo(ctx context.Context, dir string, t *target, offline, root bool) (Repo, error) {
+// clones it into a subdirectory of dir named for the repo (ADR 0100).
+func (s *Store) addRepo(ctx context.Context, dir string, t *target, offline bool) (Repo, error) {
 	id := t.res.ID
 	if !offline {
 		if err := s.refreshCache(ctx, &t.res); err != nil {
@@ -233,16 +252,8 @@ func (s *Store) addRepo(ctx context.Context, dir string, t *target, offline, roo
 		return Repo{}, err
 	}
 	r := Repo{ID: id.String(), Spec: t.spec.Raw, Path: id.Name, Upstream: t.res.Upstream, Ref: ref.Name, RefKind: string(ref.Kind), Commit: ref.Commit}
-	if root {
-		r.Path = RootRepoPath
-	}
 	if err := s.cloneRepo(ctx, filepath.Join(dir, r.Path), id, &r); err != nil {
 		return Repo{}, fmt.Errorf("cloning %s into the workspace: %w", id, err)
-	}
-	if root {
-		if err := writeExclude(filepath.Join(dir, r.Path)); err != nil {
-			return Repo{}, fmt.Errorf("excluding ws's files from %s: %w", id, err)
-		}
 	}
 	return r, nil
 }
