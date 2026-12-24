@@ -88,8 +88,8 @@ func (a *App) runDaemonRun(ctx context.Context, origin string) error {
 	// daemon never types.
 	typist := mailsvc.NewTypist(store, a.daemonTree(log), sessionTyper{app: a}, time.Now, log)
 	runTypist := func(ctx context.Context) {
-		if err := typist.Run(ctx); err != nil {
-			log.Error("typing notices for late answers", "error", err)
+		if runErr := typist.Run(ctx); runErr != nil {
+			log.ErrorContext(ctx, "typing notices for late answers", "error", runErr)
 		}
 	}
 	err = daemon.Serve(daemon.WithVersion(ctx, a.version), paths, origin, sup, a.daemonEnvironments(log, &localMail{workspaces: a.workspaces, service: svc, store: store, now: a.now}), log,
