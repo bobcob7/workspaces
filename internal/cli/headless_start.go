@@ -262,7 +262,7 @@ func (a *App) newHeadlessRun(st *headlessStarted, rs *runnerStart, ro *role.Role
 			Deny:            slices.Concat(claudehost.DefaultDeny, setting.ClaudeDeny),
 			ApprovalTimeout: headlessApprovalTimeout,
 			IdleExit:        headlessIdleExit,
-			Instructions:    headlessInstructions(rs.Role),
+			Instructions:    withLayout(headlessInstructions(rs.Role), &st.Workspace),
 		},
 	}
 	if ro != nil {
@@ -279,6 +279,15 @@ func headlessInstructions(roleName string) string {
 		return text
 	}
 	return fmt.Sprintf("You are the %s role of a ws machine child.\n%s", roleName, text)
+}
+
+// withLayout is instructions followed by ws's layout sentence for the
+// workspace, when it has one.
+func withLayout(instructions string, ws *workspace.Workspace) string {
+	if layout := sessionInstructions(ws); layout != "" {
+		return instructions + "\n\n" + layout
+	}
+	return instructions
 }
 
 // newUUID is a random (version 4) uuid, in its text form.

@@ -708,6 +708,7 @@ func domainErrorCodes() []struct {
 		{lifetime.ErrSessionElsewhere, codeSessionMismatch},
 		{lifetime.ErrNotAgent, codeWorkspaceNotFound},
 		{claude.ErrSettingsArg, codeUsage},
+		{claude.ErrInstructionsArg, codeUsage},
 		{claude.ErrNotInstalled, codeClaudeMissing},
 		{claude.ErrUntrusted, codeClaudeUntrusted},
 		{claude.ErrTooOld, codeClaudeFailed},
