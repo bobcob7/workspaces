@@ -311,7 +311,7 @@ func TestServiceFeed(t *testing.T) {
 		f.mem.addIn("other", mail.Message{
 			ID: "new", Kind: mail.KindNote, From: mail.Party{Kind: mail.PartyAgent, Workspace: "other"},
 			To: mail.Party{Kind: mail.PartyPerson}, Body: "x",
-		}, mail.StateQueued)
+		}, mail.StateDelivered)
 		assert.Equal(t, []string{"new", "tie-a", "tie-b", "old"}, itemIDs(f.feed(t)))
 	})
 	t.Run("says why an action can't be allowed", func(t *testing.T) {
