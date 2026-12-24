@@ -21,13 +21,13 @@ const closedWords: Readonly<Record<string, string>> = {
   allowed: "Allowed",
 };
 
-/** The row's second line: who, and what kind of thing or how it ended. */
-const meta = (item: FeedItem): string => {
-  const name = plainText(item.workspaceName);
+/** Who, and what kind of thing or how it ended. */
+const summary = (item: FeedItem): string => {
+  const name = askerName(item);
   if (item.open) {
     switch (item.type) {
       case "question":
-        return item.via === "child" ? `${askerName(item)} asks · over 10 minutes` : `${name} asks`;
+        return item.via === "child" ? `${name} asks · over 10 minutes` : `${name} asks`;
       case "message":
         return `${name} · Message`;
       case "approval":
@@ -40,9 +40,29 @@ const meta = (item: FeedItem): string => {
         return name;
     }
   }
-  const delivery = item.answer?.delivery;
-  const pending = delivery === "held" ? "Not delivered yet" : delivery === "waiting" || delivery === "notified" ? "Not picked up yet" : null;
-  return [name, closedWords[item.closed ?? ""], pending].filter(Boolean).join(" · ");
+  return [name, closedWords[item.closed ?? ""]].filter(Boolean).join(" · ");
+};
+
+/** How far the answer of a closed item hasn't got. */
+const pending = ({ open, answer }: FeedItem): string | null => {
+  if (open) {
+    return null;
+  }
+  if (answer?.delivery === "held") {
+    return "Not delivered yet";
+  }
+  return answer?.delivery === "waiting" || answer?.delivery === "notified" ? "Not picked up yet" : null;
+};
+
+/** The row's second line. A narrow list cuts the summary, never the pending delivery. */
+const meta = (item: FeedItem): JSX.Element => {
+  const state = pending(item);
+  return (
+    <span className={styles.meta}>
+      <span className={styles.summary}>{summary(item)}</span>
+      {state !== null && <span className={styles.pending}> · {state}</span>}
+    </span>
+  );
 };
 
 const dot = (item: FeedItem): { readonly status: DotStatus; readonly label: string } => {

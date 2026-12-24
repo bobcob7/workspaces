@@ -16,7 +16,7 @@ const storeWith = (state: FeedState) => {
 const items = [
   feedItem({ id: "old", title: "Older open", createdAt: "2026-10-18T07:00:00Z" }),
   feedItem({ id: "done", title: "Answered one", open: false, closed: "answered", answer: { text: "y", at: "2026-10-18T09:00:00Z", by: "person", delivery: "held", held_reason: "" } }),
-  feedItem({ id: "new", title: "Newer open", via: "child", createdAt: "2026-10-18T08:00:00Z" }),
+  feedItem({ id: "new", title: "Newer open", via: "child", workspaceName: "t1-impl", parentName: "Fix login", createdAt: "2026-10-18T08:00:00Z" }),
   feedItem({ id: "msg", title: "A note", type: "message", createdAt: "2026-10-18T06:00:00Z" }),
 ];
 
@@ -30,6 +30,25 @@ describe("InboxList", () => {
       expect.stringContaining("A noteFix login · Message"),
     ]);
     expect(screen.getByRole("group", { name: "Earlier" })).toHaveTextContent("Fix login · Answered · Not delivered yet");
+  });
+
+  it("names a loop's item after the loop, open or closed", () => {
+    const blocked = { type: "loop_blocked" as const, workspaceName: "loop-deps-bump-1a2b3c4d", loop: "deps-bump" };
+    renderWithStore(
+      <InboxList />,
+      storeWith({ status: "ready", items: [feedItem({ ...blocked, id: "a" }), feedItem({ ...blocked, id: "b", open: false, closed: "read" })] }),
+    );
+    const [open, closed] = screen.getAllByRole("option");
+    expect(open).toHaveTextContent("deps-bump");
+    expect(closed).toHaveTextContent("deps-bump · Read");
+    expect(screen.queryByText(/loop-deps-bump/)).not.toBeInTheDocument();
+  });
+
+  it("keeps the pending delivery apart from the text a narrow row cuts", () => {
+    renderWithStore(<InboxList />, storeWith({ status: "ready", items }));
+    // Its own element, which the styles never shrink.
+    expect(screen.getByText("· Not delivered yet")).toBeInTheDocument();
+    expect(screen.getByText("Fix login · Answered")).toBeInTheDocument();
   });
 
   it("opens the chosen item", async () => {

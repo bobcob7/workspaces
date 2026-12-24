@@ -22,9 +22,53 @@ describe("InboxPane", () => {
     vi.useRealTimers();
   });
 
-  it("says that a linked item which is not in the feed is gone", () => {
-    open([]);
-    expect(screen.getByRole("heading", { name: "This item is no longer here" })).toBeInTheDocument();
+  it("says that a linked item which ws no longer has is gone", async () => {
+    open([], { feedItem: vi.fn(async () => Promise.reject({ code: "no_message", message: "no item" })) });
+    expect(await screen.findByRole("heading", { name: "This item is no longer here" })).toBeInTheDocument();
+  });
+
+  it("shows an item the feed left out", async () => {
+    const closed = feedItem({ title: "Old question", open: false, closed: "withdrawn" });
+    open([], { feedItem: vi.fn(async () => closed) });
+    expect(await screen.findByRole("heading", { name: "Old question" })).toBeInTheDocument();
+  });
+
+  it("offers to try again when a left-out item can't be loaded", async () => {
+    const call = vi.fn(async () => feedItem({ title: "Old question" })).mockRejectedValueOnce({ code: "daemon_unavailable", message: "down" });
+    open([], { feedItem: call });
+    await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("heading", { name: "Old question" })).toBeInTheDocument();
+  });
+
+  it("takes what a large feed left out of an open item from the whole item", async () => {
+    const whole = feedItem({ body: "Which one?", options: ["This", "That"] });
+    open([{ ...whole, body: "", options: [], truncated: true }], { feedItem: vi.fn(async () => whole) });
+    expect(await screen.findByRole("button", { name: "That" })).toBeEnabled();
+    expect(screen.getByText("Which one?")).toBeInTheDocument();
+  });
+
+  it("reads the whole item again for a cut answer that arrives later", async () => {
+    const asked = feedItem({ body: "Long", truncated: true });
+    const answer = { text: "All of it, to the end", at: "2026-10-18T09:00:00Z", by: "person", delivery: "held", held_reason: "Claude is busy." };
+    const whole = { ...asked, truncated: false };
+    const call = vi
+      .fn(async (): Promise<FeedItem> => ({ ...whole, open: false, closed: "answered", answer }))
+      .mockResolvedValueOnce(whole);
+    const store = open([asked], { feedItem: call });
+    expect(await screen.findByText("Long")).toBeInTheDocument();
+    const cut: FeedItem = { ...asked, open: false, closed: "answered", answer: { ...answer, text: "All of it" } };
+    act(() => void store.dispatch(fetchFeed.fulfilled({ status: "ready", items: [cut] }, "req2")));
+    expect(await screen.findByText("All of it, to the end")).toBeInTheDocument();
+    expect(screen.getByText("Claude is busy.")).toBeInTheDocument();
+    expect(call).toHaveBeenCalledTimes(2);
+  });
+
+  it("never marks a child's item read", () => {
+    vi.useFakeTimers();
+    const feedRead = vi.fn(async () => ({ marked: 1, warnings: [] }));
+    open([feedItem({ type: "message", via: "child" })], { feedRead });
+    act(() => void vi.advanceTimersByTime(5000));
+    expect(feedRead).not.toHaveBeenCalled();
   });
 
   it("loads a cut body in full before the buttons are active", async () => {

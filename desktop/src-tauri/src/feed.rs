@@ -418,7 +418,9 @@ pub async fn send_answer(
     Ok(reply)
 }
 
-/// Marks items read (`ws message read`), then takes the feed at once.
+/// Marks items read (`ws message read`), then takes the feed at once. A
+/// child's question isn't addressed to the person, and `ws` marks nothing when
+/// given one, so those are left out.
 pub async fn mark_read(
     runner: &Runner,
     watcher: &Watcher,
@@ -427,8 +429,18 @@ pub async fn mark_read(
     if ids.is_empty() || ids.iter().any(|id| !valid_id(id)) {
         return Err(bad_id());
     }
+    let items = watcher.feed_snapshot().unwrap_or_default().items;
+    let child = |id: &str| {
+        items
+            .iter()
+            .any(|item| item.id == id && item.via == "child")
+    };
+    let mine: Vec<String> = ids.iter().filter(|id| !child(id)).cloned().collect();
+    if mine.is_empty() {
+        return Ok(serde_json::json!({"marked": 0, "warnings": []}));
+    }
     let mut argv = args(&["message", "--json", "read"]);
-    argv.extend(ids.iter().cloned());
+    argv.extend(mine);
     let outcome = runner.ws_json_as_given(&argv).await?;
     refresh(runner, watcher).await;
     Ok(outcome)
@@ -856,6 +868,38 @@ mod tests {
         assert_eq!(calls[0], format!("message --json read {ID}"));
         assert_eq!(calls[1], "message feed --json --wait=25s");
         assert!(watcher.feed_snapshot().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_childs_question_is_never_marked_read() {
+        let child = "m-01ARZ3NDEKTSV4RRFFQ69G5FAW";
+        let watcher = Watcher::default();
+        watcher.store_feed(&feed(vec![
+            item(ID, "message"),
+            FeedItem {
+                via: "child".to_string(),
+                ..item(child, "question")
+            },
+        ]));
+        let (dir, runner) = scripted_ws(&["echo '{\"marked\":1}'", &answer("v9", &[])]);
+        let got = mark_read(&runner, &watcher, &[child.to_string()])
+            .await
+            .unwrap();
+        assert_eq!(got["marked"], 0);
+        assert!(ws_calls(&dir).is_empty());
+        mark_read(&runner, &watcher, &[child.to_string(), ID.to_string()])
+            .await
+            .unwrap();
+        assert_eq!(ws_calls(&dir)[0], format!("message --json read {ID}"));
+    }
+
+    #[test]
+    fn the_new_names_of_an_item_reach_the_app() {
+        let item: FeedItem =
+            serde_json::from_str(r#"{"parent_name":"Fix login","loop":"deps-bump"}"#).unwrap();
+        let value = serde_json::to_value(&item).unwrap();
+        assert_eq!(value["parentName"], "Fix login");
+        assert_eq!(value["loop"], "deps-bump");
     }
 
     #[tokio::test]

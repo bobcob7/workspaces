@@ -8,6 +8,23 @@
   gap: var(--space-2);
 }
 
+.meta {
+  display: flex;
+  min-width: 0;
+}
+
+.summary {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pending {
+  flex: none;
+  white-space: pre;
+}
+
 .blank {
   flex: 1;
   display: flex;

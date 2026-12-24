@@ -632,6 +632,19 @@ mod tests {
     }
 
     #[test]
+    fn the_unreadable_feeds_payload_opens_no_item() {
+        let found = payloads(&[Event {
+            key: String::new(),
+            item: Some("feed-unreadable".to_string()),
+            ..event("", Attention::FeedUnreadable)
+        }]);
+        assert_eq!(found[0].url, "/");
+        assert_eq!(found[0].item, None);
+        assert_eq!(found[0].key, None);
+        assert_eq!(found[0].tag, "item:feed-unreadable");
+    }
+
+    #[test]
     fn an_item_url_is_percent_encoded() {
         let found = payloads(&[item_event("m-x/?&", Attention::Asks)]);
         assert_eq!(found[0].url, "/?item=m-x%2F%3F%26");

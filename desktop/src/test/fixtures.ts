@@ -81,6 +81,8 @@ export const feedItem = (overrides: Partial<FeedItem> = {}): FeedItem => ({
   id: "m-01ARZ3NDEKTSV4RRFFQ69G5FAV",
   workspace: "fix-login",
   workspaceName: "Fix login",
+  parentName: "",
+  loop: "",
   type: "question",
   via: "person",
   title: "Merge now?",

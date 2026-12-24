@@ -21,7 +21,16 @@ const closedText: Readonly<Record<string, string>> = {
 };
 
 /** The person's answer and how far it got. */
-const Answered = ({ workspace, answer }: { readonly workspace: string; readonly answer: FeedAnswer }): JSX.Element => {
+const Answered = ({
+  workspace,
+  answer,
+  cut,
+}: {
+  readonly workspace: string;
+  readonly answer: FeedAnswer;
+  /** The answer's text may be cut, so it doesn't show. */
+  readonly cut: boolean;
+}): JSX.Element => {
   const dispatch = useAppDispatch();
   const agentKey = useAgentKey(workspace);
   const held = answer.delivery === "held";
@@ -29,7 +38,7 @@ const Answered = ({ workspace, answer }: { readonly workspace: string; readonly 
     <>
       <div className={styles.row}>
         <span className={styles.muted}>{answer.by === "person" ? "You answered" : `${plainText(answer.by)} answered`}</span>{" "}
-        <strong className={styles.text}>{plainText(answer.text)}</strong>{" "}
+        {!cut && <strong className={styles.text}>{plainText(answer.text)}</strong>}{" "}
         {held && <Tag tone="warning">Not delivered yet</Tag>}
         {(answer.delivery === "waiting" || answer.delivery === "notified") && <Tag>Not picked up yet</Tag>}
       </div>
@@ -121,14 +130,18 @@ export const QuestionCard = ({ item, onAnswer }: QuestionCardProps): JSX.Element
     <ItemCard
       item={item}
       verb="asked"
-      note={item.via === "child" ? `${plainText(item.workspaceName)} hasn't answered in 10 minutes.` : undefined}
+      note={
+        item.via === "child"
+          ? `${item.parentName === "" ? "Its parent" : plainText(item.parentName)} hasn't answered in 10 minutes.`
+          : undefined
+      }
     >
       <div className={styles.reply}>
         {/* Always mounted, so a screen reader hears what it comes to say. */}
         <div ref={statusRef} role="status" tabIndex={-1} className={styles.status}>
           {beaten && (
             <Alert severity="info" role="presentation">
-              {`This question was already answered${answer === null ? "." : `: ${plainText(answer.text)}.`}${unsent}`}
+              {`This question was already answered${answer === null || item.truncated ? "." : `: ${plainText(answer.text)}.`}${unsent}`}
             </Alert>
           )}
           {closed && (
@@ -141,7 +154,7 @@ export const QuestionCard = ({ item, onAnswer }: QuestionCardProps): JSX.Element
               Couldn't send the answer: {plainText(failure.message)}
             </Alert>
           )}
-          {!beaten && answer !== null && <Answered workspace={item.workspace} answer={answer} />}
+          {!beaten && answer !== null && <Answered workspace={item.workspace} answer={answer} cut={item.truncated && item.answer !== null} />}
         </div>
         {answerable && item.options.length > 0 && (
           <div className={styles.options} role="group" aria-label="Options">

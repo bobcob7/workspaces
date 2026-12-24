@@ -387,12 +387,16 @@ export interface FeedItem {
   /** The workspace's id. */
   readonly workspace: string;
   readonly workspaceName: string;
+  /** The name of the workspace's parent, for `via` "child"; "" otherwise. */
+  readonly parentName: string;
+  /** The loop's name, for `loop_blocked`; "" otherwise. */
+  readonly loop: string;
   readonly type: FeedItemType;
   /** "person", or "child" for a child's question that reached the person. */
   readonly via: string;
   readonly title: string;
   readonly body: string;
-  /** The body is cut; `feedItem` has it whole. */
+  /** The body or the answer's text is cut, or left out; `feedItem` has the item whole. */
   readonly truncated: boolean;
   readonly options: readonly string[];
   readonly quiet: boolean;

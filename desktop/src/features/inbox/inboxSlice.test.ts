@@ -23,7 +23,7 @@ describe("inbox", () => {
     const { store } = storeWith({ status: "ready", items: [] });
     store.dispatch(itemOpened(ID));
     await store.dispatch(fetchFeed());
-    expect(selectionOf(store.getState().inbox)).toEqual({ kind: "gone" });
+    expect(selectionOf(store.getState().inbox)).toEqual({ kind: "gone", id: ID });
   });
 
   it("does not call an item gone before the feed has answered once", async () => {

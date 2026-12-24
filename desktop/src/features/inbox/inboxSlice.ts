@@ -98,7 +98,8 @@ export const inboxReducer = inboxSlice.reducer;
 export type Selection =
   | { readonly kind: "none" }
   | { readonly kind: "loading" }
-  | { readonly kind: "gone" }
+  /** Loaded, and not in the snapshot. */
+  | { readonly kind: "gone"; readonly id: string }
   | { readonly kind: "item"; readonly item: FeedItem };
 
 /** What the detail pane shows. Returns a new object each call, so select it with a shallow comparison. */
@@ -110,7 +111,7 @@ export const selectionOf = ({ selected, items, loaded }: InboxState): Selection 
   if (item !== undefined) {
     return { kind: "item", item };
   }
-  return { kind: loaded ? "gone" : "loading" };
+  return loaded ? { kind: "gone", id: selected } : { kind: "loading" };
 };
 
 /** A workspace's open items, oldest first. Returns a new array each call, so select it with a shallow comparison. */

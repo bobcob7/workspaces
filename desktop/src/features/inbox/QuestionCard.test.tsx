@@ -154,16 +154,25 @@ describe("QuestionCard", () => {
     expect(screen.queryByText(/yet/)).not.toBeInTheDocument();
   });
 
-  it("keeps its buttons disabled while the body is cut", () => {
-    show({ truncated: true });
+  it("keeps its buttons disabled, and shows no cut text, while the item is cut", () => {
+    show({ truncated: true, body: "Delete nothing unless" });
+    expect(screen.queryByText("Delete nothing unless")).not.toBeInTheDocument();
+    expect(screen.getByText("The whole text isn't loaded yet.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Wait" })).toBeDisabled();
     expect(field()).toBeDisabled();
+  });
+
+  it("shows the held reason, but not the answer, while the item is cut", () => {
+    show({ truncated: true, ...answered({ text: "Yes, but only", delivery: "held", held_reason: "Claude is busy." }) });
+    expect(screen.queryByText("Yes, but only")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Not delivered yet");
+    expect(screen.getByRole("status")).toHaveTextContent("Claude is busy.");
   });
 
   it("links to the agent and names a child's question", async () => {
     const store = testStore();
     store.dispatch(fetchEntries.fulfilled({ entries: [entry()], warnings: [] }, "req"));
-    show({ via: "child" }, undefined, store);
+    show({ via: "child", workspaceName: "t1-impl", parentName: "Fix login" }, undefined, store);
     expect(screen.getByText("Fix login hasn't answered in 10 minutes.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Fix login's child" }));
     expect(store.getState().ui).toMatchObject({ section: "agents", selectedKey: "fix-login" });

@@ -53,8 +53,13 @@ export const LinkedText = ({ text }: { readonly text: string }): JSX.Element => 
 export const useAgentKey = (workspaceId: string): string | null =>
   useAppSelector((s) => s.agents.entries.find((entry) => entry.workspaceId === workspaceId)?.key ?? null);
 
-export const askerName = (item: FeedItem): string =>
-  plainText(item.via === "child" ? `${item.workspaceName}'s child` : item.workspaceName);
+/** Who an item is from: a loop by its own name, and a child by its parent's. */
+export const askerName = (item: FeedItem): string => {
+  if (item.type === "loop_blocked" && item.loop !== "") {
+    return plainText(item.loop);
+  }
+  return plainText(item.via === "child" && item.parentName !== "" ? `${item.parentName}'s child` : item.workspaceName);
+};
 
 export interface ItemCardProps {
   readonly item: FeedItem;
@@ -93,7 +98,8 @@ export const ItemCard = ({ item, tag, verb, note, children }: ItemCardProps): JS
         }
       >
         <div className={styles.body} tabIndex={0} role="group" aria-label="Details">
-          <LinkedText text={item.body} />
+          {/* A cut text can say something else than the whole one, so none of it shows. */}
+          {item.truncated ? <p className={styles.muted}>The whole text isn't loaded yet.</p> : <LinkedText text={item.body} />}
           {note !== undefined && <p className={styles.muted}>{note}</p>}
         </div>
         {children}
@@ -123,7 +129,8 @@ export interface MessageCardProps {
 export const MessageCard = ({ item, shown, onRead }: MessageCardProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const agentKey = useAgentKey(item.workspace);
-  const unread = shown && item.open && !item.truncated && readable.has(item.type);
+  // A child's question is not addressed to the person: `ws message read` refuses it, and marks nothing.
+  const unread = shown && item.open && !item.truncated && item.via !== "child" && readable.has(item.type);
   const id = item.id;
   useEffect(() => {
     if (!unread) {
