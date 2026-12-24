@@ -1,7 +1,8 @@
 # ws review
 
 ```
-ws review start [--pr <n>] [--profile <p>[:<model>]]... [--auto <p>[:<model>]]... [--requester <id>|none] [--name <name>] [--offline] [--json] <spec> [-- <claude args>... [<focus>]]
+ws review start [--pr <n>] [--isolated] [--base <branch>] [--profile <p>[:<model>]]... [--auto <p>[:<model>]]... [--requester <id>|none] [--name <name>] [--offline] [--json] <spec|pr-url> [-- <claude args>... [<focus>]]
+ws review resolve [--json] <pr-url>
 ws review wait [--timeout <duration>] [--json] <id>
 ws review report [--format json|markdown|html] [--decided comment|fix|skip] [--json] (<id> | --repo <repo> --ref <sha>)
 ws review context --repo <repo> --pr <n> --out <dir> [--head <sha>] [--finding <id>]... [--json]
@@ -49,6 +50,10 @@ a background command after 30 minutes unless you pass a `timeout`. There,
 pass a `timeout` of up to 2 hours (7200000 ms) with `run_in_background`,
 or run `wait_command` again when it's stopped. An interactive or
 `claude --bg` session has no such limit.
+
+A pull request URL can replace `--pr <n> <repo>`. Such a review is
+**isolated**, for code by someone you don't know; `--isolated` asks for the
+same with any spec (see `ws llm review start`).
 
 A profile with `"missing": true` didn't submit; the review is still
 usable. Once every profile has submitted and the review agent is idle,
@@ -112,6 +117,7 @@ Run `ws llm review <op>` for each one's guide.
 
 ```console
 $ ws review start --json --pr 42 buff-bear -- "Look hard at the retry loop"
+$ ws review start --json https://github.com/bobcob7/buff-bear/pull/42
 $ ws review wait --json review-buff-bear-42-3f2a9c1-d8efb24f
 $ ws review report --json --decided fix review-buff-bear-42-3f2a9c1-d8efb24f
 $ ws review decide --json review-buff-bear-42-3f2a9c1-d8efb24f security:dropped-context-1 --fix --suggestion 0

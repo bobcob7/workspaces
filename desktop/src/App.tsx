@@ -25,6 +25,7 @@ import { ReviewsActions } from "./features/reviews/ReviewsActions";
 import { ReviewsList } from "./features/reviews/ReviewsList";
 import { ReviewsPane } from "./features/reviews/ReviewsPane";
 import { fetchReviews } from "./features/reviews/reviewsSlice";
+import { AddPullRequestDialog } from "./features/reviews/AddPullRequestDialog";
 import { AskDialog } from "./features/reviews/AskDialog";
 import { StartReviewDialog } from "./features/reviews/StartReviewDialog";
 import { WatchedReposDialog } from "./features/reviews/WatchedReposDialog";
@@ -200,6 +201,7 @@ export const App = (): JSX.Element => {
         <NewShellDialog />
         <WatchedReposDialog />
         <StartReviewDialog />
+        <AddPullRequestDialog />
         <AskDialog />
         <CommentDialog />
         <FixDialog />

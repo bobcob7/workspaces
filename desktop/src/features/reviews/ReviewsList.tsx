@@ -12,10 +12,10 @@ import { SearchField } from "../../ui/SearchField";
 import { Spinner } from "../../ui/Spinner";
 import { Tag, type Tone } from "../../ui/Tag";
 import { watchedOpened } from "./reviewsSlice";
-import { activeFilterCount, authorsOf, checksSummary, groupPrs, mergeLabels, mergeTones, repoName, summary, watchedCount, type Involves } from "./groups";
+import { activeFilterCount, authorsOf, checksSummary, groupPrs, mergeLabels, mergeTones, repoName, stateLabels, summary, watchedCount, type Involves } from "./groups";
 import { PrDot } from "./PrDot";
 import { reportKey } from "./reportsSlice";
-import { authorFiltered, fetchReviews, filterChanged, filtersCleared, involvesFiltered, mergeFiltered, reviewSelected } from "./reviewsSlice";
+import { addDialogOpened, authorFiltered, fetchReviews, filterChanged, filtersCleared, involvesFiltered, mergeFiltered, reviewSelected } from "./reviewsSlice";
 import { useReports } from "./useReports";
 import styles from "./ReviewsList.module.css";
 
@@ -85,6 +85,8 @@ export const ReviewsList = (): JSX.Element => {
         primary={`#${pr.number} ${pr.title}`}
         secondary={
           <span className={styles.rowDetail}>
+            {pr.added && <Tag tone="info">Added by URL</Tag>}
+            {pr.state === "open" ? null : <Tag tone="neutral">{stateLabels[pr.state]}</Tag>}
             {reasons.map((reason) => (
               <Tag key={reason} tone={toneOf(reason)}>
                 {mergeLabels[reason]}
@@ -164,7 +166,7 @@ export const ReviewsList = (): JSX.Element => {
           <ErrorState title="Couldn't load pull requests." detail={loadError.message} onRetry={() => void dispatch(fetchReviews())} retrying={loading} />
         )}
         {view === null && loadError === null && <Spinner label="Loading pull requests" delay={0} />}
-        {view !== null && watched === 0 && (
+        {view !== null && watched === 0 && prs.length === 0 && (
           <EmptyState
             title="Watch a repo to see its pull requests"
             action={
@@ -172,12 +174,16 @@ export const ReviewsList = (): JSX.Element => {
                 Watched repos…
               </Button>
             }
+            secondary={<Button onClick={() => dispatch(addDialogOpened())}>Review a pull request…</Button>}
           >
             Reviews checks your watched repos for open pull requests and starts a review agent for any of them in one click.
           </EmptyState>
         )}
         {view !== null && watched > 0 && prs.length === 0 && (
-          <EmptyState title={`No open pull requests in ${watched} watched ${watched === 1 ? "repo" : "repos"}`} />
+          <EmptyState
+            title={`No open pull requests in ${watched} watched ${watched === 1 ? "repo" : "repos"}`}
+            action={<Button onClick={() => dispatch(addDialogOpened())}>Review a pull request…</Button>}
+          />
         )}
         {nothingMatches && (
           <EmptyState

@@ -88,6 +88,7 @@ func TestReviewStartArgv(t *testing.T) {
 		want []string
 	}{
 		{"a pull request", envproto.ReviewStartArgs{Repo: "o/n", PR: new(7)}, append(append([]string{}, prefix...), "--pr", "7", "o/n")},
+		{"an isolated review gets --isolated", envproto.ReviewStartArgs{Repo: "o/n", PR: new(7), Isolated: true}, append(append([]string{}, prefix...), "--isolated", "--pr", "7", "o/n")},
 		{"a head has repo@head and no --pr", envproto.ReviewStartArgs{Repo: "o/n", Head: &head}, append(append([]string{}, prefix...), "o/n@"+head)},
 		{
 			"a focus goes after -- and model flags before it",
@@ -127,6 +128,12 @@ func TestAgentOperations_review(t *testing.T) {
 		assert.Empty(t, e.record(t).Requester, "a requester of none is a top-level review")
 		assert.Empty(t, e.store.ContainingCalls(), "no requester is looked up from the working directory")
 		require.Len(t, e.gh.PRViewCalls(), 1)
+	})
+	t.Run("an isolated start keeps the isolation flag", func(t *testing.T) {
+		e := newReviewStartEnv(t)
+		_, err := callReview(t, startOps(e), envproto.OpReviewStart, `{"repo":"buff-bear","pr":42,"isolated":true}`)
+		require.NoError(t, err)
+		assert.Contains(t, e.claudeArgs(t), "--setting-sources=user")
 	})
 	t.Run("start with head passes repo@head and no --pr", func(t *testing.T) {
 		argv := reviewStartArgv("/c", &envproto.ReviewStartArgs{Repo: "o/n", Head: new(strings.Repeat("b", 40))})

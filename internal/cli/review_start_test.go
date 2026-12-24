@@ -108,7 +108,7 @@ func (e *reviewStartEnv) agents(t *testing.T) map[string]map[string]any {
 func TestApp_newReviewStartCmd(t *testing.T) {
 	app, _, _ := newTestApp()
 	cmd := app.newReviewStartCmd()
-	for _, name := range []string{"name", "offline", "pr", "profile", "auto", "requester"} {
+	for _, name := range []string{"name", "offline", "pr", "profile", "auto", "requester", "isolated", "base"} {
 		assert.NotNil(t, cmd.Flags().Lookup(name), "--%s", name)
 	}
 	t.Run("needs exactly one spec", func(t *testing.T) {

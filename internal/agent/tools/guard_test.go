@@ -57,6 +57,7 @@ func TestCheckCommand(t *testing.T) {
 	}{
 		{name: "refuses ws list", command: "ws list", branch: "feat/x", wantErr: "command refused"},
 		{name: "refuses ws machine spawn", command: "ws machine spawn x", branch: "feat/x", wantErr: "command refused"},
+		{name: "refuses ws machine review start", command: "ws machine review start https://github.com/o/r/pull/1", branch: "feat/x", wantErr: "command refused"},
 		{name: "refuses claude", command: "claude logs", branch: "feat/x", wantErr: "command refused"},
 		{name: "refuses sudo", command: "sudo ls", branch: "feat/x", wantErr: "command refused"},
 		{name: "refuses a push to main", command: "git push origin main", branch: "feat/x", wantErr: "git push to main"},

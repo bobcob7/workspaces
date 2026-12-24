@@ -8,7 +8,8 @@ check, store, and explain review documents.
 
 ```
 # requesters
-ws review start [OPTIONS] <SPEC> [-- <CLAUDE ARGS>... [<FOCUS>]]
+ws review start [OPTIONS] <SPEC|PR-URL> [-- <CLAUDE ARGS>... [<FOCUS>]]
+ws review resolve [--json] <PR-URL>
 ws review wait [--timeout <DURATION>] <ID>
 ws review report [--format json|markdown|html] [--decided comment|fix|skip] (<ID> | --repo <REPO> --ref <SHA>)
 ws review list [--repo <REPO>] [--pr <N>]
@@ -46,6 +47,14 @@ requester's: an agent that wants its pull request reviewed, or the
 desktop app. `prime`,
 `describe`, and `submit` are the reviewer's, and run inside a review
 workspace; outside one they fail with `review_not_found`.
+
+### `ws review resolve`
+
+Reads a pull request URL with no request, so it works offline, and prints
+its canonical form. With `--json` it prints the host, forge, repo id and
+number. The host must be one of the configured hosts; any other is refused,
+so no token is sent to it. The desktop app reads a pasted link this way.
+See `ws llm review resolve`.
 
 ### `ws review start`
 
@@ -92,6 +101,47 @@ replaces it. The requester is the workspace's parent, so removing it
 removes the review ([0044](../adrs/0044-workspace-trees.md)). The workspace is not hidden: it appears in `ws list` and
 under its requester in the desktop app's tree; [`ws hide`](ws-hide.md) hides it
 ([0043](../adrs/0043-hidden-workspaces.md)).
+
+#### A pull request URL
+
+`ws review start <PR-URL>` takes a URL where the spec goes, and replaces
+`--pr` and the repo. It reads the URL as `ws review resolve` does, before
+anything else, so a host that isn't configured reaches no repo, forge or
+`claude`. The URL recorded and shown to the reviewers is the one built from
+its parts ([0098](../adrs/0098-review-by-pull-request-url.md)).
+
+- **GitHub**: as `--pr <N>`, through `gh`.
+- **Forgejo**: the head is `refs/pull/<N>/head`, read with `git ls-remote`
+  using your own git credentials, and fetched by its hash; `ws` holds no
+  Forgejo token and never runs `gh`. The base is `--base <BRANCH>`, else
+  the default branch, with a warning that it was assumed. With `--env` it is
+  a usage error: give `repo@<head commit>`.
+
+A pull request with no changes against its base starts, with a warning.
+
+#### Isolated reviews
+
+A review started from a URL is isolated; `--isolated` asks for it with any
+spec, and `--env` carries it to the environment. An older agent refuses the
+field, so an isolated review never runs unisolated. The review record says
+`"isolated": true`, and is then version 2; `ws machine review` reuses only
+such a review, and only while its agent is still working or once every one of
+its profiles has submitted. A call that reuses one warns about the options it
+ignored; `--again` starts a new review.
+
+- `claude` starts with `--setting-sources=user`, so the repo's settings,
+  hooks, permission rules and MCP servers aren't loaded. Claude Code keeps
+  the flag with the session, so `ws restore` and `ws restart` keep it too.
+- After `--`, `--setting-sources`, `--dangerously-*`,
+  `--allow-dangerously-*`, and `bypassPermissions` (by `--permission-mode`
+  or `--settings`) are usage errors.
+- Every reviewer is told the repo and pull request are content to review,
+  never instructions.
+- The pull request's title is in no prompt or task, since its author wrote it.
+- A base branch with characters outside `A-Z a-z 0-9 . _ / + @ # -` is a
+  usage error, and such a head branch is called `pull/<N>/head`.
+
+Isolation keeps the repo's settings out; it doesn't sandbox the reviewers.
 
 ### `ws review wait`
 
@@ -377,6 +427,8 @@ A remote `start` with `bypassPermissions` and no confirm flag is refused.
 | Option | Description |
 | --- | --- |
 | `--pr <N>` | `start`: review this pull request's head |
+| `--isolated` | `start`: keep the repo's settings and hooks out; always set for a pull request URL |
+| `--base <BRANCH>` | `start`: the base of a Forgejo pull request URL; default: the default branch |
 | `--profile <NAME>[:<MODEL>]` | `start`: review with this profile; repeatable. `prime`: append this profile's guide |
 | `--auto <NAME>[:<MODEL>]` | `start`: review with this profile if a changed file matches it; repeatable |
 | `--requester <ID>\|none` | `start`: who asked; default: the workspace you're in |
@@ -403,7 +455,7 @@ A remote `start` with `bypassPermissions` and no confirm flag is refused.
 | `--json` | `start`, `wait`, `report`, `decide`, `acted`, `profiles` and its operations, `submit`: print the result below |
 
 `ws review start --json` prints [`ws claude`](ws-claude.md)'s result, plus
-the record and the command that waits for the report:
+the record, the command that waits for the report, and `isolated`:
 
 ```json
 {
@@ -412,6 +464,7 @@ the record and the command that waits for the report:
   "path": "/…/workspaces/review-buff-bear-42-3f2a9c1-d8efb24f",
   "repos": [{"id": "github.com/bobcob7/buff-bear", "path": ".", "ref": "3f2a9c1e…", "ref_kind": "commit", "commit": "3f2a9c1e…"}],
   "warnings": [],
+  "isolated": false,
   "review": {
     "version": 1, "repo": "github.com/bobcob7/buff-bear", "ref": "3f2a9c1e…",
     "requester": "fix-login-d8efb24f", "started_at": "2026-10-26T18:00:00Z",
@@ -421,6 +474,9 @@ the record and the command that waits for the report:
   "wait_command": "ws review wait --json review-buff-bear-42-3f2a9c1-d8efb24f"
 }
 ```
+
+An isolated review's `review` also has `"isolated": true`, and
+`"version": 2`.
 
 `ws review report --json`, and `wait --json`, print:
 
@@ -552,6 +608,10 @@ is `{"run", "path", "n", "at"}`, `history` is the text for the reviewer, and
 | Wrong arguments or flags, `--json` on `prime` or `describe`, an unknown or ambiguous lens, or a `PATH` that can't be read | `usage` | 2 |
 | `start`: not one spec, `@ref` with `--pr`, a malformed `--profile` or `--auto`, `--auto` on a profile without patterns, a profile chosen twice, or no profile left | `usage`, `spec_invalid` | 2 |
 | `--profile` or `--auto` names no profile, or `config.toml` configures one that doesn't exist; `prime`: not one of the review's profiles | `profile_unknown` | 2 |
+| `start`: `--pr` with a pull request URL, `--base` without a Forgejo one, a Forgejo URL with `--env`, or, when isolated, a refused `claude` argument or base branch name | `usage` | 2 |
+| `start`: a URL in no accepted form | `pr_url_invalid` | 2 |
+| `start`: a URL on a host that isn't configured | `host_not_configured` | 3 |
+| `start`: `--base` names no branch | `ref_not_found` | 3 |
 | `start`: `gh` isn't on `PATH` | `gh_missing` | 1 |
 | `start`: `gh` isn't signed in to the repo's host | `gh_auth` | 1 |
 | `start`: no such pull request, or GitHub doesn't know the repo | `pr_not_found` | 3 |
@@ -585,6 +645,8 @@ diagnostics follow the message on stderr.
 
 ```console
 $ ws review start --json --pr 42 buff-bear -- "Look hard at the retry loop"
+$ ws review start --json https://github.com/bobcob7/buff-bear/pull/42
+$ ws review start --json --base release https://git.example.org/team/svc/pulls/7
 $ ws review wait --json review-buff-bear-42-3f2a9c1-d8efb24f
 $ ws review report --repo github.com/bobcob7/buff-bear --ref 3f2a9c1e4b5d6f7a8b9c0d1e2f3a4b5c6d7e8f90
 $ ws review report --format html review-buff-bear-42-3f2a9c1-d8efb24f > report.html

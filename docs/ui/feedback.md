@@ -150,7 +150,7 @@ Required copy for the existing empty states (audit A47):
 | Agents list | No agents yet | Start an agent or a shell in a new workspace. | `New agent…` |
 | Agents detail | Select an agent | Or start a new one. | `New agent…` |
 | Repos list | No cached repos yet | Repos are cached when a workspace first uses them. | `Add repo…` |
-| Reviews | Watch a repo to see its pull requests | | `Watched repos…` |
+| Reviews | Watch a repo to see its pull requests | | `Watched repos…`, `Review a pull request…` |
 | Reviews list, filtered | No pull requests match | | `Clear filters` |
 | Loops | No loops yet | A loop starts an agent on a schedule. | `New loop…` |
 | Artifacts | No artifacts yet | Upload a file, drop one here, or paste an image. | `Upload…` |
