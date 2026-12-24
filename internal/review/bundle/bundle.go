@@ -256,11 +256,13 @@ func repoSlug(repo string) string {
 	return repo
 }
 
-// sortFindings returns a copy of findings sorted by priority, then id.
+// sortFindings returns a copy of findings, most severe first (priority 10 is
+// the worst), then by id. The caps drop from the end, so this order is what
+// keeps the most severe ones.
 func sortFindings(findings []Finding) []Finding {
 	out := slices.Clone(findings)
 	slices.SortStableFunc(out, func(a, b Finding) int {
-		if c := a.Priority - b.Priority; c != 0 {
+		if c := b.Priority - a.Priority; c != 0 {
 			return c
 		}
 		return strings.Compare(a.ID, b.ID)

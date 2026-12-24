@@ -305,13 +305,13 @@ func TestBuild(t *testing.T) {
 		assert.LessOrEqual(t, len(out.Trusted), 64<<10)
 		assert.Contains(t, out.Trusted, "findings left out to fit 64 KiB")
 	})
-	t.Run("findings are listed by priority, then by id", func(t *testing.T) {
+	t.Run("findings are listed most severe first, then by id", func(t *testing.T) {
 		in := fixture()
 		in.Focus = nil
 		in.Findings = []Finding{
-			{ID: "b", Priority: 2, Body: "second"},
-			{ID: "c", Priority: 1, Body: "third"},
-			{ID: "a", Priority: 1, Body: "first"},
+			{ID: "b", Priority: 2, Body: "third"},
+			{ID: "c", Priority: 9, Body: "second"},
+			{ID: "a", Priority: 9, Body: "first"},
 		}
 		out, err := Build(in)
 		require.NoError(t, err)
@@ -320,6 +320,48 @@ func TestBuild(t *testing.T) {
 		third := strings.Index(out.Trusted, "### b ")
 		assert.Less(t, first, second)
 		assert.Less(t, second, third)
+	})
+	t.Run("the 50-finding limit leaves out the least severe", func(t *testing.T) {
+		in := fixture()
+		in.Focus = nil
+		in.Findings = nil
+		for i := range 50 {
+			in.Findings = append(in.Findings, Finding{ID: "low:" + itoa(i), Priority: 2, Body: "b"})
+		}
+		in.Findings = append(in.Findings, Finding{ID: "must:fix", Priority: 10, Body: "b"})
+		out, err := Build(in)
+		require.NoError(t, err)
+		assert.Contains(t, out.Trusted, "### must:fix (P10)")
+		assert.Contains(t, out.LeftOut, "1 findings not shown (limit 50)")
+	})
+	t.Run("the 64 KiB cap drops the least severe of the findings", func(t *testing.T) {
+		in := fixture()
+		in.Focus = nil
+		in.Findings = nil
+		for i := range 30 {
+			in.Findings = append(in.Findings, Finding{ID: "low-" + itoa(i), Priority: 2, Body: strings.Repeat("w", 4<<10)})
+		}
+		in.Findings = append(in.Findings, Finding{ID: "must-fix", Priority: 10, Body: strings.Repeat("w", 4<<10)})
+		out, err := Build(in)
+		require.NoError(t, err)
+		assert.Contains(t, out.Trusted, "findings left out to fit 64 KiB")
+		assert.Contains(t, out.Trusted, "### must-fix (P10)")
+	})
+	t.Run("the 64 KiB cap drops the least severe of the focused findings", func(t *testing.T) {
+		in := fixture()
+		in.Focus = nil
+		in.Findings = nil
+		for i := range 30 {
+			in.Findings = append(in.Findings, Finding{ID: "low-" + itoa(i), Priority: 2, Body: strings.Repeat("w", 4<<10)})
+		}
+		in.Findings = append(in.Findings, Finding{ID: "must-fix", Priority: 10, Body: strings.Repeat("w", 4<<10)})
+		for _, f := range in.Findings {
+			in.Focus = append(in.Focus, f.ID)
+		}
+		out, err := Build(in)
+		require.NoError(t, err)
+		assert.Contains(t, out.Trusted, "findings left out to fit 64 KiB")
+		assert.Contains(t, out.Trusted, "### must-fix (P10)")
 	})
 	t.Run("a focused finding that is not in the review is named", func(t *testing.T) {
 		in := fixture()
