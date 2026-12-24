@@ -88,15 +88,17 @@ docker exec "$name" test -x /home/ws/.local/bin/claude || fail "claude is not in
 [[ "$(docker exec "$name" id -u)" == "1000" ]] || fail "container does not run as uid 1000"
 
 # The server must not pass the login secret to the processes it starts. Scan
-# the children of ws-online (PID 1) and print the names of any login variables
-# they hold, never their values.
+# the children of ws-online (not PID 1, which is tini) and print the names of
+# any login variables they hold, never their values. NO_SERVER and NO_CHILD
+# mean that there was nothing to scan, which is a failure too.
 leaked="$(docker exec "$name" sh -c '
-  for d in /proc/[0-9]*; do
-    grep -qx "PPid:[[:space:]]*1" "$d/status" 2>/dev/null || continue
-    tr "\000" "\n" < "$d/environ" 2>/dev/null | cut -d= -f1
+  server="$(pgrep -x ws-online)" || { echo NO_SERVER; exit; }
+  children="$(pgrep -P "$server")" || { echo NO_CHILD; exit; }
+  for p in $children; do
+    tr "\000" "\n" < "/proc/$p/environ" | cut -d= -f1
   done
-' | grep -xE 'WS_ONLINE_PASSWORD|WS_ONLINE_PASSWORD_HASH' || true)"
-[[ -z "$leaked" ]] || fail "a process started by the server has login variables: $(tr '\n' ' ' <<<"$leaked")"
+' | grep -xE 'NO_SERVER|NO_CHILD|WS_ONLINE_PASSWORD|WS_ONLINE_PASSWORD_HASH' || true)"
+[[ -z "$leaked" ]] || fail "login variable check of the server's child processes: $(tr '\n' ' ' <<<"$leaked")"
 
 # Recreate: remove the container and start a new one on the same volumes.
 docker exec "$name" sh -c 'mkdir -p /home/ws/.claude && echo "{\"smoke\":true}" > /home/ws/.claude/settings.json && echo marker > /home/ws/.local/bin/marker' \
