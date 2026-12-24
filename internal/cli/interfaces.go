@@ -95,6 +95,9 @@ type mailClient interface {
 	// MailReceipt records that the caller took or read messages (the ws runner).
 	MailReceipt(ctx context.Context, r mailapi.ReceiptRequest) (int, error)
 	MailWatch(ctx context.Context, r mailapi.WatchRequest) (mailapi.Watched, error)
+	MailFeed(ctx context.Context, r mailapi.FeedRequest) (mailapi.Feed, error)
+	MailItem(ctx context.Context, r mailapi.ItemRequest) (mailapi.FeedItem, error)
+	MailWithdraw(ctx context.Context, r mailapi.WithdrawRequest) (mailapi.Sent, error)
 	// MailRemote appends a message that crossed environments (design §4.4).
 	MailRemote(ctx context.Context, r mailapi.RemoteRequest) (mailapi.RemoteResult, error)
 }
