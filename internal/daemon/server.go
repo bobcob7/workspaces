@@ -119,19 +119,6 @@ func WithBackground(run func(context.Context)) ServeOption {
 	return func(s *server) { s.background = append(s.background, run) }
 }
 
-// startBackground starts the background work; call stop to end it and wait.
-func (s *server) startBackground(ctx context.Context) (stop func()) {
-	ctx, cancel := context.WithCancel(ctx)
-	var wg sync.WaitGroup
-	for _, run := range s.background {
-		wg.Go(func() { run(ctx) })
-	}
-	return func() {
-		cancel()
-		wg.Wait()
-	}
-}
-
 type server struct {
 	paths       Paths
 	info        Info
@@ -164,6 +151,19 @@ type server struct {
 	// envStartErr is why the environments didn't start, or nil; the daemon
 	// keeps running and reports it as a warning.
 	envStartErr error
+}
+
+// startBackground starts the background work; call stop to end it and wait.
+func (s *server) startBackground(ctx context.Context) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	for _, run := range s.background {
+		wg.Go(func() { run(ctx) })
+	}
+	return func() {
+		cancel()
+		wg.Wait()
+	}
 }
 
 // startEnvironments starts the environments. A failure is logged and kept

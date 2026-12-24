@@ -21,25 +21,25 @@ const (
 	reasonDialog    = "the agent isn't at its prompt"
 )
 
-// notTyped is the mailsvc.NotTyped of sessionTyper.
-type notTyped struct {
+// notTypedError is the mailsvc.NotTyped of sessionTyper.
+type notTypedError struct {
 	reason string
 	retry  bool
 	cause  error
 }
 
-var _ mailsvc.NotTyped = (*notTyped)(nil)
+var _ mailsvc.NotTyped = (*notTypedError)(nil)
 
-func (e *notTyped) Error() string {
+func (e *notTypedError) Error() string {
 	if e.cause != nil {
 		return e.reason + ": " + e.cause.Error()
 	}
 	return e.reason
 }
 
-func (e *notTyped) Unwrap() error  { return e.cause }
-func (e *notTyped) Reason() string { return e.reason }
-func (e *notTyped) Retry() bool    { return e.retry }
+func (e *notTypedError) Unwrap() error  { return e.cause }
+func (e *notTypedError) Reason() string { return e.reason }
+func (e *notTypedError) Retry() bool    { return e.retry }
 
 // sessionTyper is the daemon's mailsvc.Typer: it types into a background
 // Claude Code session, as ws send does. It starts none.
@@ -81,7 +81,7 @@ func (t sessionTyper) Type(ctx context.Context, id, text string) error {
 // config directory its record names (ADR 0085). It reads the record rather
 // than listing with lifetime, which also removes workspaces.
 func (t sessionTyper) session(ctx context.Context, id string) (*claude.Session, string, error) {
-	stopped := &notTyped{reason: reasonStopped, retry: true}
+	stopped := &notTypedError{reason: reasonStopped, retry: true}
 	record, err := t.app.workspaces.Session(id)
 	switch {
 	case errors.Is(err, workspace.ErrNoSession):
@@ -102,7 +102,7 @@ func (t sessionTyper) session(ctx context.Context, id string) (*claude.Session, 
 	case found == nil || !found.HasProcess():
 		return nil, "", stopped
 	case found.Working():
-		return nil, "", &notTyped{reason: reasonBusy, retry: true}
+		return nil, "", &notTypedError{reason: reasonBusy, retry: true}
 	}
 	return found, record.ConfigDir, nil
 }
@@ -113,13 +113,13 @@ func typingError(err error) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, claude.ErrNotDelivered):
-		return &notTyped{reason: reasonUnread, cause: err}
+		return &notTypedError{reason: reasonUnread, cause: err}
 	case errors.Is(err, claude.ErrDialogOpen):
-		return &notTyped{reason: reasonDialog, retry: true, cause: err}
+		return &notTypedError{reason: reasonDialog, retry: true, cause: err}
 	case errors.Is(err, claude.ErrUntrusted):
-		return &notTyped{reason: reasonUntrusted, retry: true, cause: err}
+		return &notTypedError{reason: reasonUntrusted, retry: true, cause: err}
 	case errors.Is(err, claude.ErrNoSession):
-		return &notTyped{reason: reasonStopped, retry: true, cause: err}
+		return &notTypedError{reason: reasonStopped, retry: true, cause: err}
 	}
 	return err
 }
