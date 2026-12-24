@@ -104,6 +104,8 @@ type memStore struct {
 	queryRoots  []string
 	// appendErr, when set, is what Append returns instead of storing.
 	appendErr error
+	// now, when set, is the time of an Append; else testNow.
+	now func() time.Time
 }
 
 func (s *memStore) append(_ context.Context, root string, m mail.Message) (mail.Message, error) { //nolint:gocritic // hugeParam: the signature of mail.Store.
@@ -128,6 +130,9 @@ func (s *memStore) append(_ context.Context, root string, m mail.Message) (mail.
 		m.Thread = m.ID
 	}
 	m.V, m.CreatedAt = mail.Version, testNow
+	if s.now != nil {
+		m.CreatedAt = s.now()
+	}
 	s.appends = append(s.appends, m)
 	s.appendRoots = append(s.appendRoots, root)
 	if root != "" {
@@ -139,7 +144,7 @@ func (s *memStore) append(_ context.Context, root string, m mail.Message) (mail.
 	if m.ReplyTo != "" && (m.Kind == mail.KindAnswer || m.Kind == mail.KindDecision) {
 		for i := range s.entries {
 			if s.entries[i].ID == m.ReplyTo && s.entries[i].State != mail.StateAnswered {
-				s.entries[i].State, s.entries[i].Answer = mail.StateAnswered, m.ID
+				s.entries[i].State, s.entries[i].Answer, s.entries[i].StateAt = mail.StateAnswered, m.ID, m.CreatedAt
 			}
 		}
 	}
@@ -152,7 +157,7 @@ func (s *memStore) receipt(_ context.Context, _ string, r mail.Receipt) error { 
 	defer s.mu.Unlock()
 	for i := range s.entries {
 		if s.entries[i].ID == r.ID {
-			s.entries[i].State = r.State
+			s.entries[i].State, s.entries[i].StateAt = r.State, r.At
 			return nil
 		}
 	}

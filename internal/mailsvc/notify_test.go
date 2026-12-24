@@ -92,3 +92,16 @@ func TestNotifyingStore(t *testing.T) {
 	})
 	_ = errors.New
 }
+
+func TestNotifyingStore_ChangedAny(t *testing.T) {
+	f := newFixture(t)
+	n := NewNotifyingStore(f.store)
+	ch := n.ChangedAny()
+	got, err := n.Append(t.Context(), "boss", mail.Message{Kind: mail.KindNote, Body: "x"})
+	require.NoError(t, err)
+	assert.True(t, closed(ch), "an append to any root wakes")
+	ch = n.ChangedAny()
+	assert.False(t, closed(ch))
+	require.NoError(t, n.Receipt(t.Context(), "other", mail.Receipt{ID: got.ID, State: mail.StateRead}))
+	assert.True(t, closed(ch), "a receipt on any root wakes")
+}

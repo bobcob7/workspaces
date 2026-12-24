@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/mailapi"
@@ -56,10 +57,14 @@ func (s *Service) storeReply(ctx context.Context, f *sender, r *mailapi.ReplyReq
 	if q, err = s.entryByID(ctx, f.root, r.ID); err != nil {
 		return q, sent, nil, err
 	}
-	if !partyIs(&q.To, &f.party) {
+	asked := q
+	if !f.isAgent() && s.lateForPerson(&q, s.clock()) {
+		asked.To = f.party // the one exception: the person may answer it too
+	}
+	if !partyIs(&asked.To, &f.party) {
 		return q, sent, nil, mailapi.Errorf(mailapi.CodeNoMessage, "no message %s addressed to you", r.ID)
 	}
-	msg, err := s.replyMessage(f, &q, r)
+	msg, err := s.replyMessage(f, &asked, r)
 	if err != nil {
 		return q, sent, nil, err
 	}
@@ -71,6 +76,28 @@ func (s *Service) storeReply(ctx context.Context, f *sender, r *mailapi.ReplyReq
 		decision = msg.Decision
 	}
 	return q, s.sentOf(f, &entry, dup, ""), decision, nil
+}
+
+// personAfter is how long a child's question waits for its parent before the
+// person may answer it.
+const personAfter = 10 * time.Minute
+
+// lateForPerson reports whether the person may answer q, which an agent asked
+// an ancestor on this machine at least personAfter ago. Whether it still takes
+// an answer is checkAnswerable's to say, so that the second of two answers is
+// already_answered.
+func (s *Service) lateForPerson(q *mail.Entry, now time.Time) bool {
+	return !now.Before(q.CreatedAt.Add(personAfter)) && s.askedAncestor(q)
+}
+
+// askedAncestor is whether q is a question between agents of this machine that
+// went up the tree.
+func (s *Service) askedAncestor(q *mail.Entry) bool {
+	if q.Kind != mail.KindQuestion || q.From.Kind != mail.PartyAgent || q.To.Kind != mail.PartyAgent || q.From.Environment != "" || q.To.Environment != "" {
+		return false
+	}
+	rel, ok := s.tree.Relation(q.From.Workspace, q.To.Workspace)
+	return ok && (rel == relationParent || rel == relationAncestor)
 }
 
 // approve hands the parent's decision d on approval request q to the child's
