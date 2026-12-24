@@ -494,7 +494,7 @@ func TestApp_runClaude(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, string(session), `kind = "claude"`)
 		assert.Contains(t, string(session), `claude_session_id = "e8cdf5d8"`)
-		assert.DirExists(t, filepath.Join(wsPath, "n", ".git"))
+		assert.DirExists(t, filepath.Join(wsPath, ".git"))
 		takeLock(t, filepath.Join(e.paths.State, id, "lock")).Unlock()
 	})
 	t.Run("end to end: no specs starts the session in an empty workspace", func(t *testing.T) {

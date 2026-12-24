@@ -1195,9 +1195,9 @@ func setParent(t *testing.T, paths *config.Paths, id, parent string) {
 	path := filepath.Join(paths.State, id, "workspace.toml")
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
-	text, ok := strings.CutPrefix(string(data), "version = 5\n")
+	text, ok := strings.CutPrefix(string(data), "version = 1\n")
 	require.True(t, ok, "record starts with its version: %s", data)
-	text = fmt.Sprintf("version = 5\nparent = %q\n", parent) + text
+	text = fmt.Sprintf("version = 3\nparent = %q\n", parent) + text
 	require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
 }
 
