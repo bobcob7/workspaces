@@ -318,8 +318,10 @@ A draft passes the same checks, and is kept in
 unchanged. The history is at most 24 KiB, less when the rest of the output is
 large, so that the whole output fits one tool result, and never under 8 KiB.
 With very large diagnostics the output can therefore exceed one tool result.
-A history that can't be read, or a draft that can't be counted or saved, is a
-warning, and the review is stored. Stored reviews of earlier rounds that can't
+A draft count that can't be read means `ws` warns and stores, with or without
+`--draft`. A draft that can be counted but can't be saved means a plain `submit`
+still answers `draft_required`, and the `submit --draft` it asks for warns and
+stores. Stored reviews of earlier rounds that can't
 be read are named, with the cause, in a warning.
 
 The store is outside the review workspace on purpose: the workspace, its
