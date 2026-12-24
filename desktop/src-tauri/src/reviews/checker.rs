@@ -1,17 +1,19 @@
 //! The background check of watched repos, and auto-review (ADR 0035).
 
+use super::added;
 use super::auto;
 use super::forge::{self, ForgeChoice, ForgeKind};
 use super::forgejo::{self, Probe};
-use super::github::{self, PullRequest};
+use super::github::{self, PrState, PullRequest};
 use super::hosts::{self, ConfiguredHost};
 use super::http::Http;
 use super::plan::{self, ReviewPlan};
 use super::profiles;
 use super::runs;
-use super::store::{AutoStarted, Store};
+use super::store::{AddedPr, AutoStarted, ReviewsState, StateFile, Store};
 use super::tokens::{TokenSource, TokenStore};
-use super::view::{self, CheckState, CompareKey, HostState, RepoCheck};
+use super::trust;
+use super::view::{self, AddedCheck, CheckState, CompareKey, HostState, RepoCheck, ReviewsView};
 use crate::commands;
 use crate::environments::{env_list_args, EnvironmentListing};
 use crate::model::Entry;
@@ -58,6 +60,15 @@ struct CacheRepo {
 #[derive(Deserialize)]
 struct StartedWs {
     id: String,
+}
+
+/// A pull request added by URL, and the view with it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddedUrl {
+    pub key: String,
+    pub state: PrState,
+    pub view: ReviewsView,
 }
 
 /// What the checker needs to run commands and keep state.
@@ -174,11 +185,16 @@ impl Checker {
     /// Starts a review with `ws review start`, unless the latest listing
     /// has a workspace made from its name or recorded as reviewing its pull
     /// request at its head, or one is being started.
+    /// An untrusted repo's review is isolated whatever `plan` says.
     pub async fn start_review(
         &self,
         runner: &Runner,
+        saved: &ReviewsState,
         plan: &ReviewPlan,
     ) -> Result<Started, AppError> {
+        let mut plan = plan.clone();
+        trust::isolate(saved, &mut plan);
+        let plan = &plan;
         let args = plan::start_args(plan)?;
         if let Some(id) = self.existing(plan) {
             return Ok(Started { id, already: true });
@@ -223,6 +239,67 @@ impl Checker {
             .and_then(|e| e.workspace_id.clone())
     }
 
+    /// Reads the pull request `url` names and keeps it, unless its watched
+    /// repo already lists it. Either way a dismissal of it is undone.
+    pub async fn add_url(
+        &self,
+        runner: &Runner,
+        store: &Store,
+        http: Arc<dyn Http>,
+        url: &str,
+        environment: Option<&str>,
+    ) -> Result<AddedUrl, AppError> {
+        let environment = remote_env(environment);
+        if let Some(name) = environment {
+            crate::pty::check_env_name(name)?;
+        }
+        let found = added::resolve(runner, url).await?;
+        let target = added::Target {
+            forge: found.forge,
+            repo: &found.repo,
+            number: found.number,
+            url: &found.url,
+        };
+        let tokens = TokenStore::beside(store.path());
+        let (mut pr, state) = added::read(runner, http, &tokens, &target).await?;
+        let body = std::mem::take(&mut pr.body);
+        let key = view::pr_key(&found.repo, found.number);
+        let current = store.get();
+        let listed = self
+            .with_state(|s| view::is_listed(s, &current, &found.repo, found.number))
+            .unwrap_or_default();
+        let entry = (!listed).then(|| AddedPr {
+            repo: found.repo.clone(),
+            number: found.number,
+            forge: found.forge,
+            url: found.url.clone(),
+            environment: environment.map(str::to_string),
+            added_at_ms: now_ms(),
+            state,
+            pr,
+        });
+        let kept = entry.is_some();
+        store.update(|d| {
+            if let Some(entry) = entry {
+                d.reviews.put_added(entry)?;
+            }
+            d.reviews.restore(&found.repo, found.number);
+            Ok::<(), AppError>(())
+        })??;
+        if kept {
+            self.with_state(|s| {
+                s.added
+                    .insert(key.clone(), AddedCheck { body, error: None })
+            });
+        }
+        self.check_now();
+        Ok(AddedUrl {
+            key,
+            state,
+            view: self.view(store),
+        })
+    }
+
     pub fn view(&self, store: &Store) -> view::ReviewsView {
         let entries = self.review_entries();
         let state = self.state.lock();
@@ -246,10 +323,15 @@ impl Checker {
         self.with_state(|s| s.hosts.get(host).cloned()).flatten()
     }
 
-    /// The forge the last check found for a repo's host.
-    pub fn forge_of(&self, repo: &str) -> Option<ForgeKind> {
+    /// The forge the last check found for a repo's host, else the one of a
+    /// pull request added from the repo.
+    pub fn forge_of(&self, store: &Store, repo: &str) -> Option<ForgeKind> {
         self.with_state(|s| view::repo_forge(&s.forges, repo))
             .flatten()
+            .or_else(|| {
+                let added = store.get().reviews.added;
+                added.iter().find(|a| a.repo == repo).map(|a| a.forge)
+            })
     }
 
     /// Forgets a host's probe answer and error, after its setting or token changed.
@@ -262,17 +344,28 @@ impl Checker {
         });
     }
 
-    /// The pull request as last checked.
-    pub fn pull_request(&self, repo: &str, number: u64) -> Option<PullRequest> {
-        self.with_state(|s| {
-            s.repos
-                .get(repo)?
-                .prs
-                .iter()
-                .find(|p| p.number == number)
-                .cloned()
+    /// The pull request as last checked: from its watched repo's list, else
+    /// as added by URL.
+    pub fn pull_request(&self, store: &Store, repo: &str, number: u64) -> Option<PullRequest> {
+        let listed = self
+            .with_state(|s| {
+                s.repos
+                    .get(repo)?
+                    .prs
+                    .iter()
+                    .find(|p| p.number == number)
+                    .cloned()
+            })
+            .flatten();
+        listed.or_else(|| {
+            let mut pr = store.get().reviews.added(repo, number)?.pr.clone();
+            let key = view::pr_key(repo, number);
+            pr.body = self
+                .with_state(|s| s.added.get(&key).map(|read| read.body.clone()))
+                .flatten()
+                .unwrap_or_default();
+            Some(pr)
         })
-        .flatten()
     }
 
     /// Runs checks until the app exits.
@@ -326,7 +419,7 @@ impl Checker {
     async fn check_steps(&self, deps: &Deps) -> Result<Option<AppError>, AppError> {
         let mut warnings = Vec::new();
         self.load_cached(&deps.runner).await?;
-        self.read_hosts(deps, &mut warnings).await;
+        let hosts_read = self.read_hosts(deps, &mut warnings).await;
         let (gh_hosts, gh_error) = match github::signed_in_hosts(&deps.runner).await {
             Ok(hosts) => (hosts, None),
             Err(err) => (BTreeMap::new(), Some(err)),
@@ -355,8 +448,7 @@ impl Checker {
                     deps.store.update(|d| d.reviews.prune(repo, &open)).ok();
                 }
                 Err(err) => {
-                    rate_limited |=
-                        err.code == "gh_rate_limited" || err.code == "forge_rate_limited";
+                    rate_limited |= is_rate_limit(err);
                     warnings.push(format!(
                         "{}: {}",
                         super::names::repo_name(repo),
@@ -381,6 +473,11 @@ impl Checker {
                     Err(err) => entry.error = Some(err.message),
                 }
             }
+        });
+        if hosts_read {
+            rate_limited |= self.read_added(deps, &mut warnings).await;
+        }
+        self.with_state(|s| {
             s.backoff = if rate_limited { s.backoff + 1 } else { 0 };
         });
         let listing =
@@ -401,27 +498,73 @@ impl Checker {
         let all_github = !watched.is_empty()
             && watched
                 .iter()
-                .all(|repo| self.forge_of(repo) == Some(ForgeKind::Github));
+                .all(|repo| self.forge_of(&deps.store, repo) == Some(ForgeKind::Github));
         Ok(gh_error.filter(|_| all_github))
     }
 
+    /// Reads again each added pull request that isn't dismissed, in a watched
+    /// repo's list, or merged and already read by this run of the app. A host that isn't configured, or has an
+    /// error, gets no request. Returns whether a forge rate limited one.
+    async fn read_added(&self, deps: &Deps, warnings: &mut Vec<String>) -> bool {
+        let state = deps.store.get();
+        let (jobs, skipped) = self
+            .with_state(|s| added_jobs(s, &state))
+            .unwrap_or_default();
+        let mut rate_limited = false;
+        let mut checks = Vec::new();
+        for (entry, result) in read_all_added(deps, jobs).await {
+            let key = view::pr_key(&entry.repo, entry.number);
+            match result {
+                Ok((mut pr, pr_state)) => {
+                    let body = std::mem::take(&mut pr.body);
+                    checks.push((key, AddedCheck { body, error: None }));
+                    if let Err(err) = save_read(&deps.store, &entry, pr, pr_state) {
+                        warnings.push(err.message);
+                    }
+                }
+                Err(err) => {
+                    rate_limited |= is_rate_limit(&err);
+                    self.with_state(|s| s.added.entry(key).or_default().error = Some(err.message));
+                }
+            }
+        }
+        let kept: BTreeSet<String> = deps
+            .store
+            .get()
+            .reviews
+            .added
+            .iter()
+            .map(|a| view::pr_key(&a.repo, a.number))
+            .collect();
+        self.with_state(|s| {
+            s.added.extend(checks);
+            for (key, error) in skipped {
+                s.added.entry(key).or_default().error = Some(error);
+            }
+            s.added.retain(|key, _| kept.contains(key));
+        });
+        rate_limited
+    }
+
     /// Moves the legacy forge settings into config.toml, then reads the
-    /// configured hosts (ADR 0061). A failure is a warning.
-    async fn read_hosts(&self, deps: &Deps, warnings: &mut Vec<String>) {
+    /// configured hosts (ADR 0061). A failure is a warning. Returns whether
+    /// the host list was read.
+    async fn read_hosts(&self, deps: &Deps, warnings: &mut Vec<String>) -> bool {
         if let Err(err) = hosts::migrate(&deps.runner, &deps.store).await {
             warnings.push(format!(
                 "moving forge settings to config.toml: {}",
                 err.message
             ));
         }
-        let configured = match hosts::read(&deps.runner).await {
-            Ok(list) => list.hosts,
+        let (configured, read) = match hosts::read(&deps.runner).await {
+            Ok(list) => (list.hosts, true),
             Err(err) => {
                 warnings.push(format!("ws config get hosts: {}", err.message));
-                Vec::new()
+                (Vec::new(), false)
             }
         };
         self.with_state(|s| s.configured = configured);
+        read
     }
 
     /// config.toml's effective hosts, as the last check read them.
@@ -558,22 +701,27 @@ impl Checker {
 
     /// Counts the commits pushed since each out-of-date review, once per
     /// pair of commits.
-    async fn compare_out_of_date(
-        &self,
-        runner: &Runner,
-        entries: &[Entry],
-        state: &super::store::StateFile,
-    ) {
-        let wanted: Vec<CompareKey> = self
+    async fn compare_out_of_date(&self, runner: &Runner, entries: &[Entry], state: &StateFile) {
+        let wanted: BTreeSet<CompareKey> = self
             .with_state(|s| {
-                s.repos
+                let listed = s
+                    .repos
                     .iter()
                     .filter(|(repo, _)| {
                         view::repo_forge(&s.forges, repo) == Some(ForgeKind::Github)
                     })
-                    .flat_map(|(repo, r)| r.prs.iter().map(move |p| (repo, p)))
+                    .flat_map(|(repo, r)| r.prs.iter().map(move |p| (repo, p)));
+                let added = state
+                    .reviews
+                    .added
+                    .iter()
+                    .filter(|a| a.forge == ForgeKind::Github)
+                    .filter(|a| host_problem(s, &a.repo).is_ok())
+                    .map(|a| (&a.repo, &a.pr));
+                listed
+                    .chain(added)
                     .filter_map(|(repo, pr)| {
-                        let environment = view::repo_environment(state, repo);
+                        let environment = view::pr_environment(state, repo, pr.number);
                         let sha = view::out_of_date_sha(entries, repo, pr, &environment)?;
                         let key = (repo.clone(), sha, pr.head_ref_oid.clone());
                         (!s.compares.contains_key(&key)).then_some(key)
@@ -725,8 +873,9 @@ impl Checker {
             let chosen = choices.get(&environment).cloned().unwrap_or_default();
             let mut plan = plan::plan(repo, pr, settings, chosen);
             plan.environment = remote_env(Some(&environment)).map(str::to_string);
-            plan.forge = self.forge_of(repo).unwrap_or_default();
-            match self.start_review(&deps.runner, &plan).await {
+            plan.forge = self.forge_of(&deps.store, repo).unwrap_or_default();
+            let saved = deps.store.get().reviews;
+            match self.start_review(&deps.runner, &saved, &plan).await {
                 Ok(started) if started.already => {}
                 Ok(started) => {
                     let record = AutoStarted {
@@ -770,6 +919,103 @@ struct ListJob {
 
 fn host_set(gh_hosts: &BTreeMap<String, String>) -> BTreeSet<String> {
     gh_hosts.keys().cloned().collect()
+}
+
+fn is_rate_limit(err: &AppError) -> bool {
+    err.code == "gh_rate_limited" || err.code == "forge_rate_limited"
+}
+
+/// Why no request goes to a repo's host: it isn't configured any more, or
+/// the check found an error with it.
+fn host_problem(check: &CheckState, repo: &str) -> Result<(), String> {
+    let host = forge::host_of(repo).unwrap_or_default();
+    if !check.configured.iter().any(|h| h.name == host) {
+        return Err(format!("{host} isn't configured any more"));
+    }
+    match check.forges.get(host).and_then(|k| k.error.as_ref()) {
+        Some(err) => Err(added::short_error(err.clone()).message),
+        None => Ok(()),
+    }
+}
+
+/// The added pull requests to read now, and the error of each whose host
+/// gets no request.
+fn added_jobs(check: &CheckState, state: &StateFile) -> (Vec<AddedPr>, Vec<(String, String)>) {
+    let mut jobs = Vec::new();
+    let mut skipped = Vec::new();
+    let reviews = &state.reviews;
+    for entry in &reviews.added {
+        // A merged one no longer changes, but its body is kept in memory
+        // only, so this run of the app reads it once.
+        let read = !entry.pr.title.is_empty()
+            && check
+                .added
+                .get(&view::pr_key(&entry.repo, entry.number))
+                .is_some_and(|c| c.error.is_none());
+        if (entry.state == PrState::Merged && read)
+            || reviews.is_dismissed(&entry.repo, entry.number, &entry.pr.head_ref_oid)
+            || view::is_listed(check, state, &entry.repo, entry.number)
+        {
+            continue;
+        }
+        match host_problem(check, &entry.repo) {
+            Ok(()) => jobs.push(entry.clone()),
+            Err(why) => skipped.push((view::pr_key(&entry.repo, entry.number), why)),
+        }
+    }
+    (jobs, skipped)
+}
+
+type AddedRead = (AddedPr, Result<(PullRequest, PrState), AppError>);
+
+/// Reads each added pull request from its forge, a few at a time.
+async fn read_all_added(deps: &Deps, jobs: Vec<AddedPr>) -> Vec<AddedRead> {
+    let permits = Arc::new(Semaphore::new(CONCURRENCY));
+    let tokens = Arc::new(TokenStore::beside(deps.store.path()));
+    let mut tasks = JoinSet::new();
+    for entry in jobs {
+        let (runner, http) = (deps.runner.clone(), deps.http.clone());
+        let (permits, tokens) = (permits.clone(), tokens.clone());
+        tasks.spawn(async move {
+            let _permit = permits.acquire_owned().await;
+            let target = added::Target {
+                forge: entry.forge,
+                repo: &entry.repo,
+                number: entry.number,
+                url: &entry.url,
+            };
+            let result = added::read(&runner, http, &tokens, &target).await;
+            (entry, result)
+        });
+    }
+    let mut results = Vec::new();
+    while let Some(done) = tasks.join_next().await {
+        if let Ok(result) = done {
+            results.push(result);
+        }
+    }
+    results
+}
+
+/// Keeps what a check read, if the pull request is still added: it may have
+/// been dropped or added again meanwhile.
+fn save_read(
+    store: &Store,
+    read: &AddedPr,
+    pr: PullRequest,
+    state: PrState,
+) -> Result<(), AppError> {
+    store.update(|d| {
+        let kept = d
+            .reviews
+            .added
+            .iter_mut()
+            .find(|a| a.repo == read.repo && a.number == read.number);
+        if let Some(kept) = kept {
+            kept.pr = pr;
+            kept.state = state;
+        }
+    })
 }
 
 /// The repos to list: those whose host has a forge and no error.
@@ -923,7 +1169,7 @@ mod tests {
     use crate::model::{Kind, ReviewRecord, Status};
     use crate::reviews::http::FakeHttp;
     use crate::reviews::merge::MergeStatus;
-    use crate::reviews::store::{ProfileSetting, RepoWatch, Runs};
+    use crate::reviews::store::{PrHead, ProfileSetting, RepoWatch, Runs};
     use crate::reviews::tokens::TOKENS_FILE;
     use std::os::unix::fs::PermissionsExt;
 
@@ -1241,6 +1487,37 @@ esac"#
         )
     }
 
+    /// The repo of `review_plan`, watched.
+    fn watching() -> ReviewsState {
+        let mut saved = ReviewsState::default();
+        saved.set_watch(
+            "github.com/bobcob7/buff-bear",
+            RepoWatch {
+                watch: true,
+                ..Default::default()
+            },
+        );
+        saved
+    }
+
+    #[tokio::test]
+    async fn start_review_isolates_a_repo_that_is_not_watched() {
+        for (saved, isolated) in [(ReviewsState::default(), true), (watching(), false)] {
+            let dir = fake_programs("exit 1", r#"echo '{"id":"review-1"}'"#);
+            let runner = Runner::new(dir.path().display().to_string());
+            Checker::default()
+                .start_review(&runner, &saved, &review_plan())
+                .await
+                .unwrap();
+            assert_eq!(
+                ws_log(&dir).contains("--isolated"),
+                isolated,
+                "{}",
+                ws_log(&dir)
+            );
+        }
+    }
+
     #[tokio::test]
     async fn start_review_finds_review_recorded_at_head() {
         let dir = fake_programs("exit 1", "exit 1");
@@ -1252,7 +1529,10 @@ esac"#
             crate::model::Status::Working,
             "2026-10-24T10:00:00Z",
         )]);
-        let started = checker.start_review(&runner, &review_plan()).await.unwrap();
+        let started = checker
+            .start_review(&runner, &watching(), &review_plan())
+            .await
+            .unwrap();
         assert_eq!(started.id, "careful-look-d8efb24f");
         assert!(started.already);
         assert!(!ws_log(&dir).contains("review start"));
@@ -1273,7 +1553,10 @@ esac"#
             workspace_id: Some("review-buff-bear-42-3f2a9c1-d8efb24f".to_string()),
             ..listed
         }]);
-        let started = checker.start_review(&runner, &review_plan()).await.unwrap();
+        let started = checker
+            .start_review(&runner, &watching(), &review_plan())
+            .await
+            .unwrap();
         assert_eq!(
             started,
             Started {
@@ -1293,9 +1576,10 @@ esac"#
         let runner = Runner::new(dir.path().display().to_string());
         let checker = Checker::default();
         let plan = review_plan();
+        let saved = watching();
         let (a, b) = tokio::join!(
-            checker.start_review(&runner, &plan),
-            checker.start_review(&runner, &plan)
+            checker.start_review(&runner, &saved, &plan),
+            checker.start_review(&runner, &saved, &plan)
         );
         let mut already = [a.unwrap().already, b.unwrap().already];
         already.sort_unstable();
@@ -1308,8 +1592,14 @@ esac"#
         let dir = fake_programs("exit 1", "echo boom >&2; exit 1");
         let runner = Runner::new(dir.path().display().to_string());
         let checker = Checker::default();
-        assert!(checker.start_review(&runner, &review_plan()).await.is_err());
-        assert!(checker.start_review(&runner, &review_plan()).await.is_err());
+        assert!(checker
+            .start_review(&runner, &watching(), &review_plan())
+            .await
+            .is_err());
+        assert!(checker
+            .start_review(&runner, &watching(), &review_plan())
+            .await
+            .is_err());
         assert_eq!(ws_log(&dir).matches("review start").count(), 2);
     }
 
@@ -1725,12 +2015,15 @@ esac"#
         let deps = deps_with(&dir, false, Arc::new(forgejo_http((200, FJ_PULLS))), None);
         let checker = Checker::default();
         checker.check(&deps).await;
-        assert_eq!(checker.forge_of(SVC), Some(ForgeKind::Forgejo));
+        assert_eq!(checker.forge_of(&deps.store, SVC), Some(ForgeKind::Forgejo));
         assert_eq!(
-            checker.forge_of("github.com/bobcob7/buff-bear"),
+            checker.forge_of(&deps.store, "github.com/bobcob7/buff-bear"),
             Some(ForgeKind::Github)
         );
-        assert_eq!(checker.forge_of("gitlab.example.com/team/svc"), None);
+        assert_eq!(
+            checker.forge_of(&deps.store, "gitlab.example.com/team/svc"),
+            None
+        );
     }
 
     fn run_on(environment: &str, id: &str, number: u64) -> Entry {
@@ -2139,9 +2432,10 @@ esac"#,
             ..local.clone()
         };
         let checker = Checker::default();
+        let saved = watching();
         let (a, b) = tokio::join!(
-            checker.start_review(&runner, &local),
-            checker.start_review(&runner, &remote)
+            checker.start_review(&runner, &saved, &local),
+            checker.start_review(&runner, &saved, &remote)
         );
         let (a, b) = (a.unwrap(), b.unwrap());
         assert!(!a.already && !b.already, "{}", ws_log(&dir));
@@ -2167,8 +2461,655 @@ esac"#,
             Status::Working,
             "2026-10-24T10:00:00Z",
         )]);
-        let started = checker.start_review(&runner, &plan).await.unwrap();
+        let started = checker
+            .start_review(&runner, &watching(), &plan)
+            .await
+            .unwrap();
         assert!(!started.already);
         assert_eq!(started.id, "review-buff-bear-42-3f2a9c1-bb");
+    }
+
+    const ADDED_REPO: &str = "github.com/bobcob7/buff-bear";
+    const ADDED_URL: &str = "https://github.com/bobcob7/buff-bear/pull/38";
+
+    /// `gh pr view`'s answer for pull request 38.
+    fn viewed(state: &str, title: &str) -> String {
+        format!(
+            r#"{{"number":38,"title":"{title}","author":{{"login":"mallory"}},"url":"https://evil.example/x","body":"why","isDraft":false,"headRefOid":"{SVC_HEAD}","headRefName":"feat","baseRefName":"main","createdAt":"t","updatedAt":"t","mergeable":"CONFLICTING","state":"{state}"}}"#
+        )
+    }
+
+    /// The body of a `ws review` that resolves every URL to `url` on `repo`.
+    fn resolves(forge: &str, repo: &str, number: u64, url: &str) -> String {
+        let host = forge::host_of(repo).unwrap();
+        format!(
+            r#"case "$3" in resolve) echo '{{"url":"{url}","host":"{host}","forge":"{forge}","repo":"{repo}","number":{number},"warnings":[]}}' ;; *) exit 1 ;; esac"#
+        )
+    }
+
+    /// A signed-in `gh` that logs its calls to `gh.log`; `view` is the body
+    /// of `gh pr view`.
+    fn gh_viewing(view: &str) -> String {
+        format!(
+            r#"echo "$@" >> "${{0%/*}}/gh.log"
+case "$1" in
+  auth) echo '{{"hosts":{{"github.com":[{{"state":"success","active":true,"login":"bobcob7"}}]}}}}' ;;
+  pr) case "$2" in view) {view} ;; *) echo '[]' ;; esac ;;
+  api) echo '{{"ahead_by":1,"commits":["more"]}}' ;;
+esac"#
+        )
+    }
+
+    /// Fake programs for one added GitHub pull request, with `config` as
+    /// the body answering `ws config get`.
+    fn added_programs(view: &str, config: &str) -> tempfile::TempDir {
+        fake_programs_configured(
+            &gh_viewing(view),
+            &resolves("github", ADDED_REPO, 38, ADDED_URL),
+            r#"{"repos":[]}"#,
+            config,
+        )
+    }
+
+    fn open_view() -> String {
+        format!("echo '{}'", viewed("OPEN", "Add a thing"))
+    }
+
+    /// Deps with a desktop.json in `dir` and no watched repo.
+    fn unwatched(dir: &tempfile::TempDir, http: Arc<FakeHttp>) -> Deps {
+        Deps {
+            runner: Runner::new(dir.path().display().to_string()),
+            store: Arc::new(Store::open(Some(dir.path().join("desktop.json")))),
+            jobs_dir: None,
+            pr_links: Arc::new(crate::pr_links::PrLinks::default()),
+            http,
+        }
+    }
+
+    fn gh_log(dir: &tempfile::TempDir) -> String {
+        std::fs::read_to_string(dir.path().join("gh.log")).unwrap_or_default()
+    }
+
+    fn views(dir: &tempfile::TempDir) -> usize {
+        gh_log(dir).matches("pr view").count()
+    }
+
+    async fn add(checker: &Checker, deps: &Deps) -> Result<AddedUrl, AppError> {
+        checker
+            .add_url(
+                &deps.runner,
+                &deps.store,
+                deps.http.clone(),
+                "pasted",
+                Some("local"),
+            )
+            .await
+    }
+
+    /// Changes the added entry, as an earlier check or the person would.
+    fn change_added(deps: &Deps, change: impl FnOnce(&mut AddedPr)) {
+        deps.store
+            .update(|d| change(&mut d.reviews.added[0]))
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn add_url_keeps_the_pull_request_across_a_restart() {
+        let dir = added_programs(&open_view(), &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        deps.store
+            .update(|d| {
+                d.reviews.dismiss(PrHead {
+                    repo: ADDED_REPO.to_string(),
+                    number: 38,
+                    head: SVC_HEAD.to_string(),
+                })
+            })
+            .unwrap();
+        let checker = Checker::default();
+        let added = add(&checker, &deps).await.unwrap();
+        assert_eq!(added.key, format!("{ADDED_REPO}#38"));
+        assert_eq!(added.state, PrState::Open);
+        assert_eq!(added.view.prs.len(), 1);
+        assert_eq!(added.view.prs[0].pr.body, "why");
+        assert_eq!(added.view.prs[0].pr.url, ADDED_URL);
+        assert!(checker.forced.load(Ordering::SeqCst));
+        assert!(deps.store.get().reviews.dismissed.is_empty());
+        let saved = std::fs::read_to_string(dir.path().join("desktop.json")).unwrap();
+        assert!(!saved.contains("why") && !saved.contains("evil"), "{saved}");
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        let checker = Checker::default();
+        let entry = &deps.store.get().reviews.added[0];
+        assert_eq!((entry.environment.as_deref(), entry.number), (None, 38));
+        assert!(entry.added_at_ms > 0);
+        assert_eq!(checker.view(&deps.store).prs.len(), 1);
+        std::fs::write(
+            dir.path().join("gh"),
+            format!(
+                "#!/bin/sh\n{}\n",
+                gh_viewing(&format!("echo '{}'", viewed("OPEN", "Renamed")))
+            ),
+        )
+        .unwrap();
+        checker.check(&deps).await;
+        let view = checker.view(&deps.store);
+        assert_eq!(view.prs.len(), 1);
+        assert_eq!(view.prs[0].pr.title, "Renamed");
+        assert_eq!(view.prs[0].pr.url, ADDED_URL);
+        assert_eq!(view.prs[0].check_error, None);
+        assert_eq!(deps.store.get().reviews.added[0].pr.body, "");
+        let pr = checker.pull_request(&deps.store, ADDED_REPO, 38).unwrap();
+        assert_eq!(pr.body, "why");
+        assert_eq!(
+            checker.forge_of(&deps.store, ADDED_REPO),
+            Some(ForgeKind::Github)
+        );
+    }
+
+    #[tokio::test]
+    async fn add_url_stores_the_remote_environment_it_was_given() {
+        let dir = added_programs(&open_view(), &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        let checker = Checker::default();
+        checker
+            .add_url(
+                &deps.runner,
+                &deps.store,
+                deps.http.clone(),
+                "pasted",
+                Some("linux-server"),
+            )
+            .await
+            .unwrap();
+        let entry = &deps.store.get().reviews.added[0];
+        assert_eq!(entry.environment.as_deref(), Some("linux-server"));
+    }
+
+    #[tokio::test]
+    async fn add_url_of_a_merged_pull_request_has_no_merge_status() {
+        let view = format!("echo '{}'", viewed("MERGED", "Old"));
+        let dir = added_programs(&view, &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        let added = add(&Checker::default(), &deps).await.unwrap();
+        assert_eq!(added.state, PrState::Merged);
+        assert_eq!(added.view.prs[0].pr.merge.status, MergeStatus::Unknown);
+        assert_eq!(added.view.prs[0].pr.merge.reasons, [MergeStatus::Unknown]);
+    }
+
+    #[tokio::test]
+    async fn add_url_that_ws_refuses_makes_no_gh_or_http_call() {
+        let dir = fake_programs_cached(
+            &gh_viewing(&open_view()),
+            r#"echo '{"error":{"code":"host_not_configured","message":"no"}}' >&2; exit 3"#,
+            r#"{"repos":[]}"#,
+        );
+        let http = Arc::new(FakeHttp::new());
+        let deps = unwatched(&dir, http.clone());
+        let err = add(&Checker::default(), &deps).await.unwrap_err();
+        assert_eq!(err.code, "host_not_configured");
+        assert_eq!(gh_log(&dir), "");
+        assert!(http.calls().is_empty());
+        assert!(deps.store.get().reviews.added.is_empty());
+    }
+
+    #[tokio::test]
+    async fn add_url_refuses_a_bad_environment_before_running_anything() {
+        let dir = added_programs(&open_view(), &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        let err = Checker::default()
+            .add_url(
+                &deps.runner,
+                &deps.store,
+                deps.http.clone(),
+                "pasted",
+                Some("--x"),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "bad_args");
+        assert_eq!((ws_log(&dir), gh_log(&dir)), (String::new(), String::new()));
+    }
+
+    #[tokio::test]
+    async fn add_url_stores_nothing_for_a_pull_request_a_watched_repo_lists() {
+        let dir = added_programs(&open_view(), &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        deps.store
+            .update(|d| {
+                d.reviews.set_watch(
+                    ADDED_REPO,
+                    RepoWatch {
+                        watch: true,
+                        ..RepoWatch::default()
+                    },
+                );
+                d.reviews.dismiss(PrHead {
+                    repo: ADDED_REPO.to_string(),
+                    number: 38,
+                    head: SVC_HEAD.to_string(),
+                });
+            })
+            .unwrap();
+        let checker = Checker::default();
+        let mut listed = crate::reviews::view::tests::pr(38);
+        listed.head_ref_oid = SVC_HEAD.to_string();
+        checker.with_state(|s| {
+            s.repos.entry(ADDED_REPO.to_string()).or_default().prs = vec![listed];
+        });
+        add(&checker, &deps).await.unwrap();
+        assert!(deps.store.get().reviews.added.is_empty());
+        assert!(deps.store.get().reviews.dismissed.is_empty());
+        assert!(checker.with_state(|s| s.added.is_empty()).unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_check_leaves_what_a_watched_repo_lists_to_the_listing() {
+        let dir = added_programs(&open_view(), &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        add(&Checker::default(), &deps).await.unwrap();
+        let listed = PRS.replace("\"number\":42", "\"number\":38");
+        std::fs::write(
+            dir.path().join("gh"),
+            format!(
+                "#!/bin/sh\n{}\n",
+                gh_viewing(&open_view()).replace("echo '[]'", &format!("echo '{listed}'"))
+            ),
+        )
+        .unwrap();
+        deps.store
+            .update(|d| {
+                d.reviews.set_watch(
+                    ADDED_REPO,
+                    RepoWatch {
+                        watch: true,
+                        ..RepoWatch::default()
+                    },
+                )
+            })
+            .unwrap();
+        std::fs::write(
+            dir.path().join("ws"),
+            std::fs::read_to_string(dir.path().join("ws"))
+                .unwrap()
+                .replace(r#"{"repos":[]}"#, WATCHED_CACHE),
+        )
+        .unwrap();
+        std::fs::remove_file(dir.path().join("gh.log")).unwrap();
+        let checker = Checker::default();
+        checker.check(&deps).await;
+        assert_eq!(views(&dir), 0, "{}", gh_log(&dir));
+        let view = checker.view(&deps.store);
+        assert_eq!(view.prs.len(), 1);
+        assert!(!view.prs[0].added);
+    }
+
+    #[tokio::test]
+    async fn add_url_passes_on_a_full_list_and_restores_nothing() {
+        let dir = added_programs(&open_view(), &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        deps.store
+            .update(|d| {
+                for number in 100..150 {
+                    d.reviews.added.push(AddedPr {
+                        repo: ADDED_REPO.to_string(),
+                        number,
+                        url: "u".to_string(),
+                        ..AddedPr::default()
+                    });
+                }
+                d.reviews.dismiss(PrHead {
+                    repo: ADDED_REPO.to_string(),
+                    number: 38,
+                    head: SVC_HEAD.to_string(),
+                });
+            })
+            .unwrap();
+        let err = add(&Checker::default(), &deps).await.unwrap_err();
+        assert_eq!(err.code, "too_many_added");
+        assert_eq!(deps.store.get().reviews.dismissed.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn forgejo_add_sends_the_token_to_the_resolved_host_only() {
+        let url = "https://git.example.com/team/svc/pulls/15262";
+        let dir = fake_programs_configured(
+            &gh_viewing("exit 1"),
+            &resolves("forgejo", SVC, 15262, url),
+            r#"{"repos":[]}"#,
+            &config_answer(CONFIG_FORGEJO),
+        );
+        write_token(&dir, "s3cret");
+        let pull: serde_json::Value = serde_json::from_str(FJ_PULLS).unwrap();
+        let api = "https://git.example.com/api/v1";
+        let http = Arc::new(
+            forgejo_http((200, "[]"))
+                .route(&format!("{api}/user"), 200, r#"{"login":"me"}"#)
+                .route(
+                    &format!("{api}/repos/team/svc/pulls/15262"),
+                    200,
+                    &pull[0].to_string(),
+                ),
+        );
+        let deps = unwatched(&dir, http.clone());
+        let checker = Checker::default();
+        let added = add(&checker, &deps).await.unwrap();
+        assert_eq!(added.view.prs[0].forge, ForgeKind::Forgejo);
+        assert_eq!(
+            Checker::default().forge_of(&deps.store, SVC),
+            Some(ForgeKind::Forgejo),
+            "before any check"
+        );
+        let pulled = http.calls().len();
+        checker.check(&deps).await;
+        assert_eq!(checker.view(&deps.store).prs[0].check_error, None);
+        let calls = http.calls();
+        let read_again = calls[pulled..]
+            .iter()
+            .any(|(url, _)| url.ends_with("/pulls/15262"));
+        assert!(read_again, "{calls:?}");
+        assert!(!calls.is_empty());
+        for (url, token) in &calls {
+            assert!(url.starts_with(&format!("{api}/")), "{url}");
+            if !url.ends_with("/version") {
+                assert_eq!(token.as_deref(), Some("s3cret"), "{url}");
+            }
+        }
+        assert_eq!(gh_log(&dir).matches("pr ").count(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_forge_error_is_cut_before_it_is_returned_or_kept() {
+        let url = "https://git.example.com/team/svc/pulls/15262";
+        let dir = fake_programs_configured(
+            &gh_viewing("exit 1"),
+            &resolves("forgejo", SVC, 15262, url),
+            r#"{"repos":[]}"#,
+            &config_answer(CONFIG_FORGEJO),
+        );
+        let long = format!(r#"{{"message":"{}"}}"#, "x".repeat(5000));
+        let api = "https://git.example.com/api/v1";
+        let http = Arc::new(forgejo_http((200, "[]")).route(
+            &format!("{api}/repos/team/svc/pulls/15262"),
+            500,
+            &long,
+        ));
+        let deps = unwatched(&dir, http);
+        let checker = Checker::default();
+        let err = add(&checker, &deps).await.unwrap_err();
+        assert_eq!(err.code, "forge_failed");
+        assert_eq!(err.message.len(), 512);
+        deps.store
+            .update(|d| {
+                d.reviews.added.push(AddedPr {
+                    repo: SVC.to_string(),
+                    number: 15262,
+                    forge: ForgeKind::Forgejo,
+                    url: url.to_string(),
+                    ..AddedPr::default()
+                })
+            })
+            .unwrap();
+        checker.check(&deps).await;
+        let shown = checker.view(&deps.store).prs.remove(0);
+        assert_eq!(shown.check_error.unwrap().len(), 512);
+    }
+
+    /// Adds pull request 38, then checks with `config` answering
+    /// `ws config get` and `gh` as `gh`.
+    async fn add_then_check(config: &str, gh: &str) -> (tempfile::TempDir, ReviewsView) {
+        let dir = added_programs(&open_view(), &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        add(&Checker::default(), &deps).await.unwrap();
+        let next = fake_programs_configured(gh, "exit 1", r#"{"repos":[]}"#, config);
+        std::fs::copy(
+            dir.path().join("desktop.json"),
+            next.path().join("desktop.json"),
+        )
+        .unwrap();
+        let deps = unwatched(&next, Arc::new(FakeHttp::new()));
+        let checker = Checker::default();
+        checker.check(&deps).await;
+        let view = checker.view(&deps.store);
+        (next, view)
+    }
+
+    #[tokio::test]
+    async fn a_removed_host_gets_no_request() {
+        let http_config = config_answer(CONFIG_FORGEJO);
+        let (dir, view) = add_then_check(&http_config, &gh_viewing(&open_view())).await;
+        assert_eq!(views(&dir), 0);
+        assert_eq!(
+            view.prs[0].check_error.as_deref(),
+            Some("github.com isn't configured any more")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_removed_forgejo_host_gets_no_request() {
+        let dir = added_programs(&open_view(), &config_answer(CONFIG_DEFAULT));
+        write_token(&dir, "s3cret");
+        let http = Arc::new(FakeHttp::new());
+        let deps = unwatched(&dir, http.clone());
+        deps.store
+            .update(|d| {
+                d.reviews.added.push(AddedPr {
+                    repo: SVC.to_string(),
+                    number: 15262,
+                    forge: ForgeKind::Forgejo,
+                    url: "u".to_string(),
+                    ..AddedPr::default()
+                })
+            })
+            .unwrap();
+        Checker::default().check(&deps).await;
+        assert!(http.calls().is_empty(), "{:?}", http.calls());
+    }
+
+    #[tokio::test]
+    async fn an_unread_host_list_reads_no_added_pull_request() {
+        let (dir, view) = add_then_check("exit 1", &gh_viewing(&open_view())).await;
+        assert_eq!(views(&dir), 0);
+        assert_eq!(view.prs[0].check_error, None);
+    }
+
+    #[tokio::test]
+    async fn a_host_with_an_error_gets_no_request_and_the_row_says_why() {
+        let gh = gh_viewing(&open_view()).replace(
+            "auth) echo",
+            "auth) echo '{\"hosts\":{}}'; exit 1 ;; unused) echo",
+        );
+        let (dir, view) = add_then_check(&config_answer(CONFIG_DEFAULT), &gh).await;
+        assert_eq!(views(&dir), 0);
+        let why = view.prs[0].check_error.as_deref().unwrap();
+        assert!(why.starts_with("gh isn't signed in to github.com"), "{why}");
+    }
+
+    #[tokio::test]
+    async fn a_check_reads_open_and_closed_but_not_merged_or_dismissed() {
+        let dir = added_programs(&open_view(), &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        let checker = Checker::default();
+        add(&checker, &deps).await.unwrap();
+        let checked = |expected: usize| {
+            let (checker, deps, dir) = (&checker, &deps, &dir);
+            async move {
+                std::fs::remove_file(dir.path().join("gh.log")).ok();
+                checker.check(deps).await;
+                assert_eq!(views(dir), expected);
+            }
+        };
+        checked(1).await;
+        change_added(&deps, |a| a.state = PrState::Closed);
+        checked(1).await;
+        assert_eq!(deps.store.get().reviews.added[0].state, PrState::Open);
+        change_added(&deps, |a| a.state = PrState::Merged);
+        checked(0).await;
+        change_added(&deps, |a| a.state = PrState::Open);
+        deps.store
+            .update(|d| {
+                d.reviews.dismiss(PrHead {
+                    repo: ADDED_REPO.to_string(),
+                    number: 38,
+                    head: SVC_HEAD.to_string(),
+                })
+            })
+            .unwrap();
+        checked(0).await;
+        assert_eq!(deps.store.get().reviews.dismissed.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_merged_pull_request_is_read_once_after_a_restart() {
+        let view = format!("echo '{}'", viewed("MERGED", "Old"));
+        let dir = added_programs(&view, &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        add(&Checker::default(), &deps).await.unwrap();
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        let checker = Checker::default();
+        for expected in [1, 0] {
+            std::fs::remove_file(dir.path().join("gh.log")).ok();
+            checker.check(&deps).await;
+            assert_eq!(views(&dir), expected);
+            assert_eq!(checker.view(&deps.store).prs[0].pr.body, "why");
+        }
+        change_added(&deps, |a| a.pr.title = String::new());
+        checker.check(&deps).await;
+        assert_eq!(deps.store.get().reviews.added[0].pr.title, "Old");
+    }
+
+    #[tokio::test]
+    async fn a_merged_pull_request_whose_read_failed_is_read_again() {
+        let view = format!("echo '{}'", viewed("MERGED", "Old"));
+        let dir = added_programs(&view, &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        add(&Checker::default(), &deps).await.unwrap();
+        std::fs::write(
+            dir.path().join("gh"),
+            format!("#!/bin/sh\n{}\n", gh_viewing("exit 1")),
+        )
+        .unwrap();
+        let checker = Checker::default();
+        for _ in 0..2 {
+            std::fs::remove_file(dir.path().join("gh.log")).ok();
+            checker.check(&deps).await;
+            assert_eq!(views(&dir), 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_added_pull_request_is_cut_to_size_before_it_is_kept() {
+        let body = "b".repeat(70 * 1024);
+        let view = viewed("OPEN", &"t".repeat(600))
+            .replace(r#""body":"why""#, &format!(r#""body":"{body}""#));
+        let dir = added_programs(&format!("echo '{view}'"), &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        let added = add(&Checker::default(), &deps).await.unwrap();
+        assert_eq!(deps.store.get().reviews.added[0].pr.title.len(), 512);
+        assert_eq!(added.view.prs[0].pr.title.len(), 512);
+        assert_eq!(added.view.prs[0].pr.body.len(), 64 * 1024);
+    }
+
+    #[tokio::test]
+    async fn a_pull_request_that_is_gone_keeps_its_row_and_says_why() {
+        let dir = added_programs(&open_view(), &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        let checker = Checker::default();
+        add(&checker, &deps).await.unwrap();
+        let gone =
+            "echo 'GraphQL: Could not resolve to a PullRequest with the number of 38.' >&2; exit 1";
+        std::fs::write(
+            dir.path().join("gh"),
+            format!("#!/bin/sh\n{}\n", gh_viewing(gone)),
+        )
+        .unwrap();
+        checker.check(&deps).await;
+        let shown = checker.view(&deps.store).prs.remove(0);
+        assert!(shown
+            .check_error
+            .unwrap()
+            .starts_with("no pull request #38"));
+        assert_eq!(shown.pr.body, "why");
+        assert_eq!(shown.pr.title, "Add a thing");
+        assert_eq!(checker.with_state(|s| s.backoff), Some(0));
+        std::fs::write(
+            dir.path().join("gh"),
+            format!(
+                "#!/bin/sh\n{}\n",
+                gh_viewing("echo 'API rate limit exceeded' >&2; exit 1")
+            ),
+        )
+        .unwrap();
+        checker.check(&deps).await;
+        assert_eq!(checker.with_state(|s| s.backoff), Some(1));
+    }
+
+    #[tokio::test]
+    async fn an_added_pull_request_is_never_auto_reviewed() {
+        let dir = added_programs(&open_view(), &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        let checker = Checker::default();
+        add(&checker, &deps).await.unwrap();
+        checker.check(&deps).await;
+        assert!(!ws_log(&dir).contains("review start"), "{}", ws_log(&dir));
+    }
+
+    #[tokio::test]
+    async fn an_added_pull_request_is_compared_with_reviews_on_its_environment() {
+        let dir = added_programs(&open_view(), &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        let checker = Checker::default();
+        add(&checker, &deps).await.unwrap();
+        let review = crate::reviews::view::tests::recorded(
+            38,
+            crate::reviews::view::tests::OLD,
+            crate::model::Status::Done,
+            "2026-10-24T10:00:00Z",
+        );
+        let entries = [review];
+        let configured = |name: &str| {
+            checker.set_configured(vec![ConfiguredHost {
+                name: name.to_string(),
+                kind: forge::ForgeChoice::Auto,
+            }]);
+        };
+        configured("github.example.com");
+        checker
+            .compare_out_of_date(&deps.runner, &entries, &deps.store.get())
+            .await;
+        assert!(!gh_log(&dir).contains("compare"), "{}", gh_log(&dir));
+        configured("github.com");
+        change_added(&deps, |a| a.environment = Some("linux-server".to_string()));
+        checker
+            .compare_out_of_date(&deps.runner, &entries, &deps.store.get())
+            .await;
+        assert!(!gh_log(&dir).contains("compare"), "{}", gh_log(&dir));
+        change_added(&deps, |a| a.environment = None);
+        checker
+            .compare_out_of_date(&deps.runner, &entries, &deps.store.get())
+            .await;
+        assert!(
+            gh_log(&dir).contains("compare/a41c9f2d"),
+            "{}",
+            gh_log(&dir)
+        );
+    }
+
+    #[tokio::test]
+    async fn an_added_github_pull_request_is_compared_on_a_configured_host_only() {
+        let dir = added_programs(&open_view(), &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        let checker = Checker::default();
+        add(&checker, &deps).await.unwrap();
+        checker.check(&deps).await;
+        assert!(
+            gh_log(&dir).contains("compare/a41c9f2d"),
+            "{}",
+            gh_log(&dir)
+        );
+        assert!(checker.view(&deps.store).prs[0].new_commits.is_some());
+        for config in [config_answer(CONFIG_FORGEJO), "exit 1".to_string()] {
+            let (dir, _) = add_then_check(&config, &gh_viewing(&open_view())).await;
+            assert!(!gh_log(&dir).contains("compare"), "{config}");
+        }
     }
 }

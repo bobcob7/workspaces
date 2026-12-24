@@ -690,6 +690,7 @@ func domainErrorCodes() []struct {
 		{repo.ErrInvalidSpec, codeSpecInvalid},
 		{cache.ErrRepoNotFound, codeRepoNotFound},
 		{cache.ErrRefNotFound, codeRefNotFound},
+		{cache.ErrPullNotFound, codePRNotFound},
 		{cache.ErrInvalidBranchName, codeSpecInvalid},
 		{cache.ErrNotFastForward, codeGitFailed},
 		{cache.ErrNotOwner, codeGitFailed},

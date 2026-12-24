@@ -36,6 +36,7 @@ type repoCache interface {
 	Fetch(ctx context.Context, id repo.ID) error
 	ResolveRef(ctx context.Context, id repo.ID, ref string) (cache.Ref, error)
 	ChangedFiles(ctx context.Context, id repo.ID, base, head string) ([]string, error)
+	PullHead(ctx context.Context, id repo.ID, number int) (string, error)
 	FetchEach(ctx context.Context, ids []repo.ID) []error
 	IDs() ([]repo.ID, error)
 	List(ctx context.Context) ([]cache.Entry, error)

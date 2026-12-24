@@ -291,6 +291,106 @@ pub async fn list_prs(runner: &Runner, repo_id: &str) -> Result<Vec<PullRequest>
     parse_prs(&outcome.stdout)
 }
 
+/// Where a pull request stands on its forge. GitHub's `OPEN`, `MERGED` and
+/// `CLOSED` map to these, and so do Forgejo's merged and closed flags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PrState {
+    #[default]
+    Open,
+    Merged,
+    Closed,
+}
+
+/// Whether `text` is a commit hash as git writes it: 40 lower-case hex digits.
+pub fn is_commit_sha(text: &str) -> bool {
+    text.len() == 40
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// `gh pr view --json` output: the fields of `PR_FIELDS` plus `state`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Viewed {
+    state: String,
+    #[serde(flatten)]
+    pull: PullRequest,
+}
+
+/// `gh pr view <n> --repo <id> --json <PR_FIELDS>,state`
+pub fn pr_view_args(repo_id: &str, number: u64) -> Vec<String> {
+    vec![
+        "pr".to_string(),
+        "view".to_string(),
+        number.to_string(),
+        "--repo".to_string(),
+        repo_id.to_string(),
+        "--json".to_string(),
+        format!("{PR_FIELDS},state"),
+    ]
+}
+
+/// Reads `gh pr view` output for pull request `number`. The state must be one
+/// of GitHub's three, and the number and head must be the ones asked for.
+pub fn parse_pr_view(stdout: &[u8], number: u64) -> Result<(PullRequest, PrState), AppError> {
+    let viewed: Viewed = runner::parse_json(stdout, "gh pr view")?;
+    let state = match viewed.state.as_str() {
+        "OPEN" => PrState::Open,
+        "MERGED" => PrState::Merged,
+        "CLOSED" => PrState::Closed,
+        _ => {
+            return Err(AppError::new(
+                "gh_failed",
+                "gh pr view: unknown pull request state",
+            ));
+        }
+    };
+    let mut pull = viewed.pull;
+    if pull.number != number {
+        return Err(AppError::new(
+            "gh_failed",
+            format!("gh pr view: the answer isn't pull request #{number}"),
+        ));
+    }
+    if !is_commit_sha(&pull.head_ref_oid) {
+        return Err(AppError::new(
+            "gh_failed",
+            "gh pr view: the head isn't a commit",
+        ));
+    }
+    pull.merge = merge_info(&github_signals(&pull));
+    Ok((pull, state))
+}
+
+/// Turns a failed `gh pr view` into `pr_not_found` when GitHub says the pull
+/// request or its repo doesn't exist, else into what `gh_error` makes of it.
+fn view_error(repo_id: &str, number: u64, stderr: &str) -> AppError {
+    if stderr.contains("Could not resolve to a PullRequest")
+        || stderr.contains("Could not resolve to a Repository")
+    {
+        return AppError::new(
+            "pr_not_found",
+            format!("no pull request #{number} in {repo_id}, or gh can't see it"),
+        );
+    }
+    gh_error(stderr)
+}
+
+/// Reads pull request `number` of `repo_id` (`host/owner/name`) with `gh`.
+pub async fn view_pr(
+    runner: &Runner,
+    repo_id: &str,
+    number: u64,
+) -> Result<(PullRequest, PrState), AppError> {
+    let outcome = gh(runner, &pr_view_args(repo_id, number)).await?;
+    if !outcome.success {
+        return Err(view_error(repo_id, number, &outcome.stderr));
+    }
+    parse_pr_view(&outcome.stdout, number)
+}
+
 #[derive(Deserialize)]
 struct Compare {
     ahead_by: u64,
@@ -524,5 +624,115 @@ mod tests {
         ] {
             assert!(value.get(raw).is_none(), "{raw} is serialized");
         }
+    }
+
+    const HEAD: &str = "3f2a9c1e0b6d4a2f9e8c7b6a5d4c3b2a1f0e9d8c";
+
+    fn view_json(number: u64, state: &str, head: &str) -> String {
+        format!(
+            r#"{{"additions":3,"author":{{"login":"alice"}},"baseRefName":"main","body":"Adds x.","changedFiles":1,"createdAt":"2026-11-13T09:00:00Z","deletions":1,"headRefName":"feat/x","headRefOid":"{head}","isDraft":false,"mergeStateStatus":"CLEAN","mergeable":"MERGEABLE","number":{number},"reviewDecision":"","reviewRequests":[],"state":"{state}","statusCheckRollup":[],"title":"Add x","updatedAt":"2026-11-13T09:30:00Z","url":"https://github.com/bobcob7/buff-bear/pull/{number}"}}"#
+        )
+    }
+
+    #[test]
+    fn pr_view_args_ask_for_one_pull_request_with_state() {
+        let args = pr_view_args("github.com/o/r", 42);
+        assert_eq!(&args[..5], ["pr", "view", "42", "--repo", "github.com/o/r"]);
+        assert_eq!(args[5], "--json");
+        assert!(args[6].ends_with(",state"), "{}", args[6]);
+        assert!(args[6].contains("statusCheckRollup"));
+    }
+
+    #[test]
+    fn parse_pr_view_maps_each_gh_state() {
+        for (state, expected) in [
+            ("OPEN", PrState::Open),
+            ("MERGED", PrState::Merged),
+            ("CLOSED", PrState::Closed),
+        ] {
+            let (pull, got) = parse_pr_view(view_json(42, state, HEAD).as_bytes(), 42).unwrap();
+            assert_eq!(got, expected, "state {state}");
+            assert_eq!(pull.number, 42);
+            assert_eq!(pull.head_ref_oid, HEAD);
+        }
+    }
+
+    #[test]
+    fn parse_pr_view_refuses_unknown_state() {
+        let err = parse_pr_view(view_json(42, "DRAFT", HEAD).as_bytes(), 42).unwrap_err();
+        assert_eq!(err.code, "gh_failed");
+    }
+
+    #[test]
+    fn parse_pr_view_refuses_another_number() {
+        let err = parse_pr_view(view_json(43, "OPEN", HEAD).as_bytes(), 42).unwrap_err();
+        assert_eq!(err.code, "gh_failed");
+    }
+
+    #[test]
+    fn parse_pr_view_refuses_a_head_that_is_not_a_commit() {
+        for head in [
+            "3F2A9C1E0B6D4A2F9E8C7B6A5D4C3B2A1F0E9D8C",
+            "3f2a9c1e",
+            "3f2a9c1e0b6d4a2f9e8c7b6a5d4c3b2a1f0e9d8g",
+            "",
+        ] {
+            let err = parse_pr_view(view_json(42, "OPEN", head).as_bytes(), 42).unwrap_err();
+            assert_eq!(err.code, "gh_failed", "head {head:?}");
+        }
+    }
+
+    #[test]
+    fn parse_pr_view_fills_merge_status() {
+        let (pull, _) = parse_pr_view(view_json(42, "OPEN", HEAD).as_bytes(), 42).unwrap();
+        assert_eq!(pull.merge.status, MergeStatus::Ready);
+    }
+
+    /// A `gh` that prints `stderr` and exits 1, so `view_pr` takes its failure path.
+    #[cfg(unix)]
+    fn fake_gh(stderr: &str) -> (tempfile::TempDir, Runner) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gh");
+        let body = format!(
+            "#!/bin/sh\nif [ \"$1\" = probe ]; then exit 0; fi\nprintf '%s\\n' '{stderr}' >&2\nexit 1\n"
+        );
+        std::fs::write(&path, body).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_support::wait_until_executable(&path);
+        let runner = Runner::new(format!("{}:/bin:/usr/bin", dir.path().display()));
+        (dir, runner)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn view_pr_maps_a_failed_gh_run_to_pr_not_found() {
+        let (_dir, runner) =
+            fake_gh("GraphQL: Could not resolve to a PullRequest with the number of 9.");
+        let error = view_pr(&runner, "github.com/o/r", 9).await.unwrap_err();
+        assert_eq!(error.code, "pr_not_found");
+    }
+
+    #[test]
+    fn view_error_maps_missing_pull_request_to_pr_not_found() {
+        for stderr in [
+            "GraphQL: Could not resolve to a PullRequest with the number of 9. (repository.pullRequest)",
+            "GraphQL: Could not resolve to a Repository with the name 'o/x'. (repository)",
+        ] {
+            let err = view_error("github.com/o/r", 9, stderr);
+            assert_eq!(err.code, "pr_not_found", "{stderr}");
+            assert!(
+                !err.message.contains("Could not resolve"),
+                "{}",
+                err.message
+            );
+        }
+    }
+
+    #[test]
+    fn view_error_keeps_other_failures_as_gh_errors() {
+        let limited = view_error("github.com/o/r", 9, "GraphQL: API rate limit exceeded");
+        assert_eq!(limited.code, "gh_rate_limited");
+        assert_eq!(view_error("github.com/o/r", 9, "boom").code, "gh_failed");
     }
 }

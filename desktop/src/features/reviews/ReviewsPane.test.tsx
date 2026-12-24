@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Api, ReviewsView } from "../../api";
@@ -39,6 +39,16 @@ describe("ReviewsPane", () => {
     expect(screen.getByText("agent removed after finishing")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open agent" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
+  });
+
+  it("plans again when the pull request's environment changes", async () => {
+    const api = fakeApi();
+    const store = renderPane(reviewsView({ prs: [pullRequest()] }), api);
+    await waitFor(() => expect(api.reviewsPlan).toHaveBeenCalledWith("github.com/bobcob7/buff-bear", 42, "local"));
+    act(() => {
+      store.dispatch(fetchReviews.fulfilled(reviewsView({ prs: [pullRequest({ environment: "linux-server" })] }), "req2"));
+    });
+    await waitFor(() => expect(api.reviewsPlan).toHaveBeenCalledWith("github.com/bobcob7/buff-bear", 42, "linux-server"));
   });
 
   it("offers to choose repos when none are watched", async () => {

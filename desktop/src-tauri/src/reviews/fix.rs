@@ -5,6 +5,8 @@
 use super::github::split_repo;
 use super::names;
 use super::report::{self, Acted, Cache, Origin};
+use super::store::ReviewsState;
+use super::trust::Trust;
 use crate::commands::{new_agent_args, Created, NewAgent};
 use crate::model::{Entry, Status};
 use crate::runner::{AppError, Runner};
@@ -211,6 +213,38 @@ fn new_agent(agent: &AgentPlan, message: Option<&str>, settings: &AgentSettings<
     }
 }
 
+/// A fix agent is a plain `ws claude`, which loads the repo's own hooks and
+/// settings, so it needs a watched repo (ADR 0098). The spec comes from the
+/// client, so it must be of that repo too.
+pub fn check_trusted(saved: &ReviewsState, repo: &str, agent: &AgentPlan) -> Result<(), AppError> {
+    if Trust::of(saved, repo) == Trust::Untrusted {
+        return Err(AppError::new(
+            "usage",
+            "Fix agents aren't started for a repo you don't watch: its Claude settings and hooks would be loaded. Watch the repo to start one.",
+        ));
+    }
+    let of_repo = agent
+        .spec
+        .strip_prefix(repo)
+        .is_some_and(|rest| rest.starts_with('@'));
+    if !of_repo {
+        return Err(AppError::new(
+            "usage",
+            "the fix agent must start in the reviewed repository",
+        ));
+    }
+    Ok(())
+}
+
+/// The `pull/<n>/head` that `ws` records for a head branch it couldn't name.
+/// It's a ref on the forge, not a branch that can be pushed to.
+fn is_pull_ref(branch: &str) -> bool {
+    branch
+        .strip_prefix("pull/")
+        .and_then(|rest| rest.strip_suffix("/head"))
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// `ws claude --json --name fix-<repo>-<n>-<sha7> <repo>@<head branch>`, or,
 /// for a fork's pull request, at the reviewed commit.
 pub fn agent_plan(
@@ -221,6 +255,7 @@ pub fn agent_plan(
     fork: bool,
     settings: &AgentSettings<'_>,
 ) -> AgentPlan {
+    let fork = fork || is_pull_ref(head_branch);
     let at = if fork || head_branch.is_empty() {
         git_ref
     } else {
@@ -531,6 +566,47 @@ mod tests {
             .ends_with("git push origin HEAD:fix/pr-42-3f2a9c1"));
         assert!(!plan.agent_message.contains("ws review start"));
         assert!(plan.requester_message.contains("ws review start --pr 42"));
+    }
+
+    #[test]
+    fn a_pull_ref_head_branch_is_treated_like_a_fork() {
+        let plan = agent_plan(REPO, REF, 42, "pull/42/head", false, &DEFAULTS);
+        assert_eq!(plan.spec, format!("{REPO}@{REF}"));
+        assert_eq!(plan.branch.as_deref(), Some("fix/pr-42-3f2a9c1"));
+        for branch in ["pull/x/head", "pull//head", "pull/42/heads"] {
+            let plan = agent_plan(REPO, REF, 42, branch, false, &DEFAULTS);
+            assert_eq!(plan.spec, format!("{REPO}@{branch}"), "{branch}");
+            assert_eq!(plan.branch, None, "{branch}");
+        }
+    }
+
+    #[test]
+    fn a_fix_agent_needs_a_watched_repo_and_a_spec_of_it() {
+        let mut saved = ReviewsState::default();
+        let agent = agent_plan(REPO, REF, 42, "feat/rate-limit", false, &DEFAULTS);
+        let err = check_trusted(&saved, REPO, &agent).unwrap_err();
+        assert_eq!(err.code, "usage");
+        assert!(err.message.contains("don't watch"), "{}", err.message);
+        saved.set_watch(
+            REPO,
+            crate::reviews::store::RepoWatch {
+                watch: true,
+                ..Default::default()
+            },
+        );
+        assert!(check_trusted(&saved, REPO, &agent).is_ok());
+        for spec in [
+            "github.com/evil/repo@main",
+            "github.com/bobcob7/buff-bear-x@main",
+            REPO,
+        ] {
+            let forged = AgentPlan {
+                spec: spec.to_string(),
+                ..agent.clone()
+            };
+            let err = check_trusted(&saved, REPO, &forged).unwrap_err();
+            assert_eq!(err.code, "usage", "{spec}");
+        }
     }
 
     #[test]

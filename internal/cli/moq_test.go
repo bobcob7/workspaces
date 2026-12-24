@@ -134,6 +134,9 @@ var _ repoCache = &repoCacheMock{}
 //			PublishFunc: func(ctx context.Context, id repo.ID, name string, srcDir string, owner string, force bool) (cache.PublishedBranch, error) {
 //				panic("mock out the Publish method")
 //			},
+//			PullHeadFunc: func(ctx context.Context, id repo.ID, number int) (string, error) {
+//				panic("mock out the PullHead method")
+//			},
 //			RefsFunc: func(ctx context.Context, id repo.ID) (cache.RefListing, error) {
 //				panic("mock out the Refs method")
 //			},
@@ -194,6 +197,9 @@ type repoCacheMock struct {
 
 	// PublishFunc mocks the Publish method.
 	PublishFunc func(ctx context.Context, id repo.ID, name string, srcDir string, owner string, force bool) (cache.PublishedBranch, error)
+
+	// PullHeadFunc mocks the PullHead method.
+	PullHeadFunc func(ctx context.Context, id repo.ID, number int) (string, error)
 
 	// RefsFunc mocks the Refs method.
 	RefsFunc func(ctx context.Context, id repo.ID) (cache.RefListing, error)
@@ -309,6 +315,15 @@ type repoCacheMock struct {
 			// Force is the force argument value.
 			Force bool
 		}
+		// PullHead holds details about calls to the PullHead method.
+		PullHead []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID repo.ID
+			// Number is the number argument value.
+			Number int
+		}
 		// Refs holds details about calls to the Refs method.
 		Refs []struct {
 			// Ctx is the ctx argument value.
@@ -366,6 +381,7 @@ type repoCacheMock struct {
 	lockPrune         sync.RWMutex
 	lockPruneBranches sync.RWMutex
 	lockPublish       sync.RWMutex
+	lockPullHead      sync.RWMutex
 	lockRefs          sync.RWMutex
 	lockRemove        sync.RWMutex
 	lockResolve       sync.RWMutex
@@ -822,6 +838,46 @@ func (mock *repoCacheMock) PublishCalls() []struct {
 	mock.lockPublish.RLock()
 	calls = mock.calls.Publish
 	mock.lockPublish.RUnlock()
+	return calls
+}
+
+// PullHead calls PullHeadFunc.
+func (mock *repoCacheMock) PullHead(ctx context.Context, id repo.ID, number int) (string, error) {
+	if mock.PullHeadFunc == nil {
+		panic("repoCacheMock.PullHeadFunc: method is nil but repoCache.PullHead was just called")
+	}
+	callInfo := struct {
+		Ctx    context.Context
+		ID     repo.ID
+		Number int
+	}{
+		Ctx:    ctx,
+		ID:     id,
+		Number: number,
+	}
+	mock.lockPullHead.Lock()
+	mock.calls.PullHead = append(mock.calls.PullHead, callInfo)
+	mock.lockPullHead.Unlock()
+	return mock.PullHeadFunc(ctx, id, number)
+}
+
+// PullHeadCalls gets all the calls that were made to PullHead.
+// Check the length with:
+//
+//	len(mockedrepoCache.PullHeadCalls())
+func (mock *repoCacheMock) PullHeadCalls() []struct {
+	Ctx    context.Context
+	ID     repo.ID
+	Number int
+} {
+	var calls []struct {
+		Ctx    context.Context
+		ID     repo.ID
+		Number int
+	}
+	mock.lockPullHead.RLock()
+	calls = mock.calls.PullHead
+	mock.lockPullHead.RUnlock()
 	return calls
 }
 

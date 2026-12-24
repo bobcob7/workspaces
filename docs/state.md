@@ -126,7 +126,9 @@ remote one, so a `ws` from before environments leaves it alone
 `environment` are written only when set.
 
 A review workspace also has `review.toml`, version 1
-([0039](adrs/0039-ws-review-command.md)):
+([0039](adrs/0039-ws-review-command.md)), or version 2 when it has
+`isolated = true`, so a `ws` from before isolation says to upgrade rather
+than reading it ([0098](adrs/0098-review-by-pull-request-url.md)):
 - `repo`: the reviewed repo's id, `host/owner/name`;
 - `ref`: the reviewed commit, a full SHA;
 - `requester`: the id of the workspace that asked for the review, or
@@ -136,7 +138,9 @@ A review workspace also has `review.toml`, version 1
   the session's, and `auto` is set when the profile joined because the
   review's files matched it;
 - `[pr]`, absent for a review of a commit: `number`, `url`, `base`,
-  `head_branch`, `cross_repository`.
+  `head_branch`, `cross_repository`;
+- `isolated`: written only for an isolated review; a record without it is
+  of a review that wasn't.
 
 A `review.toml` from a newer `ws` makes `ws review` fail on that
 workspace, naming the file.
