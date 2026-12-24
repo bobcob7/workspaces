@@ -63,8 +63,9 @@ such as `--model opus` or `--permission-mode`. `ws` passes its own
 JSON object, merged with it (objects merge, `ws`'s value wins on a clash). A
 second `--settings`, a value that isn't one JSON object, a settings file path,
 or a value over 64 KiB is refused (`usage`). The session is named after the
-workspace id, and its working directory is the workspace directory (with
-exactly one repo, that is the repo; its `path` is `"."`). `ws` marks the
+workspace id, and its working directory is the workspace directory. With
+exactly one repo, the repo is in a subdirectory named after it, which is its
+`path`; workspaces made before this version keep their layout. `ws` marks the
 workspace directory trusted in Claude Code's config, whether or not the
 workspaces root is trusted, when it starts the agent and before every
 restore, restart, continue and typed message, so no person has to accept a
@@ -107,7 +108,7 @@ Its workspace stays, even after it finishes, until the session is deleted
   "session": "e8cdf5d8",
   "path": "/Users/me/Library/Application Support/workspaces/workspaces/fix-login-d8efb24f",
   "repos": [
-    {"id": "github.com/bobcob7/buff-bear", "path": ".",
+    {"id": "github.com/bobcob7/buff-bear", "path": "buff-bear",
      "ref": "main", "ref_kind": "branch", "commit": "3f2a9c1e4b…"}
   ],
   "warnings": [],
