@@ -31,7 +31,9 @@ func TestReviewCaller(t *testing.T) {
 		session lifetime.Kind
 		// unreadable is whether callerWorkspace's session record can't be read.
 		unreadable bool
-		want       reviewCaller
+		// unrelated is whether another workspace, not the enclosing one, has a session record that can't be read.
+		unrelated bool
+		want      reviewCaller
 		// lists is how many times findReviewCaller asks lifetime for sessions.
 		lists int
 	}{
@@ -47,6 +49,7 @@ func TestReviewCaller(t *testing.T) {
 		{name: "an enclosing workspace with a shell session is a person", enclosing: true, session: lifetime.KindShell, lists: 1},
 		{name: "an enclosing workspace with no session is a person", enclosing: true, lists: 1},
 		{name: "an enclosing workspace with an unreadable session record is an agent", enclosing: true, unreadable: true, want: reviewCaller{agent: true, workspace: callerWorkspace, reason: "the workspace's session record can't be read"}, lists: 1},
+		{name: "an unrelated workspace with an unreadable session record leaves a shell workspace's caller a person", enclosing: true, session: lifetime.KindShell, unrelated: true, lists: 1},
 		{name: "a marker settles it, so sessions are not listed", environ: []string{"WS_AGENT_WORKSPACE=agent-ws"}, enclosing: true, session: lifetime.KindAgent, want: reviewCaller{agent: true, workspace: "agent-ws", reason: "WS_AGENT_WORKSPACE is set"}},
 		{name: "an environment name is a person even with CLAUDECODE", environment: "vega", environ: []string{"CLAUDECODE=1"}, want: reviewCaller{}},
 		{name: "an environment name is a person even with WS_AGENT_WORKSPACE", environment: "vega", environ: []string{"WS_AGENT_WORKSPACE=agent-ws"}, want: reviewCaller{}},
@@ -68,7 +71,13 @@ func TestReviewCaller(t *testing.T) {
 				if tc.session != "" {
 					entry.Session = &lifetime.Session{Kind: tc.session}
 				}
-				return lifetime.Listing{Workspaces: []lifetime.Entry{entry}}, nil
+				entries := []lifetime.Entry{entry}
+				if tc.unrelated {
+					// Listed first, so a filter that drops the enclosing check is caught before the caller's entry.
+					other := lifetime.Entry{Workspace: workspace.Workspace{ID: "other-ws-0b7e91c3"}, RecordUnreadable: true}
+					entries = append([]lifetime.Entry{other}, entries...)
+				}
+				return lifetime.Listing{Workspaces: entries}, nil
 			}
 			got, err := e.app.findReviewCaller(t.Context())
 			require.NoError(t, err)

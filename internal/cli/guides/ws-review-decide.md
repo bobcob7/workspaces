@@ -24,7 +24,8 @@ removes it. All the findings are checked before any is changed.
 
 Each decision records `authority`, `person` or `agent`. A call is an
 agent's when `WS_AGENT_WORKSPACE` or `CLAUDECODE` is set, or the working
-directory is in a workspace with an agent session. A decision sent by
+directory is in a workspace with an agent session or whose session record
+can't be read. A decision sent by
 `--env` or the desktop app is a person's.
 
 - `by` is the agent's workspace id, or null.

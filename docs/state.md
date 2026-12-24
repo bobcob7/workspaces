@@ -315,9 +315,9 @@ decisions on the findings of earlier submissions, by `<profile>.<n>:<id>`:
 - `authority`: `person` or `agent`, who made the decision, or null for one
   made before it was recorded (shown as "unknown"). `by`: the agent's
   workspace id, or null. `authority_reason`: why the call counted as an
-  agent's (`WS_AGENT_WORKSPACE is set`, `CLAUDECODE is set`, or `the working
-  directory is in an agent's workspace`), or null for a person and for an
-  older decision.
+  agent's (`WS_AGENT_WORKSPACE is set`, `CLAUDECODE is set`, `the working
+  directory is in an agent's workspace`, or `the workspace's session record
+  can't be read`), or null for a person and for an older decision.
 - No profile can be named `decisions`, so the file is never read as a
   submission. A `decisions.json` of another version makes `ws review
   report`, `decide`, and `acted` fail.

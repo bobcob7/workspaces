@@ -164,7 +164,7 @@ Each decision records `authority`, `person` or `agent`; `by`, the agent's
 workspace id or null; and `authority_reason`, why the call counted as an
 agent's or null. A call is an agent's when `WS_AGENT_WORKSPACE` or
 `CLAUDECODE` is set, or the working directory is in a workspace with an
-agent session. An environment records what its controller sends as a
+agent session or with a session record that can't be read. An environment records what its controller sends as a
 person's. An agent must give `--note` with a `--skip`, can't replace or
 clear a person's decision, and can't use `--env`. Nobody can decide inside
 a review workspace. A refusal of an agent says why it counts as one. This

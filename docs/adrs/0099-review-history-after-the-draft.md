@@ -77,8 +77,8 @@ person who owns the spec has not.
 
 - **Who is a person.** The spec says "desktop, or CLI outside a workspace".
   Instead, a call is an agent's when `WS_AGENT_WORKSPACE` or `CLAUDECODE` is
-  set, or the working directory is in a workspace with an agent session.
-  Everyone else is a person. The spec's rule would record an agent that ran
+  set, or the working directory is in a workspace with an agent session or
+  with a session record that can't be read. Everyone else is a person. The spec's rule would record an agent that ran
   `cd /` as a person, and a person in `ws shell` as an agent.
 - **When a draft is needed.** The spec says "the final submit requires a
   draft". Instead, it does only when there is history to show.
