@@ -232,7 +232,7 @@ impl Pace {
     };
 
     /// The pause after the `quick`th quick empty call in a row (1 is the first).
-    fn pause(&self, quick: u32) -> Duration {
+    pub(crate) fn pause(&self, quick: u32) -> Duration {
         self.base
             .saturating_mul(1u32 << quick.saturating_sub(1).min(16))
             .min(self.max)
