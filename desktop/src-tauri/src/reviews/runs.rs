@@ -81,6 +81,7 @@ pub fn entry_in(
         format!("env:{environment}:run:{id}")
     };
     Entry {
+        dialog: None,
         key,
         kind: Kind::Removed,
         name: id.to_string(),
@@ -198,6 +199,7 @@ mod tests {
             pr: None,
         };
         let remote = Entry {
+            dialog: None,
             kind: Kind::Agent,
             ..entry_in("linux-server", "a", record, None)
         };
@@ -216,6 +218,7 @@ mod tests {
             pr: None,
         };
         let local = Entry {
+            dialog: None,
             kind: Kind::Agent,
             ..entry("a", record.clone(), None)
         };
@@ -224,6 +227,7 @@ mod tests {
         assert_eq!(merged.len(), 2);
         assert_eq!(merged[1].environment, "linux-server");
         let listed = Entry {
+            dialog: None,
             kind: Kind::Agent,
             ..remote_run.clone()
         };
@@ -241,6 +245,7 @@ mod tests {
         };
         let removed = vec![entry("a", record.clone(), None)];
         let remote = Entry {
+            dialog: None,
             kind: Kind::Agent,
             environment: "linux-server".into(),
             ..entry("a", record, None)
@@ -264,6 +269,7 @@ mod tests {
             entry("b", record.clone(), None),
         ];
         let listed = Entry {
+            dialog: None,
             kind: Kind::Agent,
             ..entry("a", record, None)
         };

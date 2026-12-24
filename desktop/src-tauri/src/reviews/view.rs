@@ -559,6 +559,7 @@ pub mod tests {
     pub fn review(number: u64, sha: &str, status: Status, created_at: &str) -> Entry {
         let id = names::review_name(REPO, number, sha);
         Entry {
+            dialog: None,
             key: id.clone(),
             kind: Kind::Agent,
             name: id.clone(),
@@ -600,6 +601,7 @@ pub mod tests {
     /// A review `ws review start` made, under an id that isn't 0032's name.
     pub fn recorded(number: u64, sha: &str, status: Status, created_at: &str) -> Entry {
         Entry {
+            dialog: None,
             key: "careful-look-d8efb24f".to_string(),
             workspace_id: Some("careful-look-d8efb24f".to_string()),
             review: Some(ReviewRecord {
@@ -685,6 +687,7 @@ pub mod tests {
             },
         );
         let remote = Entry {
+            dialog: None,
             environment: "linux-server".to_string(),
             ..review(7, HEAD, Status::Done, "2026-10-24T10:00:00Z")
         };
@@ -945,6 +948,7 @@ pub mod tests {
     #[test]
     fn record_without_pr_matches_by_name_prefix() {
         let entry = Entry {
+            dialog: None,
             workspace_id: Some("review-buff-bear-42-3f2a9c1-d8efb24f".to_string()),
             review: Some(ReviewRecord {
                 repo: REPO.to_string(),

@@ -243,7 +243,14 @@ impl Notifier {
     /// Watches the feed and sends its new items.
     async fn watch_feed(self: Arc<Self>, seen_file: PathBuf) {
         feed::watch_forever(self.runner.clone(), Some(seen_file), |feed, events| {
-            self.notify(&self.watcher.observe_feed(feed, events));
+            let (changed, events) = self.watcher.observe_feed(feed, events);
+            self.notify(&events);
+            if changed {
+                self.hub.broadcast(&ServerMsg::Event {
+                    event: "feed".into(),
+                    payload: Value::Object(serde_json::Map::new()),
+                });
+            }
             true
         })
         .await;
@@ -828,6 +835,7 @@ async fn push_test(State(online): State<Arc<Online>>) -> Json<Value> {
         body: "Notifications are working.".into(),
         tag: "test".into(),
         key: None,
+        item: None,
         url: "/".into(),
     };
     let (sent, failed) = online.pusher.send_all(&payload).await;
@@ -991,9 +999,15 @@ mod tests {
         assert_eq!(payload["title"], "Fix login's child asks");
         assert_eq!(payload["body"], "Merge now?");
         assert_eq!(payload["tag"], "item:m-01JFA2C7XK3M9V0T8R4Q6W2B1D");
-        assert_eq!(payload["url"], "/?agent=w1");
-        let again = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await;
-        assert!(again.is_err(), "one push: {again:?}");
+        assert_eq!(payload["item"], "m-01JFA2C7XK3M9V0T8R4Q6W2B1D");
+        assert_eq!(payload["url"], "/?item=m-01JFA2C7XK3M9V0T8R4Q6W2B1D");
+        // The feed's change event follows the push; it is no second push.
+        while let Ok(Some(msg)) = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await {
+            assert!(
+                !matches!(&msg, ServerMsg::Event { event, .. } if event == "notify"),
+                "one push: {msg:?}"
+            );
+        }
         watching.abort();
     }
 

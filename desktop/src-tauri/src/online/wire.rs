@@ -91,7 +91,10 @@ pub struct PushPayload {
     pub tag: String,
     /// The agent's entry key, or `None` for a summary.
     pub key: Option<String>,
-    /// Where a click opens: `/?agent=<key>` or `/`.
+    /// The feed item the notification is about, or `None`.
+    #[serde(default)]
+    pub item: Option<String>,
+    /// Where a click opens: `/?item=<id>`, `/?agent=<key>` or `/`.
     pub url: String,
 }
 
