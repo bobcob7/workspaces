@@ -292,7 +292,9 @@ func (a *App) runReviewSubmit(cmd *cobra.Command, path string) error {
 	if out.Status != submit.StatusValid {
 		return a.reviewRejected(out.Status, &report)
 	}
-	stored, err := store.New(a.paths.Reviews).Submit(cmd.Context(), id, rw.record.Ref, out.Profile, out.Document)
+	stored, err := store.New(a.paths.Reviews).Submit(cmd.Context(), id, rw.record.Ref, &store.Submission{
+		Profile: out.Profile, Doc: out.Document, Run: rw.ws.ID, At: a.now().UTC(),
+	})
 	if err != nil {
 		return err
 	}

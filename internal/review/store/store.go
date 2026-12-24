@@ -5,8 +5,9 @@
 //
 // is each profile's current submission, and a resubmission renames the one
 // before it to <profile>.<n>.json, n counting up from 1. decisions.json
-// beside them holds the decisions on their findings (ADR 0040). Writes
-// happen under a lock per directory, through a temp file and a rename.
+// beside them holds the decisions on their findings (ADR 0040), and
+// submissions.meta.json lists the submissions in the order they were made.
+// Writes happen under a lock per directory, through a temp file and a rename.
 package store
 
 import (
@@ -20,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/bobcob7/workspaces/internal/lockfile"
 	"github.com/bobcob7/workspaces/internal/repo"
@@ -62,10 +64,20 @@ type Submitted struct {
 	Superseded string
 }
 
-// Submit stores doc as profile's current submission for id at commit,
-// superseding the one already there.
-func (s *Store) Submit(ctx context.Context, id repo.ID, commit, profile string, doc []byte) (Submitted, error) {
-	if err := checkKey(commit, profile); err != nil {
+// Submission is one review to store.
+type Submission struct {
+	Profile string
+	Doc     []byte
+	Run     string    // the review workspace's id
+	At      time.Time // when it was submitted
+}
+
+// Submit stores sub as its profile's current submission for id at commit,
+// superseding the one already there, and records it in submissions.meta.json.
+// The new document is written last. If the decisions or the metadata don't
+// parse, nothing is moved.
+func (s *Store) Submit(ctx context.Context, id repo.ID, commit string, sub *Submission) (Submitted, error) {
+	if err := checkKey(commit, sub.Profile); err != nil {
 		return Submitted{}, err
 	}
 	dir := s.Dir(id, commit)
@@ -77,23 +89,34 @@ func (s *Store) Submit(ctx context.Context, id repo.ID, commit, profile string, 
 		return Submitted{}, fmt.Errorf("locking %s: %w", dir, err)
 	}
 	defer unlock()
-	current := filepath.Join(dir, profile+".json")
-	superseded, err := supersede(dir, profile, current)
+	// Read the metadata first: if it doesn't parse, nothing is moved.
+	meta, err := readMeta(dir)
 	if err != nil {
 		return Submitted{}, err
 	}
-	if superseded != "" {
-		if err := dropDecisions(dir, profile); err != nil {
-			return Submitted{}, err
-		}
+	current := filepath.Join(dir, sub.Profile+".json")
+	superseded, err := supersede(dir, sub.Profile, current)
+	if err != nil {
+		return Submitted{}, err
 	}
-	if err := writeFile(current, doc); err != nil {
+	files, err := list(dir)
+	if err != nil {
+		return Submitted{}, err
+	}
+	entry := SubmissionMeta{Profile: sub.Profile, N: nextOrdinal(files, sub.Profile), Run: sub.Run, At: sub.At}
+	if err := writeMeta(dir, meta, entry); err != nil {
+		return Submitted{}, err
+	}
+	if err := writeFile(current, sub.Doc); err != nil {
 		return Submitted{}, fmt.Errorf("storing %s: %w", current, err)
 	}
 	return Submitted{Path: current, Superseded: superseded}, nil
 }
 
-// supersede renames current, if it exists, to the profile's next ordinal.
+// supersede renames current, if it exists, to the profile's next ordinal, and
+// returns the new name. It archives the profile's decisions under that
+// ordinal first: a failure to archive them leaves current in place, and a
+// new review never gets the old decisions.
 func supersede(dir, profile, current string) (string, error) {
 	if _, err := os.Lstat(current); errors.Is(err, fs.ErrNotExist) {
 		return "", nil
@@ -104,17 +127,27 @@ func supersede(dir, profile, current string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	next := nextOrdinal(files, profile)
+	target := filepath.Join(dir, profile+"."+strconv.Itoa(next)+".json")
+	if err := archiveDecisions(dir, profile, next); err != nil {
+		return "", err
+	}
+	if err := os.Rename(current, target); err != nil {
+		return "", fmt.Errorf("superseding %s: %w", current, err)
+	}
+	return target, nil
+}
+
+// nextOrdinal is the ordinal after profile's highest one among files, 1 when
+// there is none.
+func nextOrdinal(files []File, profile string) int {
 	next := 1
 	for _, f := range files {
 		if f.Profile == profile && f.Ordinal >= next {
 			next = f.Ordinal + 1
 		}
 	}
-	target := filepath.Join(dir, profile+"."+strconv.Itoa(next)+".json")
-	if err := os.Rename(current, target); err != nil {
-		return "", fmt.Errorf("superseding %s: %w", current, err)
-	}
-	return target, nil
+	return next
 }
 
 // File is one stored submission.

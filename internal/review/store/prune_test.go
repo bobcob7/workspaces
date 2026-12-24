@@ -19,7 +19,7 @@ func TestStore_Prune(t *testing.T) {
 		nested, err := repo.NewID("gitlab.example.com", "group/sub", "app")
 		require.NoError(t, err)
 		for _, i := range []repo.ID{id(t), nested} {
-			_, err := s.Submit(t.Context(), i, commit, "security", []byte(`{}`))
+			_, err := s.Submit(t.Context(), i, commit, &Submission{Profile: "security", Doc: []byte(`{}`)})
 			require.NoError(t, err)
 		}
 		return s, id(t), nested
@@ -49,7 +49,7 @@ func TestStore_Prune(t *testing.T) {
 		s, kept, _ := setup(t)
 		other, err := repo.NewID("github.com", "bobcob7", "other")
 		require.NoError(t, err)
-		_, err = s.Submit(t.Context(), other, commit, "go", []byte(`{}`))
+		_, err = s.Submit(t.Context(), other, commit, &Submission{Profile: "go", Doc: []byte(`{}`)})
 		require.NoError(t, err)
 		_, err = s.Prune(keepOnly(kept), false)
 		require.NoError(t, err)

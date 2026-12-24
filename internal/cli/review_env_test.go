@@ -471,13 +471,21 @@ func TestApp_runRemoteReviewDecide(t *testing.T) {
 		require.NoError(t, e.app.runRemoteReviewDecide(t.Context(), "linux-server", []string{"review-r-42", "go:a"}, &reviewSubjectOptions{}, opts))
 		assert.Equal(t, envproto.OpReviewDecide, caller.CallEnvironmentCalls()[0].Req.Op)
 		assert.JSONEq(t, `{"review":"review-r-42","findings":["go:a"],"decision":"fix","suggestion":1,"note":"n"}`, string(caller.CallEnvironmentCalls()[0].Req.Args))
-		assert.Equal(t, "go:a: fix with suggestion 1\n", e.stdout.String())
+		assert.Equal(t, "go:a: fix with suggestion 1, by unknown\n", e.stdout.String())
 	})
 	t.Run("clear is the clear decision", func(t *testing.T) {
 		e, caller, _ := newEnvOpApp(t, okReply(`{"repo":"r","ref":"x","decisions":{"go:a":null},"warnings":[]}`))
 		require.NoError(t, e.app.runRemoteReviewDecide(t.Context(), "linux-server", []string{"review-r-42", "go:a"}, &reviewSubjectOptions{}, &decideOptions{clear: true}))
 		assert.JSONEq(t, `{"review":"review-r-42","findings":["go:a"],"decision":"clear","suggestion":null,"note":null}`, string(caller.CallEnvironmentCalls()[0].Req.Args))
 		assert.Equal(t, "go:a: undecided\n", e.stdout.String())
+	})
+	t.Run("an agent is usage, before any call", func(t *testing.T) {
+		e, caller, _ := newEnvOpApp(t, okReply(decided))
+		e.app.environ = []string{"CLAUDECODE=1"}
+		err := e.app.runRemoteReviewDecide(t.Context(), "linux-server", []string{"review-r-42", "go:a"}, &reviewSubjectOptions{}, &decideOptions{skip: true, note: "n", hasNote: true})
+		requireCode(t, codeUsage, err)
+		assert.Contains(t, err.Error(), "CLAUDECODE is set")
+		assert.Empty(t, caller.CallEnvironmentCalls())
 	})
 	t.Run("--repo and --ref are usage", func(t *testing.T) {
 		e, caller, _ := newEnvOpApp(t, okReply(decided))
@@ -495,7 +503,7 @@ func TestApp_runRemoteReviewActed(t *testing.T) {
 		require.NoError(t, e.app.runRemoteReviewActed(t.Context(), "linux-server", []string{"review-r-42", "go:a"}, &reviewSubjectOptions{}, &actedOptions{commented: "https://x/1"}))
 		assert.Equal(t, envproto.OpReviewActed, caller.CallEnvironmentCalls()[0].Req.Op)
 		assert.JSONEq(t, `{"review":"review-r-42","findings":["go:a"],"commented":"https://x/1","fix_sent":null}`, string(caller.CallEnvironmentCalls()[0].Req.Args))
-		assert.Equal(t, "go:a: comment, commented at https://x/1\n", e.stdout.String())
+		assert.Equal(t, "go:a: comment, commented at https://x/1, by unknown\n", e.stdout.String())
 	})
 	t.Run("maps fix-sent", func(t *testing.T) {
 		e, caller, _ := newEnvOpApp(t, okReply(acted))

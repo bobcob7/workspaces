@@ -291,37 +291,61 @@ reviews/<host>/<owner>/<name>/<sha>/
   .lock               the directory's lock
   <profile>.json      the profile's current submission
   <profile>.<n>.json  its earlier submissions, n from 1, oldest first
-  decisions.json      the decisions on the current findings
+  decisions.json      the decisions on the current findings, and the superseded ones
+  submissions.meta.json  each submission in the order made: profile, n, run, at
   runs/<id>.toml      the record of each review run of the commit, by workspace id
 ```
 
 `decisions.json`, version 1
 ([0040](adrs/0040-review-decisions-kept-with-findings.md)), maps a
-current finding's `<profile>:<id>` to its decision:
+current finding's `<profile>:<id>` to its decision. `superseded` holds the
+decisions on the findings of earlier submissions, by `<profile>.<n>:<id>`:
 
 ```json
 { "version": 1, "decisions": {
   "security:dropped-context-1": {
     "decision": "fix", "suggestion": 0, "note": "",
     "at": "2026-10-26T18:30:00Z",
-    "done": null } } }
+    "done": null, "authority": "person", "by": null,
+    "authority_reason": null } },
+  "superseded": {
+    "go.1:lab-finding-1": { "decision": "skip", "…": "…" } } }
 ```
 
 - `decision`: `comment`, `fix`, or `skip`. `suggestion`: an index into
   the finding's suggestions, or null. `at`: when it was decided.
 - `done`: null, or how the decision was acted on, from `ws review acted`:
   `{"commented": "<url>", "at": …}` or `{"fix_sent": "<agent>", "at": …}`.
+- `authority`: `person` or `agent`, who made the decision, or null for one
+  made before it was recorded (shown as "unknown"). `by`: the agent's
+  workspace id, or null. `authority_reason`: why the call counted as an
+  agent's (`WS_AGENT_WORKSPACE is set`, `CLAUDECODE is set`, `the working
+  directory is in an agent's workspace`, or `the workspace's session record
+  can't be read`), or null for a person and for an older decision.
+- An agent can't replace or clear a `person` decision, or one with a null
+  `authority`, which may be a person's.
+- An older `ws` that rewrites `decisions.json` drops `authority`, with `by`
+  and `authority_reason`, and the whole `superseded` map. The decisions it
+  leaves have unknown authority, so an agent can't replace or clear them.
+- A desktop app launched from a Claude Code session, or with `CLAUDECODE`
+  set, is recorded as `agent`.
 - No profile can be named `decisions`, so the file is never read as a
   submission. A `decisions.json` of another version makes `ws review
   report`, `decide`, and `acted` fail.
+- `submissions.meta.json`, version 1, lists each submission in the order it
+  was made: `profile`, `n` (the ordinal the file gets when it is superseded),
+  `run` (the review workspace's id), and `at`. A file that doesn't parse, or
+  has another version, makes `ws review submit` fail before it moves
+  anything.
 
 - **Writing.** `ws review submit` takes the directory's lock exclusively,
-  renames the profile's current file to the next free `<n>`, and writes
-  the new one through a temporary file renamed into place. A resubmission
-  also drops the profile's decisions, since its ids may now name other
-  findings. `ws review decide` and `acted` hold the same lock while they
-  check the findings against the current report and rewrite
-  `decisions.json` the same way.
+  moves the profile's decisions to `superseded` under the next free `<n>`,
+  renames the profile's current file to that `<n>`, records the
+  submission, and writes the new one through a temporary file renamed into
+  place. A resubmission keeps its decisions, but they no longer apply to
+  the new findings, whose ids may name other findings. `ws review decide`
+  and `acted` hold the same lock while they check the findings against the
+  current report and rewrite `decisions.json` the same way.
 - **Reading.** Readers take the lock shared. A report combines the files,
   with each current finding's decision:
   each profile's current submission, and the earlier ones marked

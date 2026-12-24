@@ -22,7 +22,7 @@ func submitReview(t *testing.T, s *Store, profile, commentID string) {
 	t.Helper()
 	doc := fmt.Appendf(nil, `{"version":"1","verdict":"comment","summary":"s","ref":%q,"profile":%q,"comments":[{"id":%q,"priority":7,"category":"correctness","body":"b","anchors":[],"suggestions":[]}]}`,
 		commit, profile, commentID)
-	_, err := s.Submit(t.Context(), id(t), commit, profile, doc)
+	_, err := s.Submit(t.Context(), id(t), commit, &Submission{Profile: profile, Doc: doc})
 	require.NoError(t, err)
 }
 
@@ -93,7 +93,7 @@ func TestStore_Decide(t *testing.T) {
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"version": 1, "decisions": {
 			"security:dropped-context-1": {"decision": "fix", "suggestion": 0, "note": "",
-				"at": "2026-10-26T18:30:00Z", "done": null}}}`, string(data))
+				"at": "2026-10-26T18:30:00Z", "done": null, "authority": null, "by": null, "authority_reason": null}}}`, string(data))
 		d.Done = &Done{FixSent: "fix-1", At: d.At}
 		require.NoError(t, s.Decide(t.Context(), id(t), commit, set("security:dropped-context-1", d)))
 		_, got, err := s.Report(t.Context(), id(t), commit)
@@ -103,6 +103,20 @@ func TestStore_Decide(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, string(data), `"done": {
         "fix_sent": "fix-1",`)
+	})
+	t.Run("keeps who decided and why they count as an agent", func(t *testing.T) {
+		t.Parallel()
+		s := New(t.TempDir())
+		submitReview(t, s, "go", "ctx-1")
+		d := Decision{Decision: DecisionFix, Authority: new(AuthorityAgent), By: new("fix-1"), AuthorityReason: new("CLAUDECODE is set")}
+		require.NoError(t, s.Decide(t.Context(), id(t), commit, set("go:ctx-1", d)))
+		data, err := os.ReadFile(filepath.Join(s.Dir(id(t), commit), decisionsName))
+		require.NoError(t, err)
+		assert.Contains(t, string(data), `"authority": "agent"`)
+		assert.Contains(t, string(data), `"authority_reason": "CLAUDECODE is set"`)
+		_, got, err := s.Report(t.Context(), id(t), commit)
+		require.NoError(t, err)
+		assert.Equal(t, Decisions{"go:ctx-1": d}, got)
 	})
 	t.Run("change sees the current report", func(t *testing.T) {
 		t.Parallel()
@@ -170,9 +184,9 @@ func TestStore_Decide(t *testing.T) {
 	})
 }
 
-func TestDropDecisions(t *testing.T) {
+func TestArchiveDecisions(t *testing.T) {
 	t.Parallel()
-	t.Run("a resubmission drops only its profile's decisions", func(t *testing.T) {
+	t.Run("a resubmission archives only its profile's decisions under the superseded ordinal", func(t *testing.T) {
 		t.Parallel()
 		s := New(t.TempDir())
 		submitReview(t, s, "go", "ctx-1")
@@ -184,17 +198,98 @@ func TestDropDecisions(t *testing.T) {
 		_, got, err := s.Report(t.Context(), id(t), commit)
 		require.NoError(t, err)
 		assert.Equal(t, Decisions{"go-extra:x-1": skipped}, got)
+		file, err := readDecisions(s.Dir(id(t), commit))
+		require.NoError(t, err)
+		assert.Equal(t, Decisions{"go.1:ctx-1": skipped}, file.Superseded)
 	})
-	t.Run("leaves the file alone with nothing to drop", func(t *testing.T) {
+	t.Run("a third submission archives under its own ordinal and keeps the earlier ones", func(t *testing.T) {
+		t.Parallel()
+		s := New(t.TempDir())
+		submitReview(t, s, "go", "ctx-1")
+		require.NoError(t, s.Decide(t.Context(), id(t), commit, set("go:ctx-1", skipped)))
+		submitReview(t, s, "go", "ctx-1")
+		fixed := Decision{Decision: DecisionFix, At: skipped.At}
+		require.NoError(t, s.Decide(t.Context(), id(t), commit, set("go:ctx-1", fixed)))
+		submitReview(t, s, "go", "ctx-1")
+		file, err := readDecisions(s.Dir(id(t), commit))
+		require.NoError(t, err)
+		assert.Equal(t, Decisions{"go.1:ctx-1": skipped, "go.2:ctx-1": fixed}, file.Superseded)
+		assert.Empty(t, file.Decisions)
+	})
+	t.Run("an archived decision keeps who decided and why", func(t *testing.T) {
+		t.Parallel()
+		s := New(t.TempDir())
+		submitReview(t, s, "go", "ctx-1")
+		d := Decision{Decision: DecisionFix, At: skipped.At, Authority: new(AuthorityAgent), By: new("fix-1"), AuthorityReason: new("CLAUDECODE is set")}
+		require.NoError(t, s.Decide(t.Context(), id(t), commit, set("go:ctx-1", d)))
+		submitReview(t, s, "go", "ctx-1")
+		file, err := readDecisions(s.Dir(id(t), commit))
+		require.NoError(t, err)
+		require.Contains(t, file.Superseded, "go.1:ctx-1")
+		got := file.Superseded["go.1:ctx-1"]
+		assert.Equal(t, new(AuthorityAgent), got.Authority)
+		assert.Equal(t, new("fix-1"), got.By)
+		assert.Equal(t, new("CLAUDECODE is set"), got.AuthorityReason)
+	})
+	t.Run("Decide after a resubmission keeps the superseded decisions", func(t *testing.T) {
+		t.Parallel()
+		s := New(t.TempDir())
+		submitReview(t, s, "go", "ctx-1")
+		require.NoError(t, s.Decide(t.Context(), id(t), commit, set("go:ctx-1", skipped)))
+		submitReview(t, s, "go", "ctx-1")
+		require.NoError(t, s.Decide(t.Context(), id(t), commit, set("go:other", skipped)))
+		file, err := readDecisions(s.Dir(id(t), commit))
+		require.NoError(t, err)
+		assert.Equal(t, Decisions{"go.1:ctx-1": skipped}, file.Superseded)
+		assert.Equal(t, Decisions{"go:other": skipped}, file.Decisions)
+	})
+	t.Run("a decisions.json from before authority was recorded reads with nil authority", func(t *testing.T) {
+		t.Parallel()
+		s := New(t.TempDir())
+		submitReview(t, s, "go", "ctx-1")
+		old := `{"version": 1, "decisions": {"go:ctx-1": {"decision": "skip", "suggestion": null, "note": "by design", "at": "2026-10-26T18:30:00Z", "done": null}}}`
+		require.NoError(t, os.WriteFile(filepath.Join(s.Dir(id(t), commit), decisionsName), []byte(old), 0o600))
+		_, got, err := s.Report(t.Context(), id(t), commit)
+		require.NoError(t, err)
+		require.Contains(t, got, "go:ctx-1")
+		assert.Nil(t, got["go:ctx-1"].Authority)
+		assert.Nil(t, got["go:ctx-1"].By)
+		assert.Nil(t, got["go:ctx-1"].AuthorityReason)
+	})
+	t.Run("leaves the file alone with nothing to archive", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
-		require.NoError(t, dropDecisions(dir, "go"))
+		require.NoError(t, archiveDecisions(dir, "go", 1))
 		assert.NoFileExists(t, filepath.Join(dir, decisionsName))
 	})
 	t.Run("fails on a corrupt file", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(dir, decisionsName), []byte(`[`), 0o600))
-		assert.Error(t, dropDecisions(dir, "go"))
+		assert.Error(t, archiveDecisions(dir, "go", 1))
 	})
+}
+
+func TestStore_SubmitArchivesBeforeRenaming(t *testing.T) {
+	t.Parallel()
+	s := New(t.TempDir())
+	submitReview(t, s, "go", "ctx-1")
+	require.NoError(t, s.Decide(t.Context(), id(t), commit, set("go:ctx-1", skipped)))
+	dir := s.Dir(id(t), commit)
+	path := filepath.Join(dir, decisionsName)
+	good, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, []byte(`{`), 0o600))
+	_, err = s.Submit(t.Context(), id(t), commit, &Submission{Profile: "go", Doc: []byte(`{}`)})
+	require.Error(t, err)
+	assert.FileExists(t, filepath.Join(dir, "go.json"))
+	assert.NoFileExists(t, filepath.Join(dir, "go.1.json"))
+	require.NoError(t, os.WriteFile(path, good, 0o600))
+	submitReview(t, s, "go", "ctx-1")
+	_, decisions, err := s.Report(t.Context(), id(t), commit)
+	require.NoError(t, err)
+	assert.Empty(t, decisions)
+	file, err := readDecisions(dir)
+	require.NoError(t, err)
+	assert.Equal(t, Decisions{"go.1:ctx-1": skipped}, file.Superseded)
 }

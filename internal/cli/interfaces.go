@@ -59,6 +59,7 @@ type workspaceStore interface {
 	List() ([]workspace.Workspace, error)
 	Find(arg string) (workspace.Workspace, error)
 	Containing(dir string) (workspace.Workspace, error)
+	Session(id string) (workspace.Session, error)
 	RecordSession(id string, kind workspace.SessionKind, claudeSessionID string) error
 	RecordRunnerSession(id, runnerSessionID string) error
 	RecordAgentSession(id string, a workspace.AgentSession) error

@@ -75,7 +75,7 @@ func submitProfile(t *testing.T, e *reviewStartEnv, profile string) {
 	t.Helper()
 	id, err := repo.ParseID("github.com/bobcob7/buff-bear")
 	require.NoError(t, err)
-	_, err = store.New(e.app.paths.Reviews).Submit(t.Context(), id, testCommit, profile, []byte(`{}`))
+	_, err = store.New(e.app.paths.Reviews).Submit(t.Context(), id, testCommit, &store.Submission{Profile: profile, Doc: []byte(`{}`)})
 	require.NoError(t, err)
 }
 

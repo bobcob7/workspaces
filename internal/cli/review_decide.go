@@ -43,6 +43,12 @@ func (a *App) newReviewDecideCmd() *cobra.Command {
 			if err := opts.check(); err != nil {
 				return err
 			}
+			// Before reviewEnv, whose own refusal doesn't say why.
+			if env != "" {
+				if err := a.refuseAgentEnv(); err != nil {
+					return err
+				}
+			}
 			name, err := a.reviewEnv(env, "")
 			if err != nil {
 				return err
@@ -181,8 +187,14 @@ func (a *App) findingSubject(args []string, opts *reviewSubjectOptions) (repo.ID
 }
 
 // runReviewDecide sets or clears the findings' decisions (ADR 0040).
-// Setting one replaces any earlier decision, done included.
+// Setting one replaces any earlier decision, done included. An agent must
+// say why it skips, and can't replace a person's decision or one of unknown
+// authority (ADR 0099).
 func (a *App) runReviewDecide(ctx context.Context, args []string, subject *reviewSubjectOptions, opts *decideOptions) error {
+	caller, err := a.decideCaller(opts)
+	if err != nil {
+		return err
+	}
 	id, ref, findings, err := a.findingSubject(args, subject)
 	if err != nil {
 		return err
@@ -193,6 +205,9 @@ func (a *App) runReviewDecide(ctx context.Context, args []string, subject *revie
 		if findErr != nil {
 			return findErr
 		}
+		if personErr := checkPersonDecisions(caller, findings, decisions); personErr != nil {
+			return personErr
+		}
 		for _, f := range findings {
 			if opts.clear {
 				delete(decisions, f)
@@ -200,6 +215,7 @@ func (a *App) runReviewDecide(ctx context.Context, args []string, subject *revie
 				continue
 			}
 			d := store.Decision{Decision: opts.decision(), Note: opts.note, At: a.now().UTC()}
+			setAuthority(&d, caller)
 			if opts.hasSuggestion {
 				if n := len(comments[f].Suggestions); opts.suggestion >= n {
 					return usageErrorf("%s has %s; --suggestion counts from 0", f, plural(n, "suggestion"))
@@ -215,6 +231,97 @@ func (a *App) runReviewDecide(ctx context.Context, args []string, subject *revie
 		return err
 	}
 	return a.printDecisions(id, ref, findings, out)
+}
+
+// decideCaller says who decides, and refuses what that caller can't do
+// whatever the findings: anyone inside a review workspace, and an agent's
+// skip without a reason.
+func (a *App) decideCaller(opts *decideOptions) (reviewCaller, error) {
+	var review string
+	if a.environment == "" {
+		id, err := a.inReviewWorkspace()
+		if err != nil {
+			return reviewCaller{}, err
+		}
+		review = id
+	}
+	caller, err := a.findReviewCaller()
+	if err != nil {
+		return reviewCaller{}, err
+	}
+	switch {
+	case review != "":
+		return reviewCaller{}, usageErrorf("decide doesn't run in a review workspace: a reviewer reports findings, and the requester decides on them%s", caller.because())
+	case caller.agent && opts.skip && strings.TrimSpace(opts.note) == "":
+		return reviewCaller{}, usageErrorf("an agent's --skip needs --note with the reason%s", caller.because())
+	}
+	return caller, nil
+}
+
+// refuseAgentEnv refuses an agent that names an environment: a decision sent
+// there is recorded as a person's.
+func (a *App) refuseAgentEnv() error {
+	caller, err := a.findReviewCaller()
+	if err != nil {
+		return err
+	}
+	if caller.agent {
+		return usageErrorf("an agent can't decide with --env; run ws review decide without it%s", caller.because())
+	}
+	return nil
+}
+
+// checkPersonDecisions refuses (person_only) an agent that names a finding a
+// person decided, or one decided with no authority recorded, which may be a
+// person's. It lists every such finding in details, in the order named.
+func checkPersonDecisions(caller reviewCaller, findings []string, decisions store.Decisions) error {
+	if !caller.agent {
+		return nil
+	}
+	var refused, person, unknown []string
+	for _, f := range findings {
+		d, ok := decisions[f]
+		switch {
+		case !ok:
+			continue
+		case d.Authority == nil:
+			unknown = append(unknown, f)
+		case *d.Authority == store.AuthorityPerson:
+			person = append(person, f)
+		default:
+			continue
+		}
+		refused = append(refused, f)
+	}
+	if len(refused) == 0 {
+		return nil
+	}
+	var reasons []string
+	if len(person) > 0 {
+		reasons = append(reasons, "a person decided "+strings.Join(person, ", "))
+	}
+	switch {
+	case len(unknown) == 1:
+		reasons = append(reasons, "the decision on "+unknown[0]+" was made before ws recorded who decided, so it may be a person's")
+	case len(unknown) > 1:
+		reasons = append(reasons, "the decisions on "+strings.Join(unknown, ", ")+" were made before ws recorded who decided, so they may be a person's")
+	}
+	ce := newError(codePersonOnly, fmt.Errorf("%s; ask them to change it%s", strings.Join(reasons, "; "), caller.because()))
+	ce.details = map[string]any{"findings": refused}
+	return ce
+}
+
+// setAuthority records on d who made it.
+func setAuthority(d *store.Decision, caller reviewCaller) {
+	authority := store.AuthorityPerson
+	if caller.agent {
+		authority = store.AuthorityAgent
+		d.AuthorityReason = &caller.reason
+	}
+	d.Authority = &authority
+	if caller.workspace != "" {
+		d.By = &caller.workspace
+	}
 }
 
 // runReviewActed fills in how decided findings were acted on (ADR 0041):
@@ -318,5 +425,21 @@ func describeDecision(d *store.Decision) string {
 			s += ", sent to " + d.Done.FixSent
 		}
 	}
-	return s
+	return s + describeAuthority(d)
+}
+
+// describeAuthority says who made d: unknown for a decision made before
+// that was recorded, and nothing for an authority this ws doesn't know.
+func describeAuthority(d *store.Decision) string {
+	switch {
+	case d.Authority == nil:
+		return ", by unknown"
+	case *d.Authority == store.AuthorityPerson:
+		return ", by a person"
+	case *d.Authority != store.AuthorityAgent:
+		return ""
+	case d.By != nil:
+		return ", by agent " + *d.By
+	}
+	return ", by an agent"
 }

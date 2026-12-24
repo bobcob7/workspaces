@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -313,6 +314,15 @@ func TestApp_runReviewSubmit(t *testing.T) {
 		stored, err := os.ReadFile(want)
 		require.NoError(t, err)
 		assert.Contains(t, string(stored), `"ref":"`+e.commit+`"`)
+	})
+	t.Run("records the run and the time, in UTC", func(t *testing.T) {
+		e := newReviewApp(t)
+		e.app.now = func() time.Time { return testNow().In(time.FixedZone("east", 3600)) }
+		require.Equal(t, exitOK, e.run(t, reviewDoc("go"), "review", "submit"), e.stderr.String())
+		data, err := os.ReadFile(filepath.Join(e.paths.Reviews, "github.com", "bobcob7", "buff-bear", e.commit, "submissions.meta.json"))
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"version": 1, "submissions": [
+			{"profile": "go", "n": 1, "run": "`+e.ws.ID+`", "at": "2026-10-19T12:00:00Z"}]}`, string(data))
 	})
 	t.Run("a resubmission supersedes the earlier one", func(t *testing.T) {
 		e := newReviewApp(t)

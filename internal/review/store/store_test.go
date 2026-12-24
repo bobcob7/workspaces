@@ -35,7 +35,7 @@ func TestStore_Submit(t *testing.T) {
 	t.Run("stores the first submission as <profile>.json", func(t *testing.T) {
 		t.Parallel()
 		s := New(t.TempDir())
-		got, err := s.Submit(t.Context(), id(t), commit, "security", []byte(`{"a":1}`))
+		got, err := s.Submit(t.Context(), id(t), commit, &Submission{Profile: "security", Doc: []byte(`{"a":1}`)})
 		require.NoError(t, err)
 		assert.Equal(t, filepath.Join(s.Dir(id(t), commit), "security.json"), got.Path)
 		assert.Empty(t, got.Superseded)
@@ -48,7 +48,7 @@ func TestStore_Submit(t *testing.T) {
 		s := New(t.TempDir())
 		dir := s.Dir(id(t), commit)
 		for i := range 3 {
-			got, err := s.Submit(t.Context(), id(t), commit, "go", fmt.Appendf(nil, `{"n":%d}`, i))
+			got, err := s.Submit(t.Context(), id(t), commit, &Submission{Profile: "go", Doc: fmt.Appendf(nil, `{"n":%d}`, i)})
 			require.NoError(t, err)
 			if i > 0 {
 				assert.Equal(t, filepath.Join(dir, fmt.Sprintf("go.%d.json", i)), got.Superseded)
@@ -66,7 +66,7 @@ func TestStore_Submit(t *testing.T) {
 		var wg sync.WaitGroup
 		for i := range 8 {
 			wg.Go(func() {
-				_, err := s.Submit(t.Context(), id(t), commit, "tests", fmt.Appendf(nil, `{"n":%d}`, i))
+				_, err := s.Submit(t.Context(), id(t), commit, &Submission{Profile: "tests", Doc: fmt.Appendf(nil, `{"n":%d}`, i)})
 				assert.NoError(t, err)
 			})
 		}
@@ -82,18 +82,18 @@ func TestStore_Submit(t *testing.T) {
 	t.Run("rejects a short commit and a bad profile name", func(t *testing.T) {
 		t.Parallel()
 		s := New(t.TempDir())
-		_, err := s.Submit(t.Context(), id(t), "3f2a9c1", "go", nil)
+		_, err := s.Submit(t.Context(), id(t), "3f2a9c1", &Submission{Profile: "go", Doc: nil})
 		require.ErrorContains(t, err, "isn't a full commit")
-		_, err = s.Submit(t.Context(), id(t), commit, "../go", nil)
+		_, err = s.Submit(t.Context(), id(t), commit, &Submission{Profile: "../go", Doc: nil})
 		require.ErrorContains(t, err, "isn't a profile name")
-		_, err = s.Submit(t.Context(), id(t), commit, "decisions", nil)
+		_, err = s.Submit(t.Context(), id(t), commit, &Submission{Profile: "decisions", Doc: nil})
 		require.ErrorContains(t, err, "can't be a profile name")
 	})
 	t.Run("fails when the store can't be created", func(t *testing.T) {
 		t.Parallel()
 		root := filepath.Join(t.TempDir(), "file")
 		require.NoError(t, os.WriteFile(root, nil, 0o600))
-		_, err := New(root).Submit(t.Context(), id(t), commit, "go", nil)
+		_, err := New(root).Submit(t.Context(), id(t), commit, &Submission{Profile: "go", Doc: nil})
 		require.Error(t, err)
 	})
 }
@@ -144,7 +144,7 @@ func TestStore_Collect(t *testing.T) {
 			{"security", "request_changes", "new-1"},
 			{"go", "comment", "ctx-1"},
 		} {
-			_, err := s.Submit(t.Context(), id(t), commit, sub.profile, review(sub.profile, sub.verdict, sub.comment))
+			_, err := s.Submit(t.Context(), id(t), commit, &Submission{Profile: sub.profile, Doc: review(sub.profile, sub.verdict, sub.comment)})
 			require.NoError(t, err)
 		}
 		result, err := s.Collect(t.Context(), id(t), commit)
@@ -167,7 +167,7 @@ func TestStore_Collect(t *testing.T) {
 	t.Run("an unreadable file is counted, not fatal", func(t *testing.T) {
 		t.Parallel()
 		s := New(t.TempDir())
-		_, err := s.Submit(t.Context(), id(t), commit, "go", []byte("not json"))
+		_, err := s.Submit(t.Context(), id(t), commit, &Submission{Profile: "go", Doc: []byte("not json")})
 		require.NoError(t, err)
 		result, err := s.Collect(t.Context(), id(t), commit)
 		require.NoError(t, err)

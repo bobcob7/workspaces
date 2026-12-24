@@ -1007,7 +1007,7 @@ func (c *conformance) seedReview(id, doc string) {
 	require.NoError(c.t, reviews.SaveRun(id, &rec))
 	repoID, err := repo.ParseID(reviewedRepo)
 	require.NoError(c.t, err)
-	_, err = reviews.Submit(c.t.Context(), repoID, testCommit, "security", []byte(doc))
+	_, err = reviews.Submit(c.t.Context(), repoID, testCommit, &store.Submission{Profile: "security", Doc: []byte(doc)})
 	require.NoError(c.t, err)
 }
 

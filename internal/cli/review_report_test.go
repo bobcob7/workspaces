@@ -65,7 +65,7 @@ func (e *reportApp) submit(t *testing.T, profile, doc string) {
 	t.Helper()
 	id, err := repo.ParseID(reviewedRepo)
 	require.NoError(t, err)
-	_, err = store.New(e.app.paths.Reviews).Submit(t.Context(), id, testCommit, profile, []byte(doc))
+	_, err = store.New(e.app.paths.Reviews).Submit(t.Context(), id, testCommit, &store.Submission{Profile: profile, Doc: []byte(doc)})
 	require.NoError(t, err)
 }
 
@@ -209,7 +209,7 @@ func TestApp_runReviewReport(t *testing.T) {
 		assert.Nil(t, comments[0].Decision)
 		assert.Equal(t, &store.Decision{
 			Decision: store.DecisionFix, Suggestion: new(0), Note: "n", At: testNow().UTC(),
-			Done: &store.Done{FixSent: "fix-1", At: testNow().UTC()},
+			Done: &store.Done{FixSent: "fix-1", At: testNow().UTC()}, Authority: new("person"),
 		}, comments[1].Decision)
 	})
 	t.Run("a resubmission drops its profile's decisions", func(t *testing.T) {

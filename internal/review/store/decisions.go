@@ -31,6 +31,12 @@ const (
 	DecisionSkip    = "skip"
 )
 
+// Who made a decision.
+const (
+	AuthorityPerson = "person"
+	AuthorityAgent  = "agent"
+)
+
 // Decision is the choice made on one finding.
 type Decision struct {
 	// Decision is DecisionComment, DecisionFix, or DecisionSkip.
@@ -41,6 +47,14 @@ type Decision struct {
 	At         time.Time `json:"at"`
 	// Done is set once the decision has been acted on.
 	Done *Done `json:"done"`
+	// Authority is AuthorityPerson or AuthorityAgent, or nil for a decision made
+	// before it was recorded.
+	Authority *string `json:"authority"`
+	// By is the agent's workspace id, or nil.
+	By *string `json:"by"`
+	// AuthorityReason is why the call counted as an agent's, or nil for a
+	// person and for a decision made before it was recorded.
+	AuthorityReason *string `json:"authority_reason"`
 }
 
 // Done is how a decision was acted on (ADR 0041): one of Commented and
@@ -60,6 +74,9 @@ type Decisions map[string]Decision
 type decisionsFile struct {
 	Version   int       `json:"version"`
 	Decisions Decisions `json:"decisions"`
+	// Superseded are decisions on superseded submissions' findings, by
+	// <profile>.<n>:<id>, n being the submission file's ordinal.
+	Superseded Decisions `json:"superseded,omitempty"`
 }
 
 // Report combines the submissions for id at commit, as Collect does, and
@@ -82,11 +99,11 @@ func (s *Store) Report(ctx context.Context, id repo.ID, commit string) (*collect
 	if err != nil {
 		return nil, nil, err
 	}
-	decisions, err := readDecisions(dir)
+	file, err := readDecisions(dir)
 	if err != nil {
 		return nil, nil, err
 	}
-	return result, decisions, nil
+	return result, file.Decisions, nil
 }
 
 // Decide lets change edit the decisions for id at commit, given the
@@ -116,64 +133,75 @@ func (s *Store) Decide(ctx context.Context, id repo.ID, commit string, change fu
 	if err != nil {
 		return err
 	}
-	decisions, err := readDecisions(dir)
+	file, err := readDecisions(dir)
 	if err != nil {
 		return err
 	}
-	if err := change(result, decisions); err != nil {
+	if err := change(result, file.Decisions); err != nil {
 		return err
 	}
-	return writeDecisions(dir, decisions)
+	return writeDecisions(dir, file)
 }
 
-// dropDecisions removes the decisions on profile's findings, which a
-// resubmission has superseded: the same id in the new submission can be a
-// different finding. The caller holds dir's exclusive lock.
-func dropDecisions(dir, profile string) error {
-	decisions, err := readDecisions(dir)
+// archiveDecisions moves profile's decisions to superseded, under the
+// ordinal n that its superseded submission got, so that they outlive the
+// resubmission. The same id in the new submission can be a different
+// finding, so it must not inherit them. The caller holds dir's exclusive
+// lock.
+func archiveDecisions(dir, profile string, n int) error {
+	file, err := readDecisions(dir)
 	if err != nil {
 		return err
 	}
-	dropped := false
-	for id := range decisions {
-		if strings.HasPrefix(id, profile+":") {
-			delete(decisions, id)
-			dropped = true
+	archived := false
+	for id, d := range file.Decisions {
+		rest, ok := strings.CutPrefix(id, profile+":")
+		if !ok {
+			continue
 		}
+		if file.Superseded == nil {
+			file.Superseded = Decisions{}
+		}
+		file.Superseded[fmt.Sprintf("%s.%d:%s", profile, n, rest)] = d
+		delete(file.Decisions, id)
+		archived = true
 	}
-	if !dropped {
+	if !archived {
 		return nil
 	}
-	return writeDecisions(dir, decisions)
+	return writeDecisions(dir, file)
 }
 
 // readDecisions reads dir's decisions.json; a missing file is no
 // decisions.
-func readDecisions(dir string) (Decisions, error) {
+func readDecisions(dir string) (decisionsFile, error) {
 	path := filepath.Join(dir, decisionsName)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Decisions{}, nil
+		return decisionsFile{Version: decisionsVersion, Decisions: Decisions{}}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("reading %s: %w", path, err)
+		return decisionsFile{}, fmt.Errorf("reading %s: %w", path, err)
 	}
 	var file decisionsFile
 	if err := json.Unmarshal(data, &file); err != nil {
-		return nil, fmt.Errorf("reading %s: %w", path, err)
+		return decisionsFile{}, fmt.Errorf("reading %s: %w", path, err)
 	}
 	if file.Version != decisionsVersion {
-		return nil, fmt.Errorf("reading %s: version %d isn't supported, only %d", path, file.Version, decisionsVersion)
+		return decisionsFile{}, fmt.Errorf("reading %s: version %d isn't supported, only %d", path, file.Version, decisionsVersion)
 	}
 	if file.Decisions == nil {
 		file.Decisions = Decisions{}
 	}
-	return file.Decisions, nil
+	return file, nil
 }
 
-func writeDecisions(dir string, decisions Decisions) error {
+// writeDecisions stores file as dir's decisions.json. The caller holds
+// dir's exclusive lock.
+func writeDecisions(dir string, file decisionsFile) error {
 	path := filepath.Join(dir, decisionsName)
-	data, err := json.MarshalIndent(decisionsFile{Version: decisionsVersion, Decisions: decisions}, "", "  ")
+	file.Version = decisionsVersion
+	data, err := json.MarshalIndent(file, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encoding %s: %w", path, err)
 	}
