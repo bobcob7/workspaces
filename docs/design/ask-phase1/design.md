@@ -181,10 +181,12 @@ ws review context --repo <REPO> --pr <N> --out <DIR> [--head <SHA>] [--finding <
 ```
 
 Branch names appear only if they match `^[A-Za-z0-9._/-]{1,200}$`; otherwise
-"(see untrusted.md)". At most 50 findings, sorted by priority then id, each
-with at most 5 anchors and a body of at most 4 KiB. The rest are counted in a
-"left out" line. Finding bodies are model-written and may echo PR text, so
-they get the same item fences as untrusted text.
+"(see untrusted.md)". At most 50 findings, sorted by priority (highest, the
+most severe, first) then id, each with at most 5 anchors and a body of at most
+4 KiB. The rest are counted in a "left out" line. Both this limit and the
+64 KiB cap leave out the lowest priorities first; under the cap, focused
+findings go only after all the others. Finding bodies are model-written and
+may echo PR text, so they get the same item fences as untrusted text.
 
 **untrusted.md** (≤ 512 KiB):
 
