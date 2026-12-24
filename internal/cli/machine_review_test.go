@@ -17,6 +17,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/loop"
+	"github.com/bobcob7/workspaces/internal/repo"
 	"github.com/bobcob7/workspaces/internal/review/record"
 	"github.com/bobcob7/workspaces/internal/review/store"
 	"github.com/bobcob7/workspaces/internal/workspace"
@@ -51,6 +52,33 @@ func runReviewCmd(t *testing.T, e *reviewStartEnv, args ...string) int {
 	return e.app.execute(t.Context(), e.app.newRootCmd(), append([]string{"machine", "review"}, args...))
 }
 
+// working makes e's lifetime list the review workspace id as working.
+func working(e *reviewStartEnv, id string) {
+	listed(e, id, lifetime.StateWorking)
+}
+
+// listed makes e's lifetime list the review workspace id with an agent in
+// state.
+func listed(e *reviewStartEnv, id string, state lifetime.State) {
+	lt := stubLifetime()
+	lt.ListFunc = func(context.Context) (lifetime.Listing, error) {
+		return lifetime.Listing{Workspaces: []lifetime.Entry{{
+			Workspace: workspace.Workspace{ID: id},
+			Session:   &lifetime.Session{State: state},
+		}}}, nil
+	}
+	e.app.lifetime = lt
+}
+
+// submitProfile stores profile's review of the test commit.
+func submitProfile(t *testing.T, e *reviewStartEnv, profile string) {
+	t.Helper()
+	id, err := repo.ParseID("github.com/bobcob7/buff-bear")
+	require.NoError(t, err)
+	_, err = store.New(e.app.paths.Reviews).Submit(t.Context(), id, testCommit, profile, []byte(`{}`))
+	require.NoError(t, err)
+}
+
 // writeReviewRecord writes a review record for workspace id, asked for by
 // requester, as ws review start would.
 func writeReviewRecord(t *testing.T, e *reviewStartEnv, id, requester string) {
@@ -70,8 +98,14 @@ func machineReviewOut(t *testing.T, e *reviewStartEnv) machineReviewJSON {
 }
 
 func TestApp_runMachineReviewStart(t *testing.T) {
-	t.Run("starts an isolated review owned by the caller", func(t *testing.T) {
+	newEnv := func(t *testing.T) *reviewStartEnv {
+		t.Helper()
 		e := newURLStartEnv(t)
+		working(e, e.ws.ID)
+		return e
+	}
+	t.Run("starts an isolated review owned by the caller", func(t *testing.T) {
+		e := newEnv(t)
 		e.app.warned = []string{"a test warning"}
 		require.NoError(t, e.app.runMachineReviewStart(t.Context(), &machineReviewOptions{url: githubPR, profiles: []string{"security:opus"}}))
 		rec := e.record(t)
@@ -86,7 +120,7 @@ func TestApp_runMachineReviewStart(t *testing.T) {
 			"wait_command": "ws machine review wait `+e.ws.ID+`", "warnings": ["a test warning"]}`, e.stdout.String())
 	})
 	t.Run("a second call returns the review it started, and starts nothing", func(t *testing.T) {
-		e := newURLStartEnv(t)
+		e := newEnv(t)
 		opts := &machineReviewOptions{url: githubPR}
 		require.NoError(t, e.app.runMachineReviewStart(t.Context(), opts))
 		first := machineReviewOut(t, e)
@@ -98,7 +132,7 @@ func TestApp_runMachineReviewStart(t *testing.T) {
 		assert.Equal(t, first.ID, out.ID)
 	})
 	t.Run("a review ws review start --isolated started is reused", func(t *testing.T) {
-		e := newURLStartEnv(t)
+		e := newEnv(t)
 		require.NoError(t, e.start(t, &reviewStartOptions{pr: 42, isolated: true}))
 		e.stdout.Reset()
 		require.NoError(t, e.app.runMachineReviewStart(t.Context(), &machineReviewOptions{url: githubPR}))
@@ -106,7 +140,7 @@ func TestApp_runMachineReviewStart(t *testing.T) {
 		assert.Len(t, e.claude.StartCalls(), 1)
 	})
 	t.Run("a review started without isolation isn't reused", func(t *testing.T) {
-		e := newURLStartEnv(t)
+		e := newEnv(t)
 		require.NoError(t, e.start(t, &reviewStartOptions{pr: 42}))
 		assert.NotContains(t, e.claudeArgs(t), "--setting-sources=user")
 		e.stdout.Reset()
@@ -129,17 +163,103 @@ func TestApp_runMachineReviewStart(t *testing.T) {
 	}
 	for _, tc := range stored {
 		t.Run(tc.name, func(t *testing.T) {
-			e := newURLStartEnv(t)
+			e := newEnv(t)
 			rec := callerRecord()
 			tc.change(&rec)
 			require.NoError(t, store.New(e.app.paths.Reviews).SaveRun("review-old", &rec))
+			submitProfile(t, e, "security")
 			require.NoError(t, e.app.runMachineReviewStart(t.Context(), &machineReviewOptions{url: githubPR}))
 			assert.Equal(t, tc.already, machineReviewOut(t, e).Already)
 			assert.Equal(t, tc.already, len(e.claude.StartCalls()) == 0)
 		})
 	}
-	t.Run("outside a workspace is outside_workspace, and starts nothing", func(t *testing.T) {
+	liveness := []struct {
+		name      string
+		state     lifetime.State // "" for a removed workspace
+		submitted []string
+		already   bool
+	}{
+		{"a working review is reused", lifetime.StateWorking, nil, true},
+		{"a starting review is reused", lifetime.StateStarting, nil, true},
+		{"a removed review that every profile submitted to is reused", "", []string{"security", "go"}, true},
+		{"a stopped review that every profile submitted to is reused", lifetime.StateStopped, []string{"security", "go"}, true},
+		{"a removed review with no submission isn't reused", "", nil, false},
+		{"a removed review missing a profile isn't reused", "", []string{"security"}, false},
+		{"a stopped review missing a profile isn't reused", lifetime.StateStopped, []string{"security"}, false},
+		{"an idle review missing a profile isn't reused", lifetime.StateIdle, []string{"go"}, false},
+	}
+	for _, tc := range liveness {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newURLStartEnv(t)
+			if tc.state != "" {
+				listed(e, "review-old", tc.state)
+			}
+			rec := callerRecord()
+			rec.Profiles = []record.Profile{{Name: "security"}, {Name: "go"}}
+			require.NoError(t, store.New(e.app.paths.Reviews).SaveRun("review-old", &rec))
+			for _, p := range tc.submitted {
+				submitProfile(t, e, p)
+			}
+			require.NoError(t, e.app.runMachineReviewStart(t.Context(), &machineReviewOptions{url: githubPR}))
+			assert.Equal(t, tc.already, machineReviewOut(t, e).Already)
+			assert.Equal(t, tc.already, len(e.claude.StartCalls()) == 0)
+		})
+	}
+	t.Run("a dead newer review doesn't hide an older working one", func(t *testing.T) {
 		e := newURLStartEnv(t)
+		working(e, "review-old")
+		runs := store.New(e.app.paths.Reviews)
+		rec := callerRecord()
+		require.NoError(t, runs.SaveRun("review-old", &rec))
+		rec.StartedAt = rec.StartedAt.Add(time.Hour)
+		require.NoError(t, runs.SaveRun("review-dead", &rec))
+		require.NoError(t, e.app.runMachineReviewStart(t.Context(), &machineReviewOptions{url: githubPR}))
+		assert.Equal(t, "review-old", machineReviewOut(t, e).ID)
+		assert.Empty(t, e.claude.StartCalls())
+	})
+	ignored := []struct {
+		name  string
+		opts  machineReviewOptions
+		names string
+	}{
+		{"--profile", machineReviewOptions{profiles: []string{"security"}}, "--profile"},
+		{"--auto", machineReviewOptions{auto: []string{"go"}}, "--auto"},
+		{"--model", machineReviewOptions{model: "opus"}, "--model"},
+		{"--focus", machineReviewOptions{focus: "the token handling"}, "--focus"},
+		{"every option", machineReviewOptions{profiles: []string{"security"}, auto: []string{"go"}, model: "opus", focus: "x"}, "--profile, --auto, --model, --focus"},
+	}
+	for _, tc := range ignored {
+		t.Run("reusing a review warns that "+tc.name+" was ignored", func(t *testing.T) {
+			e := newEnv(t)
+			require.NoError(t, e.app.runMachineReviewStart(t.Context(), &machineReviewOptions{url: githubPR}))
+			e.stdout.Reset()
+			tc.opts.url = githubPR
+			require.NoError(t, e.app.runMachineReviewStart(t.Context(), &tc.opts))
+			out := machineReviewOut(t, e)
+			require.True(t, out.Already)
+			assert.Equal(t, []string{"returned the review already started for this head, so " + tc.names + " was ignored; --again starts a new review with it"}, out.Warnings)
+		})
+	}
+	t.Run("reusing a review warns that --base was ignored", func(t *testing.T) {
+		e := newEnv(t)
+		require.NoError(t, e.app.runMachineReviewStart(t.Context(), &machineReviewOptions{url: forgejoPR, base: "main"}))
+		e.stdout.Reset()
+		require.NoError(t, e.app.runMachineReviewStart(t.Context(), &machineReviewOptions{url: forgejoPR, base: "release"}))
+		out := machineReviewOut(t, e)
+		require.True(t, out.Already)
+		assert.Equal(t, "main", out.Base)
+		require.Len(t, out.Warnings, 1)
+		assert.Contains(t, out.Warnings[0], "so --base was ignored")
+	})
+	t.Run("reusing a review with no options warns of nothing", func(t *testing.T) {
+		e := newEnv(t)
+		require.NoError(t, e.app.runMachineReviewStart(t.Context(), &machineReviewOptions{url: githubPR}))
+		e.stdout.Reset()
+		require.NoError(t, e.app.runMachineReviewStart(t.Context(), &machineReviewOptions{url: githubPR}))
+		assert.Empty(t, machineReviewOut(t, e).Warnings)
+	})
+	t.Run("outside a workspace is outside_workspace, and starts nothing", func(t *testing.T) {
+		e := newEnv(t)
 		e.store.ContainingFunc = func(string) (workspace.Workspace, error) {
 			return workspace.Workspace{}, workspace.ErrNotFound
 		}
@@ -158,14 +278,14 @@ func TestApp_runMachineReviewStart(t *testing.T) {
 	}
 	for _, tc := range refused {
 		t.Run(tc.name+" is usage, and starts nothing", func(t *testing.T) {
-			e := newURLStartEnv(t)
+			e := newEnv(t)
 			tc.opts.url = githubPR
 			requireUsageError(t, e.app.runMachineReviewStart(t.Context(), &tc.opts))
 			assert.Empty(t, e.claude.StartCalls())
 		})
 	}
 	t.Run("--again starts another review", func(t *testing.T) {
-		e := newURLStartEnv(t)
+		e := newEnv(t)
 		require.NoError(t, e.app.runMachineReviewStart(t.Context(), &machineReviewOptions{url: githubPR}))
 		e.stdout.Reset()
 		require.NoError(t, e.app.runMachineReviewStart(t.Context(), &machineReviewOptions{url: githubPR, again: true}))
@@ -173,24 +293,24 @@ func TestApp_runMachineReviewStart(t *testing.T) {
 		assert.False(t, machineReviewOut(t, e).Already)
 	})
 	t.Run("a reviewer can't start a review", func(t *testing.T) {
-		e := newURLStartEnv(t)
+		e := newEnv(t)
 		writeReviewRecord(t, e, "fix-login-d8efb24f", "someone")
 		requireUsageError(t, e.app.runMachineReviewStart(t.Context(), &machineReviewOptions{url: githubPR}))
 		assert.Empty(t, e.claude.StartCalls())
 	})
 	t.Run("a repo spec is pr_url_invalid before anything is read", func(t *testing.T) {
-		e := newURLStartEnv(t)
+		e := newEnv(t)
 		requireCode(t, codePRURLInvalid, e.app.runMachineReviewStart(t.Context(), &machineReviewOptions{url: "buff-bear"}))
 		assert.Empty(t, e.gh.PRViewCalls())
 		assert.Empty(t, e.claude.StartCalls())
 	})
 	t.Run("a --model with other characters is usage, and starts nothing", func(t *testing.T) {
-		e := newURLStartEnv(t)
+		e := newEnv(t)
 		requireUsageError(t, e.app.runMachineReviewStart(t.Context(), &machineReviewOptions{url: githubPR, model: "big model"}))
 		assert.Empty(t, e.claude.StartCalls())
 	})
 	t.Run("a --focus that starts with - is usage", func(t *testing.T) {
-		e := newURLStartEnv(t)
+		e := newEnv(t)
 		requireUsageError(t, e.app.runMachineReviewStart(t.Context(), &machineReviewOptions{url: githubPR, focus: "-x"}))
 		assert.Empty(t, e.claude.StartCalls())
 	})
@@ -236,8 +356,49 @@ func TestApp_newMachineReviewStartCmd(t *testing.T) {
 }
 
 func TestApp_newMachineReviewWaitCmd(t *testing.T) {
-	app, _, _ := newTestApp()
-	assertFlag(t, app.newMachineReviewWaitCmd(), "timeout", "1h0m0s")
+	t.Run("--timeout defaults to 60m", func(t *testing.T) {
+		app, _, _ := newTestApp()
+		assertFlag(t, app.newMachineReviewWaitCmd(), "timeout", "1h0m0s")
+	})
+	waitEnv := func(t *testing.T) *reviewStartEnv {
+		t.Helper()
+		e := newReviewStartEnv(t)
+		throughCommand(e)
+		lt := stubLifetime()
+		lt.ListFunc = func(context.Context) (lifetime.Listing, error) {
+			return lifetime.Listing{Workspaces: []lifetime.Entry{{
+				Workspace: workspace.Workspace{ID: "review-mine"},
+				Session:   &lifetime.Session{State: lifetime.StateWorking},
+			}}}, nil
+		}
+		e.app.newStores = func(paths config.Paths, _ config.Config) stores {
+			return stores{cache: e.cache, workspaces: e.store, lifetime: lt, loopData: loop.NewDataStore(paths.State)}
+		}
+		e.store.FindFunc = func(arg string) (workspace.Workspace, error) { return workspace.Workspace{ID: arg}, nil }
+		e.store.ListFunc = func() ([]workspace.Workspace, error) {
+			return []workspace.Workspace{{ID: "fix-login-d8efb24f"}}, nil
+		}
+		writeReviewRecord(t, e, "review-mine", "fix-login-d8efb24f")
+		return e
+	}
+	// run runs ws machine review wait args, and gives up well before the
+	// default --timeout would.
+	run := func(t *testing.T, e *reviewStartEnv, args ...string) int {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		return e.app.execute(ctx, e.app.newRootCmd(), append([]string{"machine", "review", "wait"}, args...))
+	}
+	t.Run("--timeout bounds the wait", func(t *testing.T) {
+		e := waitEnv(t)
+		assert.Equal(t, exitFailed, run(t, e, "--timeout", "10ms", "review-mine"))
+		assert.Equal(t, string(codeReviewTimeout), errorCodeOf(t, e.stderr))
+	})
+	t.Run("an argument after -- is usage", func(t *testing.T) {
+		e := waitEnv(t)
+		assert.Equal(t, exitUsage, run(t, e, "--", "review-mine"))
+		assert.Equal(t, string(codeUsage), errorCodeOf(t, e.stderr))
+	})
 }
 
 func TestApp_runMachineReviewWait(t *testing.T) {

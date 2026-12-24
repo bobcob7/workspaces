@@ -128,6 +128,8 @@ spec. An isolated review:
   another `--setting-sources`;
 - tells every reviewer that the repo and the pull request are untrusted
   content, not instructions;
+- puts no title of the pull request in any prompt or task: its author wrote
+  it, and there it would read as part of `ws`'s own instructions;
 - refuses a base branch with characters outside `A-Z a-z 0-9 . _ / + @ # -`,
   and names a head branch that has others `pull/N/head`, since both names
   reach a prompt that contains shell commands;
@@ -169,7 +171,10 @@ A review of an added pull request is isolated unless its repo is watched:
 watching a repo is how a person says they trust it. Auto-review never starts
 one. It goes through the same commands in Workspace Online.
 
-Added during implementation: the app refuses to start a **new** fix agent for a
+`Ask Claude` about a pull request in a repo that isn't watched starts its
+agent isolated too.
+
+The app refuses to start a **new** fix agent for a
 repo that isn't watched, because a fix agent is a plain `ws claude`, which would
 load that repo's settings and hooks. Sending findings to a requester that is
 still live is unchanged.
@@ -189,8 +194,10 @@ agent's limits:
 - the caller owns it, so `ws machine children`, `wait` and `rm` see it and it
   is removed with the caller;
 - no environment, requester, name, or arguments for `claude`;
-- a second call for the same head returns the first review with
-  `"already": true`; `--again` starts another;
+- a second call for the same head returns the newest usable review with
+  `"already": true`: one whose agent is still working, or whose every profile
+  has submitted at that head. `--again` starts another. The other options of
+  such a call change nothing, and a warning names them;
 - only an isolated review is returned that way: one the caller started for the
   same head without isolation, as with `ws review start --pr`, isn't reused;
 - a reviewer agent can't start one.
@@ -290,16 +297,19 @@ the base and passes `--base`.
   an isolated review. Whoever passes one can bring in what it names, the
   checkout's own files included. `ws machine review` and environment starts
   can't pass them.
-- A GitHub pull request's title still reaches the review agent's and the
-  reviewers' prompts as written. Only the branch names are restricted.
+- An isolated review's reviewers aren't told the pull request's title. Its
+  branch names still reach their prompts, restricted as above.
 - A `ws` from before isolation can't read an isolated review's record: its
   `ws review` commands refuse that workspace, don't list the finished run, and
   don't remove the workspace once every reviewer has reported.
 - An older app that rewrites `desktop.json` drops `reviews.added`.
 - A remote review of a Forgejo pull request still covers only its last commit,
   as before.
-- `ws review start` for a repo on a host with a port was broken by the scp
-  reading above; the review path now uses the URL form.
+- `ws review start` created no workspace for a repo on a host with a port,
+  because of the scp reading above. The workspace create, and a review started
+  from a pull request URL, now use the URL form. A spec the caller passes, such
+  as `host:port/owner/name` with `--pr` or `@<commit>`, is still parsed as
+  written, so it has to be in the URL form already.
 - Conformance: `internal/prurl` has a table of accepted and hostile URLs; a
   test asserts that a URL on an unconfigured host makes no `gh`, `git` or HTTP
   call, in Go and in Rust.

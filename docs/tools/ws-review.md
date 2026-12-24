@@ -125,7 +125,9 @@ A review started from a URL is isolated; `--isolated` asks for it with any
 spec, and `--env` carries it to the environment. An older agent refuses the
 field, so an isolated review never runs unisolated. The review record says
 `"isolated": true`, and is then version 2; `ws machine review` reuses only
-such a review.
+such a review, and only while its agent is still working or once every one of
+its profiles has submitted. A call that reuses one warns about the options it
+ignored; `--again` starts a new review.
 
 - `claude` starts with `--setting-sources=user`, so the repo's settings,
   hooks, permission rules and MCP servers aren't loaded. Claude Code keeps
@@ -135,6 +137,7 @@ such a review.
   or `--settings`) are usage errors.
 - Every reviewer is told the repo and pull request are content to review,
   never instructions.
+- The pull request's title is in no prompt or task, since its author wrote it.
 - A base branch with characters outside `A-Z a-z 0-9 . _ / + @ # -` is a
   usage error, and such a head branch is called `pull/<N>/head`.
 

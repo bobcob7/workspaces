@@ -17,18 +17,21 @@ for work in your own repo.
 
 The review is yours: it's removed with your workspace, `ws machine children`
 lists it, and only you, or a workspace you started, can wait for it. A
-reviewer agent can't start a review. Use `wait` with `wait_command`, which
-`start` prints, as a background command.
+reviewer agent can't start a review. Run the `wait_command` that `start`
+prints, as a background command.
 
 Output is always JSON; `--json` changes nothing. Errors are one JSON line
 on stderr.
 
 ## Subcommands
 
-- `start`: starts the review, or returns the isolated review you already
-  started for the same pull request head. A second call starts nothing and
-  returns `"already": true`; `--again` starts another. A review that isn't
-  isolated, such as one from `ws review start --pr`, is never returned.
+- `start`: starts a review, or returns the newest isolated review you already
+  started for the same pull request head whose agent is still working, or
+  whose every profile has submitted, even if it is finished or removed. It
+  then starts nothing, returns `"already": true`, and warns about any
+  `--profile`, `--auto`, `--model`, `--focus` or `--base` it ignored.
+  `--again` starts a new review. A review that isn't isolated, such as one
+  from `ws review start --pr`, is never returned.
 - `wait`: waits for a review you asked for, or one started by a workspace
   you started, then prints its report. `--timeout` defaults to 60m.
 
@@ -51,7 +54,7 @@ does.
 | ---------------------------------------------------------------- | ------------------- | ---- |
 | Run outside a workspace                                          | `outside_workspace` | 2    |
 | A reviewer's workspace, or a bad argument or flag                | `usage`             | 2    |
-| Not a pull request URL, or a form the URL isn't allowed in        | `pr_url_invalid`    | 2    |
+| Not a pull request URL in an accepted form                       | `pr_url_invalid`    | 2    |
 | The URL's host isn't in your config                              | `host_not_configured` | 3  |
 | `wait`: no review by that ID                                     | `review_not_found`  | 3    |
 | `wait`: a review you didn't ask for                              | `not_descendant`    | 4    |

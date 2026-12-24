@@ -148,9 +148,10 @@ func (a *App) forgejoBase(ctx context.Context, id repo.ID, named string) (string
 	return resolved.Name, nil
 }
 
-// isolatePR keeps a stranger's branch names from reaching the prompts'
-// shell commands: a base with other characters is refused, and such a head
-// branch is named pull/<n>/head.
+// isolatePR keeps a stranger's text out of the prompts. The title is
+// dropped, since it would read as part of ws's own instructions. The branch
+// names go into shell commands: a base with other characters is refused,
+// and such a head branch is named pull/<n>/head.
 func isolatePR(pr *gh.PR) error {
 	if !isolatedBranchPattern.MatchString(pr.BaseRefName) {
 		return usageErrorf("an isolated review needs a base branch of letters, digits, and ._/+@#-; pull request #%d's has other characters", pr.Number)
@@ -158,6 +159,7 @@ func isolatePR(pr *gh.PR) error {
 	if !isolatedBranchPattern.MatchString(pr.HeadRefName) {
 		pr.HeadRefName = fmt.Sprintf("pull/%d/head", pr.Number)
 	}
+	pr.Title = ""
 	return nil
 }
 

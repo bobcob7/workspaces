@@ -128,7 +128,7 @@ func (a *App) runMachineReviewStart(ctx context.Context, opts *machineReviewOpti
 	if !prurl.Is(opts.url) {
 		return newError(codePRURLInvalid, errMachineReviewURL)
 	}
-	start := machineReviewStartOptions(opts, caller, a.reuseReview(caller, opts.again))
+	start := machineReviewStartOptions(opts, caller, a.reuseReview(ctx, caller, opts.again))
 	if err = a.applyPRURL(&start); err != nil {
 		return err
 	}
@@ -138,6 +138,9 @@ func (a *App) runMachineReviewStart(ctx context.Context, opts *machineReviewOpti
 	started, err := a.beginReview(ctx, &start)
 	if err != nil {
 		return err
+	}
+	if started.already {
+		a.warnIgnoredOptions(opts)
 	}
 	return a.printMachineReview(&started)
 }
@@ -201,9 +204,33 @@ func (a *App) checkNotReviewer(caller string) error {
 	return fmt.Errorf("reading the review record: %w", err)
 }
 
-// reuseReview finds the review the requester already started for a target's
-// repo, pull request and head, unless again asks for another one.
-func (a *App) reuseReview(requester string, again bool) func(*reviewTarget) (string, *record.Record, error) {
+// warnIgnoredOptions warns that the options given to a call that returned an
+// earlier review changed nothing.
+func (a *App) warnIgnoredOptions(opts *machineReviewOptions) {
+	var given []string
+	for _, option := range []struct {
+		flag string
+		set  bool
+	}{
+		{"--profile", len(opts.profiles) > 0},
+		{"--auto", len(opts.auto) > 0},
+		{"--model", opts.model != ""},
+		{"--focus", opts.focus != ""},
+		{"--base", opts.base != ""},
+	} {
+		if option.set {
+			given = append(given, option.flag)
+		}
+	}
+	if len(given) > 0 {
+		a.warned = append(a.warned, fmt.Sprintf("returned the review already started for this head, so %s was ignored; --again starts a new review with it", strings.Join(given, ", ")))
+	}
+}
+
+// reuseReview finds the newest review the requester already started for a
+// target's repo, pull request and head that can still give its report,
+// unless again asks for another one.
+func (a *App) reuseReview(ctx context.Context, requester string, again bool) func(*reviewTarget) (string, *record.Record, error) {
 	if again {
 		return nil
 	}
@@ -213,12 +240,37 @@ func (a *App) reuseReview(requester string, again bool) func(*reviewTarget) (str
 			return "", nil, err
 		}
 		for i := range runs {
-			if sameReview(&runs[i].Record, requester, target) {
+			if !sameReview(&runs[i].Record, requester, target) {
+				continue
+			}
+			usable, err := a.reviewUsable(ctx, target, &runs[i])
+			if err != nil {
+				return "", nil, err
+			}
+			if usable {
 				return runs[i].ID, &runs[i].Record, nil
 			}
 		}
 		return "", nil, nil
 	}
+}
+
+// reviewUsable reports whether run's report is coming or complete: its agent
+// is still working, as ws review wait judges it, or every one of its
+// profiles has submitted at the commit.
+func (a *App) reviewUsable(ctx context.Context, target *reviewTarget, run *store.Run) (bool, error) {
+	listing, err := a.lifetime.List(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !reviewFinished(agentOf(run.ID, &listing)) {
+		return true, nil
+	}
+	profiles := make([]string, 0, len(run.Record.Profiles))
+	for _, p := range run.Record.Profiles {
+		profiles = append(profiles, p.Name)
+	}
+	return store.New(a.paths.Reviews).Complete(ctx, target.id, target.commit, profiles)
 }
 
 // sameReview reports whether rec is an isolated review of target's pull

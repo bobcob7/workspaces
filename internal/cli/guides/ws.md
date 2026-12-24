@@ -14,9 +14,6 @@ sessions, so Claude Code's own commands work on them: `claude agents`,
   commands (`ws claude`, `ws list`, `ws rm`, `ws continue`, `ws restore`,
   `ws restart`, `ws cache`, …) are for people and the desktop app: don't
   run them, even when one seems to do what you need.
-- To get a pull request URL reviewed, run `ws machine review start <PR-URL>`
-  and run its `wait_command` as a background command; see
-  `ws llm machine review`.
 - The one exception is `ws review`, for work in your own repo: to get its
   pull request reviewed, run
   `ws review start --json --pr <n> <repo>` and run its `wait_command` as a
@@ -24,6 +21,9 @@ sessions, so Claude Code's own commands work on them: `claude agents`,
   `ws review` commands its prompt names. A review removes its own agent
   and workspace once every reviewer has reported; its report stays
   readable.
+- To get a pull request URL reviewed, run `ws machine review start <PR-URL>`
+  and run its `wait_command` as a background command; see
+  `ws llm machine review`.
 - `@artifact:<id>` in a prompt names a file a person shared: run
   `ws machine artifact get <id>` and read the `path` it prints. `get`
   records that your conversation read it, and naming it in a reply

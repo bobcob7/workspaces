@@ -14,12 +14,15 @@ other URL, or a repo spec, is refused with `pr_url_invalid`. A Forgejo URL
 reviews the pull request against the default branch unless `--base` names
 one.
 
-If this head of the pull request is already being reviewed for you, the
-command returns that review with `"already": true` and starts nothing.
-`--again` starts another anyway.
+If you already started an isolated review of this head of the pull request,
+and its agent is still working or every one of its profiles has submitted,
+the command returns the newest such review with `"already": true` and starts
+nothing, even if it is finished or removed. A warning names any `--profile`,
+`--auto`, `--model`, `--focus` or `--base` that this ignored. `--again`
+starts a new review.
 
 Run `wait_command` from the output, as a background command, to get the
-report. The review's name, workspace and profiles are in the output.
+report.
 
 `--model` sets the model of the review's claude. `--focus` tells the reviewers
 what to look at most. `--profile` and `--auto` choose review profiles, as
