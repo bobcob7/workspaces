@@ -259,7 +259,7 @@ describe("NewAgentDialog", () => {
     expect(screen.queryByRole("button", { name: "Remove api" })).not.toBeInTheDocument();
   });
 
-  it("explains how to trust the workspace root", async () => {
+  it("says there is nothing to trust by hand when Claude Code refuses the workspace", async () => {
     const api = fakeApi({
       createAgent: vi.fn(async () =>
         Promise.reject({ code: "claude_untrusted", message: "not trusted", details: { directory: "/w" } }),
@@ -267,7 +267,8 @@ describe("NewAgentDialog", () => {
     });
     openDialog(api);
     await userEvent.click(screen.getByRole("button", { name: "Start agent" }));
-    expect(await screen.findByText(/cd "\/w" && claude/)).toBeInTheDocument();
+    expect(await screen.findByText(/nothing to trust by hand/)).toHaveTextContent("claude --version");
+    expect(screen.queryByText(/cd "\/w"/)).not.toBeInTheDocument();
   });
 
   it("puts a reference to an attached file in the task", async () => {
