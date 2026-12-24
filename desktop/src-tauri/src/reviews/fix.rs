@@ -160,8 +160,8 @@ pub fn fork_branch(number: u64, git_ref: &str) -> String {
 
 /// The message, kept short because the decisions are in the store: the
 /// findings' ids and titles, the command that lists them in full with the
-/// chosen fixes and notes, the commands that decide the other findings, and
-/// what to do when done. `fork_branch` is the branch to push to for a fork's
+/// chosen fixes and notes, how to find the undecided findings and decide them,
+/// and what to do when done. `fork_branch` is the branch to push to for a fork's
 /// pull request.
 pub fn message(about: &About<'_>, findings: &[FixFinding], fork_branch: Option<&str>) -> String {
     let pr = split_repo(about.repo).map_or_else(
@@ -175,7 +175,7 @@ pub fn message(about: &About<'_>, findings: &[FixFinding], fork_branch: Option<&
         .collect();
     let review = about.review;
     let decide = format!(
-        "Before the next round, decide on every other finding too, so its reviewers know what was settled:\n  ws review decide {review} <finding> --fix\n  ws review decide {review} <finding> --skip --note \"<why>\""
+        "Before the next round, decide on every finding that has no decision yet, so later reviews know what was settled. Don't change an existing decision. A finding with no decision has \"decision\": null in:\n  ws review report {review} --json\nDecide each of those with one of:\n  ws review decide {review} <finding> --fix\n  ws review decide {review} <finding> --skip --note \"<why>\""
     );
     let done = match fork_branch {
         None => format!(
@@ -551,7 +551,7 @@ mod tests {
         };
         assert_eq!(
             message(&about, &findings(), None),
-            "Fix the 2 findings decided \"fix\" in the review of bobcob7/buff-bear#42 at 3f2a9c1:\n  security:spoofable-client-ip-1  Any client can choose its own bucket\n  tests:missing-over-limit-1      No test drives a request over the limit\n\nThe chosen fixes and notes:\n  ws review report review-buff-bear-42-3f2a9c1-8e1d0c2a --decided fix --json\n\nBefore the next round, decide on every other finding too, so its reviewers know what was settled:\n  ws review decide review-buff-bear-42-3f2a9c1-8e1d0c2a <finding> --fix\n  ws review decide review-buff-bear-42-3f2a9c1-8e1d0c2a <finding> --skip --note \"<why>\"\n\nWhen done, push, and start a new review with: ws review start --pr 42 github.com/bobcob7/buff-bear"
+            "Fix the 2 findings decided \"fix\" in the review of bobcob7/buff-bear#42 at 3f2a9c1:\n  security:spoofable-client-ip-1  Any client can choose its own bucket\n  tests:missing-over-limit-1      No test drives a request over the limit\n\nThe chosen fixes and notes:\n  ws review report review-buff-bear-42-3f2a9c1-8e1d0c2a --decided fix --json\n\nBefore the next round, decide on every finding that has no decision yet, so later reviews know what was settled. Don't change an existing decision. A finding with no decision has \"decision\": null in:\n  ws review report review-buff-bear-42-3f2a9c1-8e1d0c2a --json\nDecide each of those with one of:\n  ws review decide review-buff-bear-42-3f2a9c1-8e1d0c2a <finding> --fix\n  ws review decide review-buff-bear-42-3f2a9c1-8e1d0c2a <finding> --skip --note \"<why>\"\n\nWhen done, push, and start a new review with: ws review start --pr 42 github.com/bobcob7/buff-bear"
         );
     }
 
