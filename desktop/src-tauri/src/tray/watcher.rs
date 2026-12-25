@@ -7,7 +7,7 @@ use super::attention::{
 use super::view::TrayView;
 #[cfg(feature = "desktop")]
 use crate::commands::AppState;
-use crate::feed::{self, Feed};
+use crate::feed::{self, Answer};
 use crate::mail::MailBatch;
 use crate::model::Entry;
 use crate::reviews::store::NotificationSettings;
@@ -54,19 +54,6 @@ struct Inner {
     last_view: Option<TrayView>,
     /// The workspaces with an open question in the last feed.
     asking: BTreeSet<String>,
-    /// The last feed the watcher took in, for the apps to show.
-    feed: Option<Feed>,
-    /// The feed the last `feed` event announced, so the next one is sent only
-    /// when the feed has changed since.
-    announced: Option<Feed>,
-    /// The watcher's last call failed.
-    offline: bool,
-}
-
-/// Keeps `feed` as the last snapshot, and the workspaces it asks about.
-fn store(inner: &mut Inner, feed: &Feed) {
-    inner.feed = Some(feed.clone());
-    inner.asking = feed::asking(feed);
 }
 
 impl Watcher {
@@ -97,47 +84,18 @@ impl Watcher {
         Observed { candidates, events }
     }
 
-    /// Takes an answer of the feed: keeps it for the apps, remembers who is
-    /// asking, and returns whether the feed changed.
-    pub fn observe_feed(&self, feed: &Feed) -> bool {
+    /// Remembers who is asking after an answer of the feed. A feed that can't
+    /// be read says nothing about that, so it forgets; another failure keeps it.
+    pub fn observe_feed(&self, answer: &Answer) {
+        let asking = match answer {
+            Answer::Feed(feed, _) => feed::asking(feed),
+            Answer::Offline {
+                unreadable: true, ..
+            } => BTreeSet::new(),
+            Answer::Offline { .. } | Answer::Stopped => return,
+        };
         let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        let recovered = std::mem::take(&mut inner.offline);
-        let changed = recovered || inner.announced.as_ref() != Some(feed);
-        if changed {
-            inner.announced = Some(feed.clone());
-        }
-        store(&mut inner, feed);
-        changed
-    }
-
-    /// Records that the watcher's call failed, and returns whether the apps
-    /// haven't been told yet. A feed that can't be read says nothing about who
-    /// is asking, so `unread` forgets it.
-    pub fn observe_offline(&self, unread: bool) -> bool {
-        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        if unread {
-            inner.asking.clear();
-        }
-        !std::mem::replace(&mut inner.offline, true)
-    }
-
-    /// True while the watcher waits after a failure.
-    pub fn feed_offline(&self) -> bool {
-        let inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        inner.offline
-    }
-
-    /// Keeps a feed the app asked for (a fresh read after an answer) without
-    /// announcing it: the next answer of the long-poll still announces the change.
-    pub fn store_feed(&self, feed: &Feed) {
-        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        store(&mut inner, feed);
-    }
-
-    /// The last feed taken in, or None before the first answer.
-    pub fn feed_snapshot(&self) -> Option<Feed> {
-        let inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        inner.feed.clone()
+        inner.asking = asking;
     }
 
     /// The events for a batch of `ws message watch` (design §7.3): the batch
@@ -692,11 +650,11 @@ mod tests {
                 open: true,
                 ..Default::default()
             };
-            let feed = Feed {
+            let feed = crate::feed::Feed {
                 version: String::new(),
                 items: vec![question],
             };
-            watcher.observe_feed(&feed);
+            watcher.observe_feed(&Answer::Feed(&feed, &[]));
             let now = [entry("a", status), entry("b", status)];
             watcher.observe(
                 &[entry("a", Status::Working), entry("b", Status::Working)],
@@ -706,6 +664,33 @@ mod tests {
             let events = watcher.observe(&now, 8_000).events;
             assert_eq!(events.len(), 1, "{events:?}");
             assert_eq!(events[0].key, "b");
+        }
+    }
+
+    #[test]
+    fn only_an_unreadable_feed_forgets_who_is_asking() {
+        for (unreadable, alerts) in [(true, 1), (false, 0)] {
+            let watcher = Watcher::default();
+            let question = crate::feed::FeedItem {
+                workspace: "a".to_string(),
+                kind: "question".to_string(),
+                open: true,
+                ..Default::default()
+            };
+            let feed = crate::feed::Feed {
+                version: String::new(),
+                items: vec![question],
+            };
+            watcher.observe_feed(&Answer::Feed(&feed, &[]));
+            watcher.observe_feed(&Answer::Offline {
+                events: &[],
+                unreadable,
+            });
+            let waiting = [entry("a", Status::NeedsInput)];
+            watcher.observe(&[entry("a", Status::Working)], 0);
+            watcher.observe(&waiting, 4_000);
+            let events = watcher.observe(&waiting, 8_000).events;
+            assert_eq!(events.len(), alerts, "unreadable {unreadable}");
         }
     }
 
@@ -791,10 +776,11 @@ mod tests {
                 quiet,
                 ..Default::default()
             };
-            watcher.observe_feed(&Feed {
+            let feed = crate::feed::Feed {
                 version: String::new(),
                 items: vec![question],
-            });
+            };
+            watcher.observe_feed(&Answer::Feed(&feed, &[]));
             let mut waiting = entry("a", Status::NeedsInput);
             waiting.prompting = prompting;
             watcher.observe(&[entry("a", Status::Working)], 0);
