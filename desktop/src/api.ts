@@ -412,8 +412,11 @@ export interface FeedItem {
 
 /** The watcher's last snapshot of the feed. */
 export interface FeedState {
-  /** "offline" while the watcher waits after a failure; the items are the last known. */
-  readonly status: "loading" | "ready" | "offline";
+  /**
+   * "offline" while the watcher waits after a failure; the items are the last known. "unsupported" when
+   * this `ws` has no feed: the watcher has stopped, and there are no items.
+   */
+  readonly status: "loading" | "ready" | "offline" | "unsupported";
   readonly items: readonly FeedItem[];
 }
 
@@ -2140,8 +2143,21 @@ export const api = {
   feedItem: async (id: string): Promise<FeedItem> => call<FeedItem>("feed_item", { id }),
   feedAnswer: async (id: string, text: string): Promise<FeedSent> => call<FeedSent>("feed_answer", { id, text }),
   feedRead: async (ids: readonly string[]): Promise<FeedMarked> => call<FeedMarked>("feed_read", { ids }),
-  /** Calls handler each time the watcher has a new snapshot or status; resolves to an unsubscribe. */
-  onFeed: async (handler: () => void): Promise<() => void> => transport().listen<unknown>("feed", () => handler()),
+  /**
+   * Calls handler each time the watcher has a new snapshot or status, and in the web app each time the socket
+   * connects, since a `feed` event sent while it was down never arrives. Resolves to an unsubscribe.
+   */
+  onFeed: async (handler: () => void): Promise<() => void> => {
+    const stopFeed = await transport().listen<unknown>("feed", () => handler());
+    if (!isWeb()) {
+      return stopFeed;
+    }
+    const stopConnected = await transport().listen<unknown>("connected", () => handler());
+    return () => {
+      stopFeed();
+      stopConnected();
+    };
+  },
   openExternal: async (target: string): Promise<void> => {
     if (!isWeb()) {
       return call<void>("open_external", { target });

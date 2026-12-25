@@ -283,7 +283,7 @@
       <h2>Conversation: reply box disabled while Claude shows a dialog</h2>
       <p class="screen__audit">Audit: none (new). design/notifications/design.md, section 1 (decision 11)</p>
       <ul class="screen__notes">
-        <li>ws never types into a dialog, so the reply box, the paperclip and Send are disabled while Claude shows one. The reason is visible text, and Terminal opens the dialog.</li>
+        <li>ws never types into a dialog, so the reply box and Send are disabled while Claude shows one, and the paperclip is gone. The reason is visible text, and Open terminal opens the dialog.</li>
         <li>Text typed before the dialog opened stays in the box.</li>
       </ul>
     </header>
@@ -318,11 +318,10 @@
             </div>
           </div>
           <div class="row-gap" style="padding: var(--space-2) var(--space-4) 0">
-            <p id="dialog-why" class="disabled-reason grow"><span class="icon" data-icon="info"></span>Claude is showing a dialog, so you can't reply here. Answer it in the terminal.</p>
-            <button type="button" class="btn btn--outlined">Terminal</button>
+            <p id="dialog-why" class="disabled-reason grow"><span class="icon" data-icon="info"></span>Claude is showing a dialog. Answer it in the terminal.</p>
+            <button type="button" class="btn btn--outlined">Open terminal</button>
           </div>
           <form class="composer">
-            <button type="button" class="icon-btn" aria-label="Attach a file" disabled aria-describedby="dialog-why"><span class="icon" data-icon="attach"></span></button>
             <textarea class="textarea grow" aria-label="Message" disabled aria-describedby="dialog-why">Also update the changelog.</textarea>
             <button type="button" class="btn btn--primary btn--md" disabled aria-describedby="dialog-why">Send</button>
           </form>

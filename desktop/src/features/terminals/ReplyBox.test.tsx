@@ -1,5 +1,5 @@
 import { lastNotice, agentViewChosen } from "../ui/uiSlice";
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type JSX } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -343,13 +343,6 @@ describe("ReplyBox while Claude shows a dialog", () => {
     expect(screen.getByRole("button", { name: "Open terminal" })).toBeEnabled();
   });
 
-  it("sends nothing while blocked", async () => {
-    const terminals = fakeHost();
-    renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} blockedReason={reason} />, testStore({ terminals }));
-    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
-    expect(terminals.send).not.toHaveBeenCalled();
-  });
-
   it("switches the agent to its terminal on Open terminal", async () => {
     const store = testStore();
     store.dispatch(agentViewChosen("conversation"));
@@ -358,7 +351,7 @@ describe("ReplyBox while Claude shows a dialog", () => {
     expect(store.getState().ui.agentView).toBe("terminal");
   });
 
-  it("keeps typed text across being blocked and unblocked", async () => {
+  it("keeps typed text, and sends none of it, across being blocked and unblocked", async () => {
     const Toggle = (): JSX.Element => {
       const [blocked, setBlocked] = useState(false);
       return (
@@ -370,11 +363,16 @@ describe("ReplyBox while Claude shows a dialog", () => {
         </>
       );
     };
-    renderWithStore(<Toggle />, testStore());
+    const terminals = fakeHost();
+    renderWithStore(<Toggle />, testStore({ terminals }));
     const box = screen.getByRole("textbox", { name: "Message" });
     await userEvent.type(box, "draft");
     await userEvent.click(screen.getByRole("button", { name: "Toggle dialog" }));
     expect(box).toBeDisabled();
+    // With text in the box, only the dialog keeps it from being sent.
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    fireEvent.submit(box.closest("form") as HTMLFormElement);
+    expect(terminals.send).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Toggle dialog" }));
     expect(box).toBeEnabled();
     expect(box).toHaveValue("draft");

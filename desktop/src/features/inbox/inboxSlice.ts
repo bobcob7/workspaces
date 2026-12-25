@@ -16,6 +16,10 @@ export interface InboxState {
   readonly loading: boolean;
   /** A fetch was asked for while one was in flight. */
   readonly refreshQueued: boolean;
+  /** Why the last read of the feed failed; null once one succeeds. */
+  readonly error: string | null;
+  /** Items read by themselves with `feed_item`, by id. `itemOf` reconciles one with the snapshot. */
+  readonly whole: Readonly<Record<string, FeedItem>>;
 }
 
 const initialState: InboxState = {
@@ -26,6 +30,8 @@ const initialState: InboxState = {
   loaded: false,
   loading: false,
   refreshQueued: false,
+  error: null,
+  whole: {},
 };
 
 /** Shows an item in the Inbox, from the list, a link or a notification. */
@@ -55,6 +61,32 @@ export const fetchFeed = createAppThunk<FeedState, void>(
   { condition: (_arg, { getState }) => !getState().inbox.loading, dispatchConditionRejection: true },
 );
 
+/** Reads one item whole, and keeps it in `whole`. */
+export const loadItem = createAppThunk<FeedItem, string>("inbox/loadItem", async (id, { extra, rejectWithValue }) => {
+  try {
+    return await extra.api.feedItem(id);
+  } catch (err: unknown) {
+    return rejectWithValue(toAppError(err));
+  }
+});
+
+export const answerItem = createAppThunk<void, { readonly id: string; readonly text: string }>(
+  "inbox/answer",
+  async ({ id, text }, { extra, rejectWithValue }) => {
+    try {
+      await extra.api.feedAnswer(id, text);
+      return undefined;
+    } catch (err: unknown) {
+      return rejectWithValue(toAppError(err));
+    }
+  },
+);
+
+// A failure is left alone: the item stays open, and showing it again tries again.
+export const markRead = createAppThunk<void, string>("inbox/read", async (id, { extra }) => {
+  await extra.api.feedRead([id]).catch(() => undefined);
+});
+
 const inboxSlice = createSlice({
   name: "inbox",
   initialState,
@@ -79,6 +111,7 @@ const inboxSlice = createSlice({
       .addCase(fetchFeed.fulfilled, (state, action) => {
         const { status, items } = action.payload;
         state.loading = false;
+        state.error = null;
         state.status = status;
         state.items = items.filter((item) => Object.hasOwn(knownTypes, item.type)) as typeof state.items;
         state.loaded ||= status === "ready" || items.length > 0;
@@ -86,6 +119,15 @@ const inboxSlice = createSlice({
       .addCase(fetchFeed.rejected, (state, action) => {
         if (!action.meta.condition) {
           state.loading = false;
+          state.error = action.payload?.message ?? action.error.message ?? "the call failed";
+        }
+      })
+      .addCase(loadItem.fulfilled, (state, action) => {
+        state.whole[action.meta.arg] = action.payload as (typeof state.whole)[string];
+      })
+      .addCase(loadItem.rejected, (state, action) => {
+        if (action.payload?.code === "no_message") {
+          delete state.whole[action.meta.arg];
         }
       });
     queue.addCases(builder, fetchFeed);
@@ -114,8 +156,30 @@ export const selectionOf = ({ selected, items, loaded }: InboxState): Selection 
   return loaded ? { kind: "gone", id: selected } : { kind: "loading" };
 };
 
-/** A workspace's open items, oldest first. Returns a new array each call, so select it with a shallow comparison. */
+/**
+ * A workspace's open questions, oldest first, which is what its waiting banner is for (design section 12).
+ * No other type raises it; a blocked action's "Review" form is not built yet. Returns a new array each call, so select it with a shallow comparison. */
 export const waitingFor = (items: readonly FeedItem[], workspaceId: string): readonly FeedItem[] =>
   items
-    .filter((item) => item.open && item.workspace === workspaceId)
+    .filter((item) => item.type === "question" && item.open && item.workspace === workspaceId)
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+
+/** The snapshot's item, with what `feed_item` said of it: what was cut or left out, and how it closed. */
+const merged = (item: FeedItem, full: FeedItem | undefined): FeedItem => {
+  if (full === undefined) {
+    return item;
+  }
+  const now = item.open && !full.open ? { ...item, open: false, closed: full.closed, answer: full.answer } : item;
+  // An answer given since `full` was read is still cut, so `full` doesn't make the item whole.
+  const covered = item.answer === null || full.answer?.at === item.answer.at;
+  if (!item.truncated || full.truncated || !covered) {
+    return now;
+  }
+  const { body, options, blocked, untrusted } = full;
+  // The delivery and its held reason are the snapshot's, which is newer.
+  const answer = now.answer === null || full.answer === null ? now.answer : { ...now.answer, text: full.answer.text };
+  return { ...now, body, options, blocked, untrusted, answer, truncated: false };
+};
+
+/** A snapshot's item as whole as is known. Returns a new object for some items, so select it with a shallow comparison. */
+export const itemOf = (state: InboxState, item: FeedItem): FeedItem => merged(item, state.whole[item.id]);

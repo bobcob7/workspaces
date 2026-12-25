@@ -30,13 +30,14 @@ toast.
 | Situation | Feedback |
 |---|---|
 | An agent has an open question | Banner above its terminal and conversation: "Waiting for answer", the title on one line, `Answer`. Several: "Waiting for answer (3)", and `Answer` opens the oldest. Not dismissible |
-| A blocked action | The same banner: "Claude Code blocked an action", `Review` |
+| A blocked action | The same banner: "Claude Code blocked an action", `Review`. Not built yet: only an open question raises the banner |
 | Sending an answer | Options, field and `Send` are all disabled; `Send` shows its spinner |
 | Answered | The card shows the answer and "Not picked up yet" or "Not delivered yet" (with `Open session`); nothing once read |
 | Already answered, or withdrawn, while open | An inline alert says what happened; the typed text is kept |
-| A link to an item that isn't in the feed | "This item is no longer here", never an empty pane |
+| A link to an item that isn't in the feed | The item is read by itself and shown. When `ws` no longer has it: "This item is no longer here". Another failure: "Couldn't load the item", with `Retry` |
 | The feed's last call failed | Warning banner in the list; the last items stay |
-| Claude shows a dialog | The reply box is disabled, with the reason as visible text and a `Terminal` button |
+| This `ws` has no feed | The list says "ws needs upgrading" |
+| Claude shows a dialog | The reply box is disabled, with the reason as visible text and an `Open terminal` button |
 
 No toast for a new item: the badge and the OS notification announce it.
 

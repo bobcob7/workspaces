@@ -1,3 +1,4 @@
+import { Button } from "@mui/material";
 import type { JSX } from "react";
 import type { FeedItem } from "../../api";
 import { age } from "../../format";
@@ -9,8 +10,9 @@ import { List, ListRow } from "../../ui/List";
 import { ListSkeleton } from "../../ui/ListSkeleton";
 import { StatusDot, type DotStatus } from "../../ui/StatusDot";
 import { useNow } from "../../ui/useNow";
-import { itemOpened } from "./inboxSlice";
-import { askerName, plainText } from "./MessageCard";
+import { fetchFeed, itemOpened } from "./inboxSlice";
+import { plainText } from "./agentText";
+import { askerName } from "./asker";
 import styles from "./Inbox.module.css";
 
 const closedWords: Readonly<Record<string, string>> = {
@@ -85,6 +87,7 @@ export const InboxList = (): JSX.Element => {
   const items = useAppSelector((s) => s.inbox.items);
   const status = useAppSelector((s) => s.inbox.status);
   const selected = useAppSelector((s) => s.inbox.selected);
+  const error = useAppSelector((s) => s.inbox.error);
   const now = useNow();
   const open = items.filter((item) => item.open).sort(newestFirst);
   const earlier = items.filter((item) => !item.open).sort(newestFirst);
@@ -93,8 +96,22 @@ export const InboxList = (): JSX.Element => {
       {status === "offline" && (
         <Banner severity="warning">The inbox is offline. These items may be out of date. Retrying.</Banner>
       )}
-      {status === "loading" && items.length === 0 ? (
-        <ListSkeleton rows={6} label="Loading inbox" />
+      {error !== null && (
+        <Banner
+          severity={items.length === 0 ? "error" : "warning"}
+          action={<Button onClick={() => void dispatch(fetchFeed())}>Retry</Button>}
+        >
+          Couldn't load the inbox: {plainText(error)}
+        </Banner>
+      )}
+      {status === "unsupported" ? (
+        <div className={styles.blank}>
+          <EmptyState title="ws needs upgrading" icon={<InboxIcon size={20} />}>
+            This version of ws has no inbox. Update ws, then restart the app.
+          </EmptyState>
+        </div>
+      ) : status === "loading" && items.length === 0 ? (
+        error === null && <ListSkeleton rows={6} label="Loading inbox" />
       ) : (
         <List
           label="Inbox items"
@@ -107,7 +124,7 @@ export const InboxList = (): JSX.Element => {
             { id: "earlier", label: "Earlier", keys: earlier.map((item) => item.id) },
           ]}
           empty={
-            status === "ready" ? (
+            status === "ready" && error === null ? (
               <div className={styles.blank}>
                 <EmptyState title="Nothing in the inbox" icon={<InboxIcon size={20} />}>
                   When an agent asks or tells you something, it shows here.

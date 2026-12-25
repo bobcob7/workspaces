@@ -76,6 +76,7 @@ pub fn run() {
                 reviews: Arc::new(Checker::default()),
                 reports: reviews::report::Cache::default(),
                 watcher: Arc::new(tray::watcher::Watcher::default()),
+                feed: Arc::new(feed::FeedStore::default()),
                 stats: Arc::new(stats::Cache::default()),
             };
             let deps = Deps {
@@ -108,14 +109,7 @@ pub fn run() {
                 app.state::<AppState>().runner.clone(),
                 seen.map(|dir| dir.join(feed::FILE_NAME)),
                 move |answer| {
-                    match answer {
-                        feed::Answer::Feed(feed, events) => {
-                            tray::publish_feed(&handle, feed, events)
-                        }
-                        feed::Answer::Offline { events, unread } => {
-                            tray::publish_feed_offline(&handle, events, unread)
-                        }
-                    }
+                    tray::publish_feed(&handle, &answer);
                     true
                 },
             ));

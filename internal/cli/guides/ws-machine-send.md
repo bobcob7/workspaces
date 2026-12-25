@@ -33,7 +33,7 @@ has `person_unavailable`.
 
 | Flag | Meaning |
 | --- | --- |
-| `--kind <k>` | `instruction`, `note`, `cancel` or `answer`. Default: `instruction` down, `note` up. `--kind answer` needs `--reply-to` (prefer `reply`) |
+| `--kind <k>` | `instruction`, `note`, `cancel` or `answer`. Default: `instruction` down, `note` up. `--kind answer` needs `--reply-to` (prefer `reply`). `person` takes only a `note` |
 | `--subject <S>` | One line, up to 200 characters |
 | `--file <path>` | Read the text from a file; `--file -` reads stdin. Give the text this way or as `TEXT`, not both |
 | `--data <path>` | Attach JSON up to 64 KiB; `-` reads stdin. `--file -` and `--data -` can't both read stdin |
@@ -59,6 +59,7 @@ changes nothing.
 | --- | --- | --- |
 | Run outside a workspace | `outside_workspace` | 2 |
 | No text, a bad `--kind`, `--data` that isn't JSON | `usage` | 2 |
+| `send person` with a `--kind` other than `note` | `usage` | 2 |
 | `instruction` or `cancel` sent up | `wrong_direction` | 2 |
 | Text over 32 KiB or data over 64 KiB | `message_too_large` | 2 |
 | `--reply-to` names no message of yours | `no_message` | 3 |

@@ -34,7 +34,7 @@ export const ReplyBox = ({ terminalKey, disabled, blockedReason, citeWorkspaceId
   const hintId = useId();
   const blockedId = useId();
   const blocked = blockedReason !== undefined && blockedReason !== "";
-  // The box keeps its text while unavailable, so it's still mounted and the draft survives.
+  // Disabled rather than replaced while unavailable, so it stays mounted and keeps the draft.
   const unavailable = disabled || blocked;
   const [message, setMessage] = useState("");
   const inputRef = useRef<HTMLTextAreaElement | null>(null);

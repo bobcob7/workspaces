@@ -1,8 +1,8 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { FeedState } from "../../api";
-import { feedItem, testStore } from "../../test/fixtures";
+import { fakeApi, feedItem, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { InboxList } from "./InboxList";
 import { fetchFeed } from "./inboxSlice";
@@ -21,6 +21,36 @@ const items = [
 ];
 
 describe("InboxList", () => {
+  it("shows a failed first read with Retry, in place of the skeleton", async () => {
+    const feedGet = vi.fn(async () => ({ status: "ready" as const, items }));
+    feedGet.mockRejectedValueOnce({ code: "internal", message: "boom" });
+    const store = testStore({ api: fakeApi({ feedGet }) });
+    await store.dispatch(fetchFeed());
+    renderWithStore(<InboxList />, store);
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load the inbox: boom");
+    expect(screen.queryByLabelText("Loading inbox")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("group", { name: "Waiting for you" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
+  it("says that ws needs upgrading when it has no feed", () => {
+    renderWithStore(<InboxList />, storeWith({ status: "unsupported", items: [] }));
+    expect(screen.getByRole("heading", { name: "ws needs upgrading" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Loading inbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Nothing in the inbox" })).not.toBeInTheDocument();
+  });
+
+  it("warns that a later read failed, keeping the items", async () => {
+    const feedGet = vi.fn(async () => Promise.reject({ code: "internal", message: "boom" }));
+    const store = testStore({ api: fakeApi({ feedGet }) });
+    store.dispatch(fetchFeed.fulfilled({ status: "ready", items }, "req"));
+    await store.dispatch(fetchFeed());
+    renderWithStore(<InboxList />, store);
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Waiting for you" })).toBeInTheDocument();
+  });
+
   it("groups open items, newest first, above the earlier ones", () => {
     renderWithStore(<InboxList />, storeWith({ status: "ready", items }));
     const waiting = screen.getByRole("group", { name: "Waiting for you" });

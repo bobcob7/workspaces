@@ -4,7 +4,8 @@ import { api } from "./api";
 const invoke = vi.hoisted(() => vi.fn(async () => ({})));
 const channel = vi.hoisted(() => vi.fn((_onMessage: (message: unknown) => void) => ({ arg: "chan" })));
 
-vi.mock("./transport", () => ({ transport: () => ({ invoke, channel }) }));
+const listen = vi.hoisted(() => vi.fn(async (_event: string, _handler: () => void) => vi.fn()));
+vi.mock("./transport", () => ({ transport: () => ({ invoke, channel, listen }) }));
 
 beforeEach(() => {
   invoke.mockClear();
@@ -319,5 +320,45 @@ describe("api links in the web app", () => {
     say({ type: "select", key: "later" });
     expect(onKey).toHaveBeenCalledTimes(1);
     Reflect.deleteProperty(navigator, "serviceWorker");
+  });
+});
+
+describe("feed", () => {
+  beforeEach(() => {
+    invoke.mockClear();
+    listen.mockClear();
+  });
+
+  it.each([
+    ["feed_get", () => api.feedGet(), undefined],
+    ["feed_item", () => api.feedItem("m-1"), { id: "m-1" }],
+    ["feed_answer", () => api.feedAnswer("m-1", "yes"), { id: "m-1", text: "yes" }],
+    ["feed_read", () => api.feedRead(["m-1", "m-2"]), { ids: ["m-1", "m-2"] }],
+  ])("calls %s with its arguments", async (command, run, args) => {
+    await run();
+    expect(invoke).toHaveBeenCalledExactlyOnceWith(command, args);
+  });
+
+  it("listens for the feed event only, in the desktop app", async () => {
+    Reflect.set(window, "__TAURI_INTERNALS__", {});
+    await api.onFeed(vi.fn());
+    Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+    expect(listen.mock.calls.map(([event]) => event)).toEqual(["feed"]);
+  });
+
+  it("in the web app also calls the handler when the socket connects, and stops both", async () => {
+    const before: unknown = Reflect.get(window, "__TAURI_INTERNALS__");
+    Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+    const handler = vi.fn();
+    const stop = await api.onFeed(handler);
+    expect(listen.mock.calls.map(([event]) => event)).toEqual(["feed", "connected"]);
+    listen.mock.calls.forEach(([, call]) => call());
+    expect(handler).toHaveBeenCalledTimes(2);
+    stop();
+    const stops = await Promise.all(listen.mock.results.map((result) => result.value as Promise<ReturnType<typeof vi.fn>>));
+    stops.forEach((unlisten) => expect(unlisten).toHaveBeenCalledTimes(1));
+    if (before !== undefined) {
+      Reflect.set(window, "__TAURI_INTERNALS__", before);
+    }
   });
 });

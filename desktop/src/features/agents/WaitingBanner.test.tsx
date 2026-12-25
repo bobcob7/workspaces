@@ -15,6 +15,8 @@ const inboxWith = (items: readonly FeedItem[]): InboxState => ({
   loaded: true,
   loading: false,
   refreshQueued: false,
+  error: null,
+  whole: {},
 });
 
 const question = (overrides: Partial<FeedItem>): FeedItem => feedItem({ workspace: "fix-login", ...overrides });
@@ -65,6 +67,25 @@ describe("WaitingBanner", () => {
     const closed = question({ open: false, closed: "answered", closedAt: "2026-10-18T09:05:00Z" });
     renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([closed]) } }));
     expect(screen.queryByText("Waiting for answer")).not.toBeInTheDocument();
+  });
+
+  it.each(["message", "loop_blocked", "approval", "blocked_action", "untrusted"] as const)("shows nothing for an open %s item", (type) => {
+    renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([question({ type })]) } }));
+    expect(screen.queryByRole("button", { name: "Answer" })).not.toBeInTheDocument();
+  });
+
+  it("answers the question, not an older message, and counts only questions", async () => {
+    const note = question({ id: "m-01ARZ3NDEKTSV4RRFFQ69G5FA9", type: "message", title: "A note", createdAt: "2026-10-18T07:00:00Z" });
+    const store = testStore({ state: { inbox: inboxWith([note, older]) } });
+    renderWithStore(<WaitingBanner workspaceId="fix-login" />, store);
+    expect(screen.getByText("Waiting for answer")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Answer" }));
+    expect(store.getState().inbox.selected).toBe(older.id);
+  });
+
+  it("names the hidden characters in the title", () => {
+    renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([question({ title: "Merge \u202Eon\u200B?" })]) } }));
+    expect(screen.getByText("Merge U+202EonU+200B?")).toBeInTheDocument();
   });
 
   it("has no control to dismiss it", () => {

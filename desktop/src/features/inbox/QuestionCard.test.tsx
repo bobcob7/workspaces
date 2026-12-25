@@ -1,7 +1,7 @@
 import { act, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { FeedAnswer, FeedItem } from "../../api";
+import { api, type FeedAnswer, type FeedItem } from "../../api";
 import { PHONE_QUERY } from "../../styles/breakpoints";
 import { entry, feedItem, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
@@ -187,7 +187,20 @@ describe("QuestionCard", () => {
     expect(view.container.textContent).not.toContain("\u202E");
     expect(screen.getByRole("button", { name: "oU+202Ek" })).toBeInTheDocument();
     expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["https://example.com/a"]);
-    fireEvent.click(screen.getByRole("link"));
+  });
+
+  it("leaves an address with a hidden character as text", () => {
+    show({ body: "See https://example.com/\u202Egnp.exe and https://exa\u200Bmple.com/b now" });
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(screen.getByText(/https:\/\/example\.com\/U\+202Egnp\.exe/)).toBeInTheDocument();
+  });
+
+  it("opens a link outside the app, in place of following it", () => {
+    const openExternal = vi.spyOn(api, "openExternal").mockResolvedValue(undefined);
+    show({ body: "See https://example.com/a." });
+    expect(fireEvent.click(screen.getByRole("link"))).toBe(false);
+    expect(openExternal.mock.calls).toEqual([["https://example.com/a"]]);
+    openExternal.mockRestore();
   });
 
   it("takes 10 long options and a 32 KiB body", () => {

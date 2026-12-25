@@ -604,7 +604,7 @@ $ ws machine memory set --expect-rev 3 seen "#412 #415 #418"
 
 Messages between your workspace and its parent, ancestors, descendants and the person (agent-comms design §4, §8.1; the guides `ws llm machine send`, `ask`, `reply` and `inbox` have every flag and error). The mailbox is one log per tree; `ws` writes `from` itself, and a sibling, a cousin or another tree is `not_in_tree`.
 
-- `send <parent|person|WORKSPACE> TEXT`: an `instruction` down, a `note` up (`--kind` also `cancel` and `answer`). Returns the stored message with `state: "queued"`.
+- `send <parent|person|WORKSPACE> TEXT`: an `instruction` down, a `note` up (`--kind` also `cancel` and `answer`); `person` takes only a `note`, and another `--kind` is a `usage` error. Returns the stored message with `state: "queued"`.
 - `ask <parent|person|WORKSPACE> TEXT`: a `question`; `--wait DUR` (at most `9m30s`) blocks for the answer, and prints `answer: null, timed_out: true` when it does not come. `--wait` without a duration blocks until there is an answer, or the question is closed (`closed`: `withdrawn` or `expired`); if the daemon goes away it is started again and tried for up to 10 minutes. At most 5 questions may be open.
 - `withdraw <ID>`: withdraws an open question you asked, so that it takes no answer (`already_answered` if it has one; `not_a_question` if there is nothing to withdraw).
 - `reply <ID> TEXT`: answers a question sent to you, once (`already_answered`); `--allow`/`--deny` decide an `approval_request`.
