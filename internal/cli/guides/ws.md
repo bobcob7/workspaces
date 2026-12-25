@@ -340,6 +340,7 @@ For people and the desktop app, not agents:
   - `ws llm message feed`: list what the person is told or asked, and wait for it to change
   - `ws llm message item`: show one feed item with its whole body
   - `ws llm message read`: mark feed items as read, so they leave the open feed
+  - `ws llm message allow`: approve an action Claude Code blocked, so the agent runs it once
 - `ws llm send`: type a message into a workspace's Claude Code session, as a person replying would
 - `ws llm env`: remote environments, which run `ws env agent run` on another machine, and its subcommands:
   - `ws llm env add`: make a pending environment and print its enrollment code

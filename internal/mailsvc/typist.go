@@ -98,7 +98,12 @@ func (t *Typist) look(ctx context.Context) time.Time {
 	}
 	t.forget(found, unread)
 	t.setPending()
+	// Approvals go first: each says "just blocked".
+	approving := t.approve(ctx)
 	for _, group := range byWorkspace(found) {
+		if approving[group[0].workspace] {
+			continue
+		}
 		if ctx.Err() != nil {
 			break
 		}
@@ -107,6 +112,15 @@ func (t *Typist) look(ctx context.Context) time.Time {
 	t.setPending()
 	now := t.clock()
 	next := now.Add(lookInterval)
+	for _, p := range t.store.pendingApprovals() {
+		due := p.next
+		if p.stuck || !due.After(now) {
+			due = p.made.Add(approvalLife)
+		}
+		if due.After(now) && due.Before(next) {
+			next = due
+		}
+	}
 	for i := range found {
 		due := later(found[i].state.next, found[i].made.Add(noticeAge))
 		if !found[i].state.done && due.After(now) && due.Before(next) {
@@ -155,6 +169,12 @@ func (t *Typist) find(ctx context.Context) (found []notice, unread map[string]bo
 // setPending counts what is remembered, which includes the answers of a
 // mailbox that can't be read now.
 func (t *Typist) setPending() {
+	for _, p := range t.store.pendingApprovals() {
+		if !p.stuck {
+			t.pending.Store(true)
+			return
+		}
+	}
 	for _, state := range t.seen {
 		if !state.done {
 			t.pending.Store(true)
@@ -282,4 +302,105 @@ func later(a, b time.Time) time.Time {
 		return a
 	}
 	return b
+}
+
+// approve types the approvals that are due, and returns the workspaces that
+// still have one to type.
+func (t *Typist) approve(ctx context.Context) map[string]bool {
+	waiting := map[string]bool{}
+	for _, p := range t.store.pendingApprovals() {
+		if ctx.Err() != nil {
+			break
+		}
+		t.approveOne(ctx, &p)
+		if have, ok := t.store.approvalOf(p.root, p.id); ok && !have.stuck {
+			waiting[p.workspace] = true
+		}
+	}
+	return waiting
+}
+
+// approveOne types p if it is due, and drops it once it is typed, out of date,
+// or its item no longer takes it. Only a refusal that says nothing was typed
+// is tried again: anything else may have reached Claude, which would then be
+// told twice to run the command.
+func (t *Typist) approveOne(ctx context.Context, p *pendingApproval) {
+	now := t.clock()
+	if now.Sub(p.made) >= approvalLife {
+		t.release(ctx, p)
+		return
+	}
+	if p.stuck || p.next.After(now) {
+		return
+	}
+	current, err := t.current(ctx, p)
+	switch {
+	case err != nil:
+		t.log.ErrorContext(ctx, "reading a blocked action to approve", "id", p.id, "error", err)
+		return
+	case !current:
+		t.release(ctx, p)
+		return
+	}
+	limited, cancel := context.WithTimeout(ctx, attemptLimit)
+	defer cancel()
+	err = t.typer.Type(limited, p.workspace, approvalText(p.command))
+	refusal, refused := errors.AsType[NotTyped](err)
+	// A stopping daemon forgets p, so nothing needs recording but a success.
+	if err != nil && ctx.Err() != nil {
+		return
+	}
+	item := &notice{root: p.root, id: p.id}
+	switch {
+	case err == nil:
+		t.receipt(context.WithoutCancel(ctx), item, mail.StateRead, allowedDetail)
+		t.store.dropApproval(p)
+	case errors.Is(err, ErrNoTyping):
+		t.release(ctx, p)
+	default:
+		reason, retry := noReason, false
+		if refused {
+			reason, retry = refusal.Reason(), refusal.Retry()
+		} else {
+			t.log.WarnContext(ctx, "typing an approval", "workspace", p.workspace, "error", err)
+		}
+		if p.reason != reason {
+			t.receipt(ctx, item, mail.StateHeld, reason)
+		}
+		t.store.holdApproval(p, reason, t.clock().Add(notTypedDelay), !retry)
+	}
+}
+
+// release drops an approval that was not typed; its item offers it again.
+func (t *Typist) release(ctx context.Context, p *pendingApproval) {
+	t.receipt(ctx, &notice{root: p.root, id: p.id}, mail.StateQueued, "")
+	t.store.dropApproval(p)
+}
+
+// current is whether p's item is still open, and still the newest action
+// blocked in its workspace.
+func (t *Typist) current(ctx context.Context, p *pendingApproval) (bool, error) {
+	q := mail.Query{From: p.workspace, Kinds: []mail.Kind{mail.KindNote}, Limit: 1000}
+	var item, newest int64
+	open := false
+	for {
+		entries, err := t.store.Query(ctx, p.root, q)
+		if err != nil {
+			return false, err //nolint:wrapcheck // the caller logs it.
+		}
+		for i := range entries {
+			e := &entries[i]
+			if _, ok := blockedData(e); !ok || e.From.Workspace != p.workspace {
+				continue
+			}
+			newest = max(newest, e.Seq)
+			if e.ID == p.id {
+				item, open = e.Seq, openItem(e)
+			}
+		}
+		if len(entries) < q.Limit {
+			return open && item == newest, nil
+		}
+		q.AfterSeq = entries[len(entries)-1].Seq
+	}
 }

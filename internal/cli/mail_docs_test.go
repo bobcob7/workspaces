@@ -24,6 +24,7 @@ var mailToolPages = map[string]string{
 	"message send":     "ws-message.md",
 	"message list":     "ws-message.md",
 	"message reply":    "ws-message.md",
+	"message allow":    "ws-message.md",
 }
 
 // TestToolPagesDocumentMailVerbs fails when a mail verb's tool page doesn't
@@ -61,6 +62,7 @@ var mailGuides = []string{
 	"ws-message-send.md",
 	"ws-message-list.md",
 	"ws-message-reply.md",
+	"ws-message-allow.md",
 	"ws-machine.md",
 }
 

@@ -35,7 +35,7 @@ func (a *App) newMessageCmd() *cobra.Command {
 			"Agents can't use this: inside an agent's workspace every subcommand is refused with person_only.",
 	}
 	cmd.AddCommand(a.newMessageSendCmd(), a.newMessageListCmd(), a.newMessageReplyCmd(), a.newMessageWatchCmd(),
-		a.newMessageFeedCmd(), a.newMessageItemCmd(), a.newMessageReadCmd())
+		a.newMessageFeedCmd(), a.newMessageItemCmd(), a.newMessageReadCmd(), a.newMessageAllowCmd())
 	return cmd
 }
 

@@ -407,7 +407,8 @@ func (s *FileStore) fold(lg *folded, root string, n int, raw []byte) {
 			skip(fmt.Sprintf("receipt with unknown state %q", r.State))
 		case advances(lg.entries[i].State, r.State):
 			lg.entries[i].State, lg.entries[i].StateAt, lg.entries[i].Detail = r.State, r.At, ""
-			if r.State == StateHeld {
+			// Read keeps it too: an approved blocked action is read, "allowed".
+			if r.State == StateHeld || r.State == StateRead {
 				lg.entries[i].Detail = r.Detail
 			}
 		}

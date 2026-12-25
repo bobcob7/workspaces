@@ -138,6 +138,10 @@ type found struct {
 	open     bool
 	closed   string
 	closedAt time.Time
+	// For a blocked action: the workspace's last question to the person before
+	// it, with its answer, and the approval that waits to be typed.
+	asked, askedAnswer *mail.Entry
+	pending            *pendingApproval
 }
 
 // snapshot is the feed as it is at one time.
@@ -194,8 +198,21 @@ func (s *Service) collect(ctx context.Context, root string, snap *snapshot) erro
 		}
 	}
 	for i := range mine {
-		if e := &mine[i]; e.To.Kind == mail.PartyPerson && (isAsk(e) || e.Kind == mail.KindNote) {
-			snap.add(e, byID, mailapi.ViaPerson)
+		e := &mine[i]
+		if e.To.Kind != mail.PartyPerson || (!isAsk(e) && e.Kind != mail.KindNote) {
+			continue
+		}
+		added := len(snap.found)
+		snap.add(e, byID, mailapi.ViaPerson)
+		if _, ok := blockedData(e); !ok || len(snap.found) == added {
+			continue
+		}
+		f := &snap.found[added]
+		if f.asked = lastQuestion(mine, e); f.asked != nil {
+			f.askedAnswer = byID[f.asked.Answer]
+		}
+		if p, waiting := s.changes.approvalOf(root, e.ID); waiting && f.open {
+			f.pending = &p
 		}
 	}
 	for i := range asks {
@@ -204,6 +221,20 @@ func (s *Service) collect(ctx context.Context, root string, snap *snapshot) erro
 		}
 	}
 	return nil
+}
+
+// lastQuestion is the newest question the workspace of item asked the person
+// before item, among mine.
+func lastQuestion(mine []mail.Entry, item *mail.Entry) *mail.Entry {
+	var last *mail.Entry
+	for i := range mine {
+		e := &mine[i]
+		if e.Kind == mail.KindQuestion && e.From.Kind == mail.PartyAgent && e.From.Workspace == item.From.Workspace &&
+			e.To.Kind == mail.PartyPerson && e.Seq < item.Seq && (last == nil || e.Seq > last.Seq) {
+			last = e
+		}
+	}
+	return last
 }
 
 // add adds e, unless its workspace is gone, or it is a child's question that
@@ -244,6 +275,8 @@ func (snap *snapshot) add(e *mail.Entry, byID map[string]*mail.Entry, via string
 // closes by its answer, a message by being read.
 func closing(e, answer *mail.Entry, now time.Time) (why string, at time.Time) {
 	switch {
+	case e.State == mail.StateRead && e.From.Kind == mail.PartyWS && e.Detail == allowedDetail:
+		return mailapi.ClosedAllowed, e.StateAt
 	case e.State == mail.StateAnswered:
 		if answer != nil {
 			return mailapi.ClosedAnswered, answer.CreatedAt
@@ -324,6 +357,13 @@ func cutItem(item *mailapi.FeedItem) {
 		text, cut := cutBytes(item.Answer.Text, maxFeedBodyBytes)
 		item.Answer.Text, item.Truncated = text, item.Truncated || cut
 	}
+	if b := item.Blocked; b != nil {
+		// The command stays whole: the person approves what they are shown.
+		var cutQuestion, cutAnswer bool
+		b.Question, cutQuestion = cutBytes(b.Question, maxFeedBodyBytes)
+		b.Answer, cutAnswer = cutBytes(b.Answer, maxFeedBodyBytes)
+		item.Truncated = item.Truncated || cutQuestion || cutAnswer
+	}
 }
 
 // encodedLen is the size of item as JSON.
@@ -359,6 +399,20 @@ func (f *found) item() mailapi.FeedItem {
 	if e.From.Kind == mail.PartyWS {
 		readData(e, &out)
 	}
+	if b := out.Blocked; b != nil {
+		if f.asked != nil {
+			b.Question = f.asked.Body
+		}
+		if f.askedAnswer != nil {
+			b.Answer = f.askedAnswer.Body
+		}
+		if p := f.pending; p != nil {
+			b.Delivery, b.HeldReason = mailapi.DeliveryWaiting, p.reason
+			if p.reason != "" {
+				b.Delivery = mailapi.DeliveryHeld
+			}
+		}
+	}
 	return out
 }
 
@@ -373,7 +427,13 @@ func readData(e *mail.Entry, out *mailapi.FeedItem) {
 	case mailapi.ItemLoopBlocked:
 		out.Loop = d.Loop
 	case mailapi.ItemBlockedAction:
-		out.Blocked = &mailapi.FeedBlocked{Tool: d.Tool, Command: d.Command, Reason: d.Reason, Allow: d.Allow, AllowRefused: d.AllowRefused}
+		out.Blocked = &mailapi.FeedBlocked{
+			Tool: d.Tool, Command: blockedCommand(e, &d), CommandSHA256: d.CommandSHA256,
+			Reason: d.Reason, Allow: d.Allow, AllowRefused: d.AllowRefused,
+		}
+		if commandInBody(&d) {
+			out.Body = "" // it is the command, which Blocked has whole
+		}
 	case mailapi.ItemUntrusted:
 		out.Untrusted = &mailapi.FeedUntrusted{Directory: d.Directory, Reason: d.Reason}
 	default:

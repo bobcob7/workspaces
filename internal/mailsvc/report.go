@@ -3,34 +3,58 @@ package mailsvc
 import (
 	"context"
 	"encoding/json/v2"
+	"slices"
 	"strings"
 
 	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/mailapi"
 )
 
-// Report stores what ws found out about the caller for the person: a loop run
-// that ended BLOCKED with its question (notifications design §7). The item is keyed by the
-// workspace, so a second report of the same block is the stored one.
+// The limits of what a report carries.
+const (
+	maxOpenBlocked    = 20
+	maxToolBytes      = 200
+	maxBlockReason    = 2000
+	maxSessionBytes   = 200
+	maxDirectoryBytes = 4096
+	maxTrustChars     = 500
+	cutMark           = "\n[cut by ws]"
+	blockedSubject    = "Claude Code blocked this action"
+	untrustedSubject  = "Claude Code doesn't trust this folder"
+)
+
+// Report stores what ws found out about a workspace for the person: a loop run
+// that ended BLOCKED with its question (notifications design §7), an action
+// Claude Code blocked (§10), or a folder that couldn't be trusted (§11).
 func (s *Service) Report(ctx context.Context, c Identity, r mailapi.ReportRequest) (mailapi.Sent, error) { //nolint:gocritic // hugeParam: the request is passed by value, as the other calls do (design §4.9).
 	f, err := s.resolveSender(c)
 	if err != nil {
 		return mailapi.Sent{}, err
 	}
-	if !f.isAgent() {
-		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "only a workspace reports; the person has nothing to report to")
+	switch {
+	case r.Type == mailapi.ItemUntrusted:
+		return s.reportUntrusted(ctx, &f, r.Untrusted)
+	case !f.isAgent():
+		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "only a workspace reports this")
+	case r.Type == mailapi.ItemBlockedAction:
+		return s.reportBlocked(ctx, &f, r.Blocked)
+	case r.Type == mailapi.ItemLoopBlocked:
+		return s.reportLoopBlocked(ctx, &f, &r)
 	}
+	return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "report type %q is not %s, %s or %s", r.Type, mailapi.ItemLoopBlocked, mailapi.ItemBlockedAction, mailapi.ItemUntrusted)
+}
+
+// reportLoopBlocked stores a loop run's question. The item is keyed by the
+// workspace, so a second report of the same block is the stored one.
+func (s *Service) reportLoopBlocked(ctx context.Context, f *sender, r *mailapi.ReportRequest) (mailapi.Sent, error) {
 	ws := f.party.Workspace
-	if r.Type != mailapi.ItemLoopBlocked {
-		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "report type %q: only %s is made here", r.Type, mailapi.ItemLoopBlocked)
-	}
 	if !s.tree.LoopRun(ws) {
 		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "%s is not a scheduled loop run's root: only one reports a blocked loop", ws)
 	}
 	if strings.TrimSpace(r.Loop) == "" {
 		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "name the loop that is blocked")
 	}
-	if err = needText(r.Body); err != nil {
+	if err := needText(r.Body); err != nil {
 		return mailapi.Sent{}, err
 	}
 	data, err := loopBlockedData(r.Loop)
@@ -45,7 +69,154 @@ func (s *Service) Report(ctx context.Context, c Identity, r mailapi.ReportReques
 	if err != nil {
 		return mailapi.Sent{}, err
 	}
-	return s.sentOf(&f, &entry, dup, ""), nil
+	return s.sentOf(f, &entry, dup, ""), nil
+}
+
+// reportBlocked stores a blocked action. Its command is the body; the service
+// decides whether it may be allowed. Two reports of one tool use are one item,
+// and at most maxOpenBlocked of a workspace stay open.
+func (s *Service) reportBlocked(ctx context.Context, f *sender, b *mailapi.Blocked) (mailapi.Sent, error) {
+	ws := f.party.Workspace
+	if b == nil || strings.TrimSpace(b.Tool) == "" || strings.TrimSpace(b.Command) == "" {
+		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "a blocked action names its tool and command")
+	}
+	defer s.lockRoot(f.root)()
+	before, err := s.itemsOf(ctx, f.root, ws, mailapi.ItemBlockedAction)
+	if err != nil {
+		return mailapi.Sent{}, err
+	}
+	refused := allowRefused(b, lastApproval(before))
+	command := b.Command
+	if len(command) > maxCommandBytes {
+		command, _ = cutBytes(command, maxCommandBytes-len(cutMark))
+		command += cutMark
+	}
+	tool, _ := cutBytes(b.Tool, maxToolBytes)
+	reason, _ := cutBytes(b.Reason, maxBlockReason)
+	session, _ := cutBytes(b.Session, maxSessionBytes)
+	data, err := json.Marshal(mailapi.WSData{
+		Type: mailapi.ItemBlockedAction, Tool: tool, Reason: reason, Session: session,
+		CommandSHA256: commandHash(command), Allow: refused == "", AllowRefused: refused,
+	})
+	if err != nil {
+		return mailapi.Sent{}, mailapi.Wrap(mailapi.CodeInternal, err)
+	}
+	msg := mail.Message{
+		Kind: mail.KindNote, From: mail.Party{Kind: mail.PartyWS, Workspace: ws}, To: mail.Party{Kind: mail.PartyPerson},
+		Subject: blockedSubject, Body: command, Data: data,
+	}
+	if b.ToolUseID != "" {
+		msg.IdempotencyKey = "blocked:" + commandHash(b.ToolUseID)
+	}
+	entry, dup, err := s.put(ctx, f.root, &msg)
+	if err != nil {
+		return mailapi.Sent{}, err
+	}
+	if !dup {
+		s.closeOldBlocked(ctx, f.root, before)
+	}
+	return s.sentOf(f, &entry, dup, ""), nil
+}
+
+// lastApproval is the approval typed last among a workspace's blocked actions.
+func lastApproval(items []mail.Entry) *approval {
+	var found *mail.Entry
+	for i := range items {
+		e := &items[i]
+		if e.State == mail.StateRead && e.Detail == allowedDetail && (found == nil || !e.StateAt.Before(found.StateAt)) {
+			found = e
+		}
+	}
+	if found == nil {
+		return nil
+	}
+	d, _ := blockedData(found)
+	return &approval{command: blockedCommand(found, &d)}
+}
+
+// closeOldBlocked marks read all but the newest of before, so that with the
+// one just stored at most maxOpenBlocked are open.
+func (s *Service) closeOldBlocked(ctx context.Context, root string, before []mail.Entry) {
+	open := 0
+	for i := len(before) - 1; i >= 0; i-- {
+		if !openItem(&before[i]) {
+			continue
+		}
+		if open++; open < maxOpenBlocked {
+			continue
+		}
+		s.closeItem(ctx, root, before[i].ID)
+	}
+}
+
+// closeItem marks an item ws wrote as read. A failure leaves it open, which
+// is logged: the report it came with is stored already.
+func (s *Service) closeItem(ctx context.Context, root, id string) {
+	if err := s.store.Receipt(ctx, root, mail.Receipt{ID: id, State: mail.StateRead, At: s.clock().UTC(), By: receiptBy}); err != nil {
+		s.log.ErrorContext(ctx, "closing an item failed", "id", id, "error", err)
+	}
+}
+
+// reportUntrusted keeps one open item per workspace whose folder can't be
+// trusted, and closes it when u is resolved.
+func (s *Service) reportUntrusted(ctx context.Context, f *sender, u *mailapi.Untrusted) (mailapi.Sent, error) {
+	if u == nil {
+		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "say which folder isn't trusted")
+	}
+	ws, root := f.party.Workspace, f.root
+	switch {
+	case f.isAgent() && u.Workspace != "" && u.Workspace != ws:
+		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "a workspace reports only its own folder")
+	case !f.isAgent():
+		var ok bool
+		ws = u.Workspace
+		if root, ok = s.tree.Root(ws); !ok {
+			return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeWorkspaceNotFound, "no workspace %q", ws)
+		}
+	}
+	if !u.Resolved && (strings.TrimSpace(u.Directory) == "" || strings.TrimSpace(u.Reason) == "") {
+		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "give the folder and the reason")
+	}
+	defer s.lockRoot(root)()
+	items, err := s.itemsOf(ctx, root, ws, mailapi.ItemUntrusted)
+	if err != nil {
+		return mailapi.Sent{}, err
+	}
+	items = slices.DeleteFunc(items, func(e mail.Entry) bool { return !openItem(&e) })
+	if u.Resolved {
+		for i := range items {
+			s.closeItem(ctx, root, items[i].ID)
+		}
+		if len(items) == 0 {
+			return mailapi.Sent{Duplicate: true}, nil
+		}
+		e, err := s.entryByID(ctx, root, items[len(items)-1].ID)
+		if err != nil {
+			return mailapi.Sent{}, err
+		}
+		return s.sentOf(f, &e, false, ""), nil
+	}
+	if len(items) > 0 {
+		return s.sentOf(f, &items[0], true, ""), nil
+	}
+	directory, _ := cutBytes(u.Directory, maxDirectoryBytes)
+	reason := u.Reason
+	if runes := []rune(reason); len(runes) > maxTrustChars {
+		reason = string(runes[:maxTrustChars])
+	}
+	data, err := json.Marshal(mailapi.WSData{Type: mailapi.ItemUntrusted, Directory: directory, Reason: reason})
+	if err != nil {
+		return mailapi.Sent{}, mailapi.Wrap(mailapi.CodeInternal, err)
+	}
+	msg := mail.Message{
+		Kind: mail.KindNote, From: mail.Party{Kind: mail.PartyWS, Workspace: ws}, To: mail.Party{Kind: mail.PartyPerson},
+		Subject: untrustedSubject, Body: reason, Data: data,
+	}
+	entry, dup, err := s.put(ctx, root, &msg)
+	if err != nil {
+		return mailapi.Sent{}, err
+	}
+	return s.sentOf(f, &entry, dup, ""), nil
 }
 
 // loopBlockedData is the data of a loop_blocked item: the loop's name (notifications design §7).

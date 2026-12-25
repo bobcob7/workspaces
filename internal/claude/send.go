@@ -215,6 +215,10 @@ func (c *Client) atPrompt(ctx context.Context, id string) error {
 	return nil
 }
 
+// Sanitize is message as Send keeps it: what it changes or removes is never
+// typed. It is exported so that a caller can prove a text reaches Claude whole.
+func Sanitize(message string) string { return sanitize(message) }
+
 // sanitize is message with line breaks as LF, every control character
 // removed except LF and tab, every format character removed except those
 // emoji and words need, and the rest composed (NFC). ESC, a stray CR, DEL and

@@ -20,13 +20,16 @@ type NotifyingStore struct {
 	any chan struct{}
 	// awaiting counts the blocked ask --wait calls per root and question id.
 	awaiting map[string]int
+	// approvals are the taps on "Allow" not yet typed, by root and item id.
+	// They are only here, so a restarted daemon types none.
+	approvals map[string]*pendingApproval
 }
 
 // NewNotifyingStore returns s wrapped so that every successful Append or
 // Receipt closes the channel Changed handed out for that root, waking the
 // long-polls blocked on it. A failed or duplicate write wakes nobody.
 func NewNotifyingStore(s Store) *NotifyingStore {
-	return &NotifyingStore{Store: s, waits: map[string]chan struct{}{}, awaiting: map[string]int{}}
+	return &NotifyingStore{Store: s, waits: map[string]chan struct{}{}, awaiting: map[string]int{}, approvals: map[string]*pendingApproval{}}
 }
 
 // Changed returns a channel that is closed at the next successful write to
