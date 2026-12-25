@@ -531,6 +531,32 @@ pub async fn mark_read(
     Ok(outcome)
 }
 
+/// Approves a blocked action (`ws message allow`), then takes the feed at once.
+/// `sha256` is the `command_sha256` the app got with the command it showed;
+/// `ws` refuses it if it isn't that of the stored command.
+pub async fn allow(
+    runner: &Runner,
+    store: &FeedStore,
+    id: &str,
+    sha256: &str,
+) -> Result<Value, AppError> {
+    if !valid_id(id) {
+        return Err(bad_id());
+    }
+    if !valid_sha256(sha256) {
+        return Err(AppError::new("bad_args", "not a command hash"));
+    }
+    let argv = args(&["message", "--json", "allow", id, "--sha256", sha256]);
+    let outcome = runner.ws_json_as_given(&argv).await?;
+    refresh(runner, store).await;
+    Ok(outcome)
+}
+
+/// Whether `hash` is a SHA-256 as `ws` writes it: 64 lowercase hex digits.
+fn valid_sha256(hash: &str) -> bool {
+    hash.len() == 64 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// Takes the feed now, so the snapshot shows the change without waiting for
 /// the long-poll. A failure is only logged: the long-poll brings it anyway.
 async fn refresh(runner: &Runner, store: &FeedStore) {
@@ -561,6 +587,16 @@ pub async fn feed_answer(
     text: String,
 ) -> Result<Value, AppError> {
     send_answer(&state.runner, &state.feed, &id, &text).await
+}
+
+/// Approves a blocked action (`ws message allow`).
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn feed_allow(
+    state: State<'_, AppState>,
+    id: String,
+    sha256: String,
+) -> Result<Value, AppError> {
+    allow(&state.runner, &state.feed, &id, &sha256).await
 }
 
 /// Marks feed items read (`ws message read`).
@@ -943,6 +979,53 @@ mod tests {
         let state = store.state();
         assert_eq!(state.status, "ready");
         assert_eq!(state.items[0].id, ID);
+    }
+
+    const HASH: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+
+    #[tokio::test]
+    async fn an_approval_names_the_hash_and_then_the_feed_is_taken() {
+        let store = FeedStore::default();
+        let (dir, runner) = scripted_ws(&["echo '{\"state\":\"queued\"}'", &answer("v9", &[ID])]);
+        let got = allow(&runner, &store, ID, HASH).await.unwrap();
+        assert_eq!(got["state"], "queued");
+        let calls = ws_calls(&dir);
+        assert_eq!(
+            calls[0],
+            format!("message --json allow {ID} --sha256 {HASH}")
+        );
+        assert_eq!(calls[1], "message feed --json --wait=25s");
+        assert!(store.snapshot().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_hostile_id_or_hash_is_never_allowed() {
+        let store = FeedStore::default();
+        let (dir, runner) = scripted_ws(&["echo '{}'"]);
+        for (id, hash) in [
+            ("--file", HASH),
+            (ID, ""),
+            (ID, "--help"),
+            (ID, &HASH[1..]),
+            (ID, &HASH.to_uppercase()),
+        ] {
+            let got = allow(&runner, &store, id, hash).await;
+            assert_eq!(got.unwrap_err().code, "bad_args", "{id} {hash}");
+        }
+        assert!(ws_calls(&dir).is_empty());
+    }
+
+    #[test]
+    fn a_blocked_actions_alert_never_holds_the_command() {
+        let blocked = FeedItem {
+            title: "Claude Code blocked an action".to_string(),
+            body: "curl -H 'Authorization: hunter2'".to_string(),
+            blocked: Some(serde_json::json!({"command": "curl hunter2"})),
+            ..item(ID, "blocked_action")
+        };
+        let (_, events) = step(&Seen::default(), &feed(vec![blocked]));
+        assert_eq!(events.len(), 1);
+        assert!(!format!("{events:?}").contains("hunter2"));
     }
 
     #[tokio::test]

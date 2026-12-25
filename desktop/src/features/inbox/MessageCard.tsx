@@ -1,4 +1,4 @@
-import { useEffect, type JSX, type ReactNode } from "react";
+import { useEffect, type JSX, type ReactNode, type RefObject } from "react";
 import { Button } from "@mui/material";
 import type { FeedItem, FeedItemType } from "../../api";
 import { age } from "../../format";
@@ -22,10 +22,14 @@ export interface ItemCardProps {
   /** Under the body, which scrolls: stays in sight. */
   readonly children?: ReactNode;
   readonly note?: string;
+  /** Shown in place of the item's body, once the whole item is loaded. */
+  readonly body?: ReactNode;
+  readonly bodyRef?: RefObject<HTMLDivElement | null>;
+  readonly onBodyScroll?: () => void;
 }
 
 /** The frame of every item: who, when and the whole body. */
-export const ItemCard = ({ item, tag, verb, note, children }: ItemCardProps): JSX.Element => {
+export const ItemCard = ({ item, tag, verb, note, children, body, bodyRef, onBodyScroll }: ItemCardProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const agentKey = useAgentKey(item.workspace);
   const now = useNow();
@@ -50,9 +54,9 @@ export const ItemCard = ({ item, tag, verb, note, children }: ItemCardProps): JS
           </>
         }
       >
-        <div className={styles.body} tabIndex={0} role="group" aria-label="Details">
+        <div ref={bodyRef} onScroll={onBodyScroll} className={styles.body} tabIndex={0} role="group" aria-label="Details">
           {/* A cut text can say something else than the whole one, so none of it shows. */}
-          {item.truncated ? <p className={styles.muted}>The whole text isn't loaded yet.</p> : <WebLinkedText text={item.body} />}
+          {item.truncated ? <p className={styles.muted}>The whole text isn't loaded yet.</p> : (body ?? <WebLinkedText text={item.body} />)}
           {note !== undefined && <p className={styles.muted}>{note}</p>}
         </div>
         {children}

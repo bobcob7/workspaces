@@ -215,6 +215,7 @@ pub const COMMANDS: &[&str] = &[
     "feed_get",
     "feed_item",
     "feed_answer",
+    "feed_allow",
     "feed_read",
 ];
 
@@ -1065,6 +1066,10 @@ pub async fn dispatch(
             let (id, text) = args!(args, { id: String, text: String });
             result(feed::feed_answer(State::new(&ctx.state), id, text).await)
         }
+        "feed_allow" => {
+            let (id, sha256) = args!(args, { id: String, sha256: String });
+            result(feed::feed_allow(State::new(&ctx.state), id, sha256).await)
+        }
         "feed_read" => {
             let ids = args!(args, { ids: Vec<String> });
             result(feed::feed_read(State::new(&ctx.state), ids).await)
@@ -1265,7 +1270,7 @@ mod tests {
 case "$3" in
 reply) cat > '{}'; echo '{{}}';;
 item) echo '{{"id":"{ID}"}}';;
-read) echo '{{}}';;
+read|allow) echo '{{}}';;
 *) echo '{{"version":"a","items":[]}}';;
 esac"#,
             calls.display(),
@@ -1285,6 +1290,10 @@ esac"#,
             .await
             .unwrap();
         assert_eq!(std::fs::read_to_string(&input).unwrap(), "main");
+        let hash = "a".repeat(64);
+        run("feed_allow", serde_json::json!({"id": ID, "sha256": hash}))
+            .await
+            .unwrap();
         run("feed_read", serde_json::json!({"ids": [ID]}))
             .await
             .unwrap();
@@ -1297,6 +1306,8 @@ esac"#,
             [
                 format!("message --json item {ID}"),
                 format!("message --json reply {ID} --file -"),
+                feed.to_string(),
+                format!("message --json allow {ID} --sha256 {}", "a".repeat(64)),
                 feed.to_string(),
                 format!("message --json read {ID}"),
                 feed.to_string(),

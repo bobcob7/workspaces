@@ -104,4 +104,13 @@ describe("InboxList", () => {
     expect(screen.getByRole("status")).toHaveTextContent("The inbox is offline");
     expect(screen.getAllByRole("option")).toHaveLength(4);
   });
+
+  it.each([
+    ["waiting", "Not typed yet"],
+    ["held", "Not delivered yet"],
+  ])("says that an approval is %s on a blocked action that is still open", (delivery, words) => {
+    const blocked = { tool: "Bash", command: "ls", reason: "r", allow: true, allow_refused: "", delivery, held_reason: "", question: "", answer: "" };
+    renderWithStore(<InboxList />, storeWith({ status: "ready", items: [feedItem({ type: "blocked_action", blocked })] }));
+    expect(screen.getByText(new RegExp(words))).toBeInTheDocument();
+  });
 });

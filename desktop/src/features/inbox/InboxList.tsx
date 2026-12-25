@@ -46,9 +46,13 @@ const summary = (item: FeedItem): string => {
 };
 
 /** How far the answer of a closed item hasn't got. */
-const pending = ({ open, answer }: FeedItem): string | null => {
+const pending = ({ open, answer, blocked }: FeedItem): string | null => {
   if (open) {
-    return null;
+    // An approval waits on an item that is still open.
+    if (blocked?.delivery === "held") {
+      return "Not delivered yet";
+    }
+    return blocked?.delivery === "waiting" ? "Not typed yet" : null;
   }
   if (answer?.delivery === "held") {
     return "Not delivered yet";

@@ -10,9 +10,11 @@ import { InboxIcon } from "../../ui/icons";
 import { ListSkeleton } from "../../ui/ListSkeleton";
 import { PaneHeader } from "../../ui/PaneHeader";
 import { plainText } from "./agentText";
+import { BlockedCard } from "./BlockedCard";
 import { answerItem, fetchFeed, itemOf, loadItem, markRead, selectionOf } from "./inboxSlice";
 import { MessageCard } from "./MessageCard";
 import { QuestionCard } from "./QuestionCard";
+import { UntrustedCard } from "./UntrustedCard";
 import styles from "./Inbox.module.css";
 
 interface ItemPaneProps {
@@ -43,7 +45,7 @@ const ItemPane = ({ item: snapshot, onAnswered }: ItemPaneProps): JSX.Element =>
     if (snapshot.truncated) {
       void load();
     }
-  }, [snapshot.truncated, answeredAt, load]);
+  }, [snapshot.truncated, answeredAt, snapshot.blocked?.delivery, load]);
 
   const answer = async (text: string): Promise<void> => {
     const result = await dispatch(answerItem({ id, text }));
@@ -71,6 +73,10 @@ const ItemPane = ({ item: snapshot, onAnswered }: ItemPaneProps): JSX.Element =>
         )}
         {item.type === "question" ? (
           <QuestionCard key={item.id} item={item} onAnswer={answer} />
+        ) : item.type === "blocked_action" ? (
+          <BlockedCard key={item.id} item={item} />
+        ) : item.type === "untrusted" ? (
+          <UntrustedCard key={item.id} item={item} />
         ) : (
           <MessageCard key={item.id} item={item} shown={!phone || narrowPane === "detail"} onRead={read} />
         )}

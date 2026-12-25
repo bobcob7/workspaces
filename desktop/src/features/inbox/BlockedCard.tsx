@@ -1,0 +1,175 @@
+import { useCallback, useEffect, useRef, useState, type JSX } from "react";
+import { Alert, Button } from "@mui/material";
+import type { AppError, FeedBlocked, FeedItem } from "../../api";
+import { toAppError } from "../../api";
+import { useAppDispatch } from "../../store";
+import { Tag } from "../../ui/Tag";
+import { plainText, WebLinkedText } from "./agentText";
+import { allowItem, fetchFeed } from "./inboxSlice";
+import { ItemCard } from "./MessageCard";
+import { useOpenSession } from "./openSession";
+import styles from "./Inbox.module.css";
+
+/** Why an action can't be allowed from the app, by the feed's `allow_refused`. */
+const refusedText: Readonly<Record<string, string>> = {
+  not_bash: "Only a shell command can be allowed from here.",
+  subagent: "A subagent ran this, so it can't be allowed from here.",
+  too_long: "The command is too long to show whole, so it can't be allowed from here.",
+  hidden_characters: "The command has hidden characters, so it can't be allowed from here.",
+  no_reviewer: "Claude Code couldn't check this action, so it can't be allowed from here.",
+  blocked_again: "It was blocked again after you allowed it.",
+};
+
+const refusal = (reason: string): string =>
+  `${refusedText[reason] ?? "It can't be allowed from here."} Open the session to decide there.`;
+
+/**
+ * Whether the end of `end` has been on the screen inside the scrolling `box`. It latches: the command
+ * of an item never changes, and the card is keyed by the item.
+ */
+const useSeenToEnd = () => {
+  const box = useRef<HTMLDivElement | null>(null);
+  const end = useRef<HTMLPreElement | null>(null);
+  const [seen, setSeen] = useState(false);
+  const check = useCallback((): void => {
+    const view = box.current?.getBoundingClientRect();
+    const command = end.current?.getBoundingClientRect();
+    // A pane that isn't shown has no height, and shows nothing. A pixel covers rounding.
+    if (view !== undefined && command !== undefined && view.height > 0 && command.bottom > view.top && command.bottom <= view.bottom + 1) {
+      setSeen(true);
+    }
+  }, []);
+  // After every render, and when the box or the window changes size.
+  useEffect(check);
+  useEffect(() => {
+    window.addEventListener("resize", check);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
+    if (box.current !== null) {
+      observer?.observe(box.current);
+    }
+    return () => {
+      window.removeEventListener("resize", check);
+      observer?.disconnect();
+    };
+  }, [check]);
+  return { box, end, seen, check };
+};
+
+/** Where an approval that waits to be typed has got to. */
+const Waiting = ({ blocked }: { readonly blocked: FeedBlocked }): JSX.Element => (
+  <>
+    <div className={styles.row}>
+      <span className={styles.muted}>You allowed this action.</span>
+      {blocked.delivery === "held" ? <Tag tone="warning">Not delivered yet</Tag> : <Tag>Not typed yet</Tag>}
+    </div>
+    {blocked.held_reason !== "" && <p className={styles.muted}>{plainText(blocked.held_reason)}</p>}
+  </>
+);
+
+/** An action Claude Code blocked: the whole command, why, and Allow. Give it the item's id as its key. */
+export const BlockedCard = ({ item }: { readonly item: FeedItem }): JSX.Element => {
+  const dispatch = useAppDispatch();
+  const openSession = useOpenSession(item.workspace);
+  const { box, end, seen, check } = useSeenToEnd();
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [failure, setFailure] = useState<AppError | null>(null);
+  const inFlight = useRef(false);
+  const { blocked } = item;
+  const delivery = blocked?.delivery ?? "";
+
+  // Once the feed says it is waiting, the feed decides: ws offers the button again if it gives up.
+  useEffect(() => {
+    if (delivery !== "") {
+      setSent(false);
+    }
+  }, [delivery]);
+
+  const allow = async (sha256: string): Promise<void> => {
+    if (inFlight.current) {
+      return;
+    }
+    inFlight.current = true;
+    setSending(true);
+    setFailure(null);
+    const result = await dispatch(allowItem({ id: item.id, sha256 }));
+    if (allowItem.rejected.match(result)) {
+      setFailure(toAppError(result.payload ?? result.error));
+    } else {
+      setSent(true);
+    }
+    void dispatch(fetchFeed());
+    inFlight.current = false;
+    setSending(false);
+  };
+
+  const sha256 = blocked?.command_sha256 ?? "";
+  const allowable = item.open && blocked !== null && blocked.allow && delivery === "" && !sent;
+  const ready = allowable && !item.truncated && sha256 !== "" && seen;
+
+  return (
+    <ItemCard
+      item={item}
+      tag="Blocked action"
+      bodyRef={box}
+      onBodyScroll={check}
+      body={
+        blocked === null ? (
+          <p className={styles.muted}>The command isn't loaded.</p>
+        ) : (
+          <>
+            <p className={styles.muted}>{blocked.tool === "Bash" ? "Command" : `Input of ${plainText(blocked.tool)}`}</p>
+            <pre ref={end} className={styles.command} aria-label="Blocked command">
+              {plainText(blocked.command)}
+            </pre>
+            <p className={styles.muted}>Why it was blocked</p>
+            <WebLinkedText text={blocked.reason} />
+            {blocked.question !== "" && (
+              <>
+                <p className={styles.muted}>The agent's last question</p>
+                <WebLinkedText text={blocked.question} />
+                <p className={styles.muted}>{blocked.answer === "" ? "Not answered" : "Your answer"}</p>
+                {blocked.answer !== "" && <WebLinkedText text={blocked.answer} />}
+              </>
+            )}
+          </>
+        )
+      }
+    >
+      <div className={styles.reply}>
+        <div role="status" className={styles.status}>
+          {blocked !== null && item.open && delivery !== "" && <Waiting blocked={blocked} />}
+          {item.open && delivery === "" && sent && <span className={styles.muted}>You allowed this action.</span>}
+          {!item.open && (
+            <span className={styles.muted}>
+              {item.closed === "allowed" ? "You allowed this action." : "This action is no longer waiting."}
+            </span>
+          )}
+          {item.open && blocked !== null && !blocked.allow && (
+            <Alert severity="warning" role="presentation">
+              {refusal(blocked.allow_refused)}
+            </Alert>
+          )}
+          {failure !== null && item.open && (
+            <Alert severity="error" role="presentation">
+              Couldn't allow the action: {plainText(failure.message)}
+            </Alert>
+          )}
+        </div>
+        {allowable && !seen && !item.truncated && <p className={styles.muted}>Scroll to the end of the command to allow it.</p>}
+        <div className={styles.row}>
+          {allowable && (
+            <Button variant="contained" loading={sending} disabled={!ready} onClick={() => void allow(sha256)}>
+              Allow this action
+            </Button>
+          )}
+          {openSession !== null && (
+            <Button variant="outlined" onClick={openSession}>
+              Open session
+            </Button>
+          )}
+        </div>
+      </div>
+    </ItemCard>
+  );
+};

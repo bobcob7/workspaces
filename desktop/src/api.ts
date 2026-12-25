@@ -367,6 +367,8 @@ export interface FeedAnswer {
 export interface FeedBlocked {
   readonly tool: string;
   readonly command: string;
+  /** What `feedAllow` takes for this command; absent if `ws` sent none. */
+  readonly command_sha256?: string;
   readonly reason: string;
   readonly allow: boolean;
   readonly allow_refused: string;
@@ -2142,6 +2144,8 @@ export const api = {
   feedGet: async (): Promise<FeedState> => call<FeedState>("feed_get"),
   feedItem: async (id: string): Promise<FeedItem> => call<FeedItem>("feed_item", { id }),
   feedAnswer: async (id: string, text: string): Promise<FeedSent> => call<FeedSent>("feed_answer", { id, text }),
+  /** Approves a blocked action. `sha256` is the `command_sha256` that came with the command shown. */
+  feedAllow: async (id: string, sha256: string): Promise<FeedSent> => call<FeedSent>("feed_allow", { id, sha256 }),
   feedRead: async (ids: readonly string[]): Promise<FeedMarked> => call<FeedMarked>("feed_read", { ids }),
   /**
    * Calls handler each time the watcher has a new snapshot or status, and in the web app each time the socket
