@@ -30,28 +30,21 @@ pub fn publish(app: &AppHandle, observed: &Observed) {
     publish_events(app, &observed.events);
 }
 
-/// Sends the notifications for the new items of one answer of the feed.
+/// Takes one answer of the feed: tells the window when there is something new to
+/// read, and sends the notifications for its new items.
 #[cfg(feature = "desktop")]
-pub fn publish_feed(app: &AppHandle, feed: &crate::feed::Feed, events: &[Event]) {
-    if app.state::<AppState>().watcher.observe_feed(feed) {
+pub fn publish_feed(app: &AppHandle, answer: &crate::feed::Answer) {
+    let state = app.state::<AppState>();
+    state.watcher.observe_feed(answer);
+    if state.feed.observe(answer) {
         emit_feed(app);
     }
-    publish_events(app, events);
-}
-
-/// Tells the window that the feed's watcher failed, once per outage, and sends
-/// the notifications for `events`.
-#[cfg(feature = "desktop")]
-pub fn publish_feed_offline(app: &AppHandle, events: &[Event], unread: bool) {
-    if app.state::<AppState>().watcher.observe_offline(unread) {
-        emit_feed(app);
-    }
-    publish_events(app, events);
+    publish_events(app, answer.events());
 }
 
 #[cfg(feature = "desktop")]
 fn emit_feed(app: &AppHandle) {
-    if let Err(err) = app.emit("feed", ()) {
+    if let Err(err) = app.emit(crate::feed::EVENT, ()) {
         eprintln!("tray: emitting the feed failed: {err}");
     }
 }

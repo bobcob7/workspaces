@@ -303,9 +303,10 @@ mod tests {
             reviews: _,
             reports,
             watcher,
+            feed,
             stats,
         } = state;
-        format!("{runner:?} {jobs_dir:?} {store:?} {reports:?} {watcher:?} {stats:?}")
+        format!("{runner:?} {jobs_dir:?} {store:?} {reports:?} {watcher:?} {feed:?} {stats:?}")
     }
 
     fn test_state(runner: Runner) -> AppState {
@@ -318,6 +319,7 @@ mod tests {
             reviews: Arc::new(Checker::default()),
             reports: report::Cache::default(),
             watcher: Arc::new(Watcher::default()),
+            feed: Arc::new(crate::feed::FeedStore::default()),
             stats: Arc::new(stats::Cache::default()),
         }
     }
