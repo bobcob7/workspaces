@@ -1091,6 +1091,8 @@ describe("EntryPane's waiting banner and dialog", () => {
     loaded: true,
     loading: false,
     refreshQueued: false,
+    error: null,
+    whole: {},
   };
 
   it("shows the waiting banner above a local agent's open question", async () => {
@@ -1111,8 +1113,11 @@ describe("EntryPane's waiting banner and dialog", () => {
     expect(screen.queryByText("Waiting for answer")).not.toBeInTheDocument();
   });
 
-  it("disables the reply box and says why while Claude shows a dialog", async () => {
-    renderWithStore(<EntryPane entry={{ ...local, dialog: "Allow write to a file?" }} />, testStore({ state: { inbox } }));
+  it.each(["conversation", "terminal"] as const)("disables the reply box and says why while Claude shows a dialog, in the %s view", async (view) => {
+    const store = testStore({ state: { inbox } });
+    store.dispatch(agentViewChosen(view));
+    // The reply box needs a terminal, which the terminal view gets by attaching.
+    renderWithStore(<EntryPane entry={{ ...local, dialog: "Allow write to a file?" }} />, store);
     expect(await screen.findByText("Claude is showing a dialog. Answer it in the terminal.")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Message" })).toBeDisabled();
   });

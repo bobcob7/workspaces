@@ -107,6 +107,8 @@ export class Socket {
 
   private hello(connection: string): void {
     this.connection = connection;
+    // Events sent while there was no connection are lost, so listeners are told to read again.
+    this.listeners.get("connected")?.forEach((handler) => handler(null));
     this.reconnectMs = RECONNECT_MIN_MS;
     const waiters = this.connectionWaiters;
     this.connectionWaiters = [];

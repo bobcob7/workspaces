@@ -4,74 +4,35 @@ import { shallowEqual } from "react-redux";
 import { toAppError, type AppError, type FeedItem } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { PHONE_QUERY } from "../../styles/breakpoints";
-import { createAppThunk } from "../../thunk";
 import { Banner } from "../../ui/Banner";
 import { EmptyState } from "../../ui/EmptyState";
 import { InboxIcon } from "../../ui/icons";
 import { ListSkeleton } from "../../ui/ListSkeleton";
 import { PaneHeader } from "../../ui/PaneHeader";
-import { fetchFeed, selectionOf } from "./inboxSlice";
-import { MessageCard, plainText } from "./MessageCard";
+import { plainText } from "./agentText";
+import { answerItem, fetchFeed, itemOf, loadItem, markRead, selectionOf } from "./inboxSlice";
+import { MessageCard } from "./MessageCard";
 import { QuestionCard } from "./QuestionCard";
 import styles from "./Inbox.module.css";
 
-const loadItem = createAppThunk<FeedItem, string>("inbox/loadItem", async (id, { extra, rejectWithValue }) => {
-  try {
-    return await extra.api.feedItem(id);
-  } catch (err: unknown) {
-    return rejectWithValue(toAppError(err));
-  }
-});
+interface ItemPaneProps {
+  readonly item: FeedItem;
+  /** Called once an answer is stored. */
+  readonly onAnswered?: () => void;
+}
 
-const answerItem = createAppThunk<void, { readonly id: string; readonly text: string }>(
-  "inbox/answer",
-  async ({ id, text }, { extra, rejectWithValue }) => {
-    try {
-      await extra.api.feedAnswer(id, text);
-      return undefined;
-    } catch (err: unknown) {
-      return rejectWithValue(toAppError(err));
-    }
-  },
-);
-
-// A failure is left alone: the item stays open, and showing it again tries again.
-const markRead = createAppThunk<void, string>("inbox/read", async (id, { extra }) => {
-  await extra.api.feedRead([id]).catch(() => undefined);
-});
-
-/** The snapshot's item, with what `feed_item` said of it: what was cut or left out, and how it closed. */
-const merged = (item: FeedItem, full: FeedItem | null): FeedItem => {
-  if (full === null || full.id !== item.id) {
-    return item;
-  }
-  const now = item.open && !full.open ? { ...item, open: false, closed: full.closed, answer: full.answer } : item;
-  // An answer given since `full` was read is still cut, so `full` doesn't make the item whole.
-  const covered = item.answer === null || full.answer?.at === item.answer.at;
-  if (!item.truncated || full.truncated || !covered) {
-    return now;
-  }
-  const { body, options, blocked, untrusted } = full;
-  // The delivery and its held reason are the snapshot's, which is newer.
-  const answer = now.answer === null || full.answer === null ? now.answer : { ...now.answer, text: full.answer.text };
-  return { ...now, body, options, blocked, untrusted, answer, truncated: false };
-};
-
-const ItemPane = ({ item: snapshot }: { readonly item: FeedItem }): JSX.Element => {
+const ItemPane = ({ item: snapshot, onAnswered }: ItemPaneProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const phone = useMediaQuery(PHONE_QUERY);
   const narrowPane = useAppSelector((s) => s.ui.narrowPane);
-  const [full, setFull] = useState<FeedItem | null>(null);
+  const item = useAppSelector((s) => itemOf(s.inbox, snapshot), shallowEqual);
   const [error, setError] = useState<string | null>(null);
-  const item = merged(snapshot, full);
   const { id } = snapshot;
 
   const load = useCallback(async (): Promise<void> => {
     setError(null);
     const result = await dispatch(loadItem(id));
-    if (loadItem.fulfilled.match(result)) {
-      setFull(result.payload);
-    } else {
+    if (loadItem.rejected.match(result)) {
       setError(result.payload?.message ?? "Couldn't load the item");
     }
   }, [dispatch, id]);
@@ -94,6 +55,7 @@ const ItemPane = ({ item: snapshot }: { readonly item: FeedItem }): JSX.Element 
       }
       throw result.payload ?? result.error;
     }
+    onAnswered?.();
   };
 
   const read = useCallback((readId: string) => void dispatch(markRead(readId)), [dispatch]);
@@ -119,25 +81,31 @@ const ItemPane = ({ item: snapshot }: { readonly item: FeedItem }): JSX.Element 
 
 /**
  * An item the snapshot doesn't list. A large or old feed leaves items out that `feed_item` still
- * finds, so only `no_message` says that it has gone.
+ * finds, so only `no_message` says that it has gone. It is read again after each read of the feed,
+ * which is all that would otherwise update it.
  */
 const Unlisted = ({ id }: { readonly id: string }): JSX.Element => {
   const dispatch = useAppDispatch();
-  const [item, setItem] = useState<FeedItem | null>(null);
+  const item = useAppSelector((s) => s.inbox.whole[id]);
+  const snapshot = useAppSelector((s) => s.inbox.items);
   const [failure, setFailure] = useState<AppError | null>(null);
   const load = useCallback(async (): Promise<void> => {
-    setFailure(null);
     const result = await dispatch(loadItem(id));
-    if (loadItem.fulfilled.match(result)) {
-      setItem(result.payload);
-    } else {
-      setFailure(toAppError(result.payload ?? result.error));
-    }
+    setFailure(loadItem.rejected.match(result) ? toAppError(result.payload ?? result.error) : null);
   }, [dispatch, id]);
-  useEffect(() => void load(), [load]);
+  useEffect(() => void load(), [load, snapshot]);
 
-  if (item !== null) {
-    return <ItemPane item={item} />;
+  if (item !== undefined) {
+    return (
+      <>
+        {failure !== null && (
+          <Banner severity="error" action={<Button onClick={() => void load()}>Retry</Button>}>
+            Couldn't refresh the item: {plainText(failure.message)}
+          </Banner>
+        )}
+        <ItemPane item={item} onAnswered={() => void load()} />
+      </>
+    );
   }
   return (
     <div className={styles.pane}>
@@ -165,6 +133,8 @@ const Unlisted = ({ id }: { readonly id: string }): JSX.Element => {
 export const InboxPane = (): JSX.Element => {
   const selection = useAppSelector((s) => selectionOf(s.inbox), shallowEqual);
   const empty = useAppSelector((s) => s.inbox.items.length === 0);
+  const feedError = useAppSelector((s) => s.inbox.error);
+  const dispatch = useAppDispatch();
   const icon = <InboxIcon size={20} />;
   switch (selection.kind) {
     case "item":
@@ -181,7 +151,15 @@ export const InboxPane = (): JSX.Element => {
       return (
         <div className={styles.pane}>
           <PaneHeader title="Inbox" actions={[]} />
-          <ListSkeleton rows={3} label="Loading the item" />
+          {feedError === null ? (
+            <ListSkeleton rows={3} label="Loading the item" />
+          ) : (
+            <div className={styles.content}>
+              <Banner severity="error" action={<Button onClick={() => void dispatch(fetchFeed())}>Retry</Button>}>
+                Couldn't load the inbox: {plainText(feedError)}
+              </Banner>
+            </div>
+          )}
         </div>
       );
     case "gone":

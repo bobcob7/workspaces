@@ -6,7 +6,9 @@ import { PHONE_QUERY } from "../../styles/breakpoints";
 import { Tag } from "../../ui/Tag";
 import { agentFocused, agentViewChosen } from "../ui/uiSlice";
 import { draftChanged } from "./inboxSlice";
-import { ItemCard, plainText, useAgentKey } from "./MessageCard";
+import { plainText } from "./agentText";
+import { useAgentKey } from "./asker";
+import { ItemCard } from "./MessageCard";
 import styles from "./Inbox.module.css";
 
 export interface QuestionCardProps {

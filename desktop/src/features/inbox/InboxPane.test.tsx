@@ -2,6 +2,8 @@ import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Api, FeedItem } from "../../api";
+import { PHONE_QUERY } from "../../styles/breakpoints";
+import { narrowBack } from "../ui/uiSlice";
 import { fakeApi, feedItem, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { InboxPane } from "./InboxPane";
@@ -51,16 +53,121 @@ describe("InboxPane", () => {
     const asked = feedItem({ body: "Long", truncated: true });
     const answer = { text: "All of it, to the end", at: "2026-10-18T09:00:00Z", by: "person", delivery: "held", held_reason: "Claude is busy." };
     const whole = { ...asked, truncated: false };
+    let finish: (item: FeedItem) => void = () => undefined;
     const call = vi
-      .fn(async (): Promise<FeedItem> => ({ ...whole, open: false, closed: "answered", answer }))
+      .fn(() => new Promise<FeedItem>((resolve) => (finish = resolve)))
       .mockResolvedValueOnce(whole);
     const store = open([asked], { feedItem: call });
     expect(await screen.findByText("Long")).toBeInTheDocument();
     const cut: FeedItem = { ...asked, open: false, closed: "answered", answer: { ...answer, text: "All of it" } };
     act(() => void store.dispatch(fetchFeed.fulfilled({ status: "ready", items: [cut] }, "req2")));
-    expect(await screen.findByText("All of it, to the end")).toBeInTheDocument();
+    // The answer read before is older than this one, so the cut text doesn't pass for the whole one.
+    expect(screen.queryByText("All of it")).not.toBeInTheDocument();
+    await act(async () => finish({ ...whole, open: false, closed: "answered", answer }));
+    expect(screen.getByText("All of it, to the end")).toBeInTheDocument();
     expect(screen.getByText("Claude is busy.")).toBeInTheDocument();
     expect(call).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads a left-out item again after each read of the feed", async () => {
+    const asked = feedItem({ title: "Old question" });
+    const answered = (delivery: string): FeedItem => ({
+      ...asked,
+      open: false,
+      closed: "answered",
+      answer: { text: "Yes", at: "2026-10-18T09:00:00Z", by: "person", delivery, held_reason: "" },
+    });
+    const call = vi.fn(async () => answered("read")).mockResolvedValueOnce(answered("waiting"));
+    const store = open([], { feedItem: call });
+    expect(await screen.findByText("Not picked up yet")).toBeInTheDocument();
+    await act(async () => void store.dispatch(fetchFeed.fulfilled({ status: "ready", items: [] }, "req2")));
+    expect(screen.queryByText("Not picked up yet")).not.toBeInTheDocument();
+  });
+
+  it("reads a left-out item again once it is answered", async () => {
+    const asked = feedItem({ options: ["Yes"] });
+    const answered: FeedItem = {
+      ...asked,
+      open: false,
+      closed: "answered",
+      answer: { text: "Yes", at: "2026-10-18T09:00:00Z", by: "person", delivery: "held", held_reason: "Claude is busy." },
+    };
+    const call = vi.fn(async () => answered).mockResolvedValueOnce(asked);
+    open([], { feedItem: call });
+    await userEvent.click(await screen.findByRole("button", { name: "Yes" }));
+    expect(await screen.findByText("Claude is busy.")).toBeInTheDocument();
+  });
+
+  it("says a left-out item couldn't be refreshed, keeping it", async () => {
+    const call = vi.fn(async () => feedItem({ title: "Old question" }));
+    const store = open([], { feedItem: call });
+    expect(await screen.findByRole("heading", { name: "Old question" })).toBeInTheDocument();
+    call.mockRejectedValueOnce({ code: "daemon_unavailable", message: "down" });
+    await act(async () => void store.dispatch(fetchFeed.fulfilled({ status: "ready", items: [] }, "req2")));
+    expect(screen.getByRole("heading", { name: "Old question" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
+  it("offers to read the feed again when its first read failed", async () => {
+    const feedGet = vi.fn(async () => ({ status: "ready" as const, items: [feedItem({ title: "Merge now?" })] }));
+    feedGet.mockRejectedValueOnce({ code: "internal", message: "boom" });
+    const store = testStore({ api: fakeApi({ feedGet }) });
+    await store.dispatch(fetchFeed());
+    store.dispatch(itemOpened(ID));
+    renderWithStore(<InboxPane />, store);
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("heading", { name: "Merge now?" })).toBeInTheDocument();
+  });
+
+  it("marks a loop's blocked run read", () => {
+    vi.useFakeTimers();
+    const feedRead = vi.fn(async () => ({ marked: 1, warnings: [] }));
+    open([feedItem({ type: "loop_blocked" })], { feedRead });
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(feedRead.mock.calls).toEqual([[[ID]]]);
+  });
+
+  it("marks a message read only once the page shows again", () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const feedRead = vi.fn(async () => ({ marked: 1, warnings: [] }));
+    open([feedItem({ type: "message" })], { feedRead });
+    act(() => void vi.advanceTimersByTime(5000));
+    expect(feedRead).not.toHaveBeenCalled();
+    visibility.mockReturnValue("visible");
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(feedRead).toHaveBeenCalledTimes(1);
+    visibility.mockRestore();
+  });
+
+  it("does not mark a message read behind a phone's list", () => {
+    vi.useFakeTimers();
+    const matchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query === PHONE_QUERY,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+    })) as unknown as typeof window.matchMedia;
+    const feedRead = vi.fn(async () => ({ marked: 1, warnings: [] }));
+    const store = open([feedItem({ type: "message" })], { feedRead });
+    act(() => void store.dispatch(narrowBack()));
+    act(() => void vi.advanceTimersByTime(5000));
+    window.matchMedia = matchMedia;
+    expect(store.getState().ui.narrowPane).toBe("list");
+    expect(feedRead).not.toHaveBeenCalled();
+  });
+
+  it("does not mark a message read while its text is cut", async () => {
+    vi.useFakeTimers();
+    const feedRead = vi.fn(async () => ({ marked: 1, warnings: [] }));
+    open([feedItem({ type: "message", truncated: true })], { feedRead, feedItem: vi.fn(() => new Promise<FeedItem>(() => undefined)) });
+    act(() => void vi.advanceTimersByTime(5000));
+    expect(feedRead).not.toHaveBeenCalled();
   });
 
   it("never marks a child's item read", () => {
@@ -106,13 +213,16 @@ describe("InboxPane", () => {
       closed: "answered",
       answer: { text: "No", at: "2026-10-18T09:00:00Z", by: "person", delivery: "read", held_reason: "" },
     };
+    // The snapshot lags and still shows the question open.
+    const feedGet = vi.fn(async () => ({ status: "ready" as const, items: [item] }));
     open([item], {
       feedAnswer: vi.fn(async () => Promise.reject({ code: "already_answered", message: "gone" })),
       feedItem: vi.fn(async () => other),
-      feedGet: vi.fn(async () => ({ status: "ready" as const, items: [other] })),
+      feedGet,
     });
     await userEvent.click(screen.getByRole("button", { name: "Yes" }));
     expect(await screen.findByText(/already answered: No\./)).toBeInTheDocument();
+    expect(feedGet).toHaveBeenCalledTimes(1);
   });
 
   it("marks a message read once it has been shown for 1 s", () => {

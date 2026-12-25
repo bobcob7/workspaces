@@ -85,11 +85,12 @@ describe("inbox", () => {
     expect(store.getState().inbox.drafts).toEqual({});
   });
 
-  it("lists a workspace's open items, oldest first", () => {
+  it("lists a workspace's open questions, oldest first", () => {
     const items = [
       feedItem({ id: "new", createdAt: "2026-10-18T09:00:00.5Z" }),
       feedItem({ id: "closed", open: false }),
       feedItem({ id: "other", workspace: "w2" }),
+      feedItem({ id: "note", type: "message" }),
       feedItem({ id: "old", createdAt: "2026-10-18T09:00:00Z" }),
     ];
     expect(waitingFor(items, "fix-login").map((item) => item.id)).toEqual(["old", "new"]);

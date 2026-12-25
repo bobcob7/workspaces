@@ -49,10 +49,7 @@ export const sectionLabels: Readonly<Record<Section, string>> = {
 /** Every section in rail order. */
 export const railOrder: readonly Section[] = ["inbox", "agents", "repos", "reviews", "loops", "artifacts", "wiki", "stats", "settings"];
 
-/** The sections built so far. A section joins the rail when its PR lands. */
-export const shownSections: readonly Section[] = railOrder;
-
-/** The key each section has with Mod. Not the rail position: Inbox came first but took the next free key. */
+/** The key each section has with Mod. Not its rail position: Inbox is first in the rail and has key 9. */
 export const sectionShortcuts: Readonly<Record<Section, number>> = {
   agents: 1,
   repos: 2,
@@ -68,12 +65,12 @@ export const sectionShortcuts: Readonly<Record<Section, number>> = {
 /** Settings sits apart, at the bottom of the rail. */
 const bottomSections: ReadonlySet<Section> = new Set(["settings"]);
 
-/** The section Mod+<key> chooses, if that key is 1–9 and its section is shown. */
+/** The section Mod+<key> chooses, if that key is 1–9. */
 export const shortcutSection = (event: Pick<KeyboardEvent, "key" | "metaKey" | "altKey" | "shiftKey" | "ctrlKey">): Section | null => {
   if (!matchesMod(event)) {
     return null;
   }
-  return shownSections.find((section) => String(sectionShortcuts[section]) === event.key) ?? null;
+  return railOrder.find((section) => String(sectionShortcuts[section]) === event.key) ?? null;
 };
 
 /** The accessible count for a badge: "2 need input" for Agents, "3 to review" for Reviews, "1 open item" for Inbox. */
@@ -139,12 +136,11 @@ export const Rail = (): JSX.Element => {
       </Tooltip>
     );
   };
-  const shown = railOrder.filter((s) => shownSections.includes(s));
   return (
     <nav className={styles.root} aria-label="Sections">
-      {shown.filter((s) => !bottomSections.has(s)).map(item)}
+      {railOrder.filter((s) => !bottomSections.has(s)).map(item)}
       <span className={styles.spacer} />
-      {shown.filter((s) => bottomSections.has(s)).map(item)}
+      {railOrder.filter((s) => bottomSections.has(s)).map(item)}
     </nav>
   );
 };

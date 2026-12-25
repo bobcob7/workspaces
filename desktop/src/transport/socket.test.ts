@@ -24,6 +24,17 @@ describe("Socket", () => {
     vi.useRealTimers();
   });
 
+  it("tells connected listeners on every hello", () => {
+    const { socket, sockets } = fakeSocket();
+    const listener = vi.fn();
+    socket.on("connected", listener);
+    latest(sockets).receive({ type: "hello", connection: "abc" });
+    latest(sockets).drop();
+    vi.advanceTimersByTime(1000);
+    latest(sockets).receive({ type: "hello", connection: "def" });
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
   it("resolves the connection id from hello", async () => {
     const { socket, sockets } = fakeSocket();
     const id = socket.connectionId();
