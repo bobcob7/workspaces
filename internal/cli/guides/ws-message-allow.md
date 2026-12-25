@@ -12,20 +12,30 @@ I approve the action that was just blocked. Run it once:
 <command>
 ```
 
-Read the whole command first. `--sha256` is the item's
-`blocked.command_sha256`, so the approval is of the command you were shown.
+Read the whole command first (`ws message item <ID>` prints it with its hash).
+`--sha256` is the item's `blocked.command_sha256`, so the approval is of the
+command you were shown.
 
 The approval is typed before any notice of an answer. While the session shows a
 dialog or is busy it is tried again every 30 seconds, for 10 minutes; then the
-item can be allowed again. It is held in memory only, so a restarted daemon
-types nothing. If `ws` can't tell whether Claude got it, it is not typed again.
+item can be allowed again. An approval that waits is held in memory only, so a
+restarted daemon types none.
+
+If `ws` can't tell whether Claude got it (Claude didn't record it, the text was
+left in the input box, an unexplained failure, or the daemon died while typing),
+it is never offered or typed again, after 10 minutes and restarts too: the item
+shows `blocked.allow_refused` `maybe_sent`, and the same command blocked again
+is `blocked_again`. Open the session to see, then `ws message read` the item.
+
 A second `allow` while one waits does nothing (`duplicate`). Once typed, the
 item closes as `allowed`.
 
 It is refused when `blocked.allow` is false (`blocked.allow_refused`:
 `not_bash`, `subagent`, `too_long`, `hidden_characters`, `no_reviewer`,
-`blocked_again`), when the item is closed, and when another action of the
-workspace was blocked since. Open the session to decide there.
+`blocked_again`, `maybe_sent`), when the item is closed, and when another
+action of the workspace was blocked since. Open the session to decide there.
+`hidden_characters` is any character that draws nothing or draws as a space
+other than the ordinary one.
 
 ## Flags
 

@@ -6,11 +6,12 @@ ws message feed [--wait DUR] [--version V] [--json]
 
 Lists what the person is told or asked: open questions and approval
 requests, messages from agents, loop runs that are blocked, actions Claude
-Code denied (`blocked_action`) and folders it doesn't trust (`untrusted`). A
+Code denied (`blocked_action`) and folders `ws` couldn't record trust for
+(`untrusted`). A
 denial is reported by a hook `ws` adds to its background Claude sessions on
 this machine, so a `claude-headless` or `ws` runner agent's isn't listed. An
-`untrusted` item appears when `ws` can't trust a session's folder, and closes
-when it next can. It is made only when the daemon is running, and not for a
+`untrusted` item appears when `ws` can't record trust for a session's folder,
+and closes when it next can. It is made only when the daemon is running, and not for a
 start made from an agent's session, so a feed without one doesn't mean that
 every folder is trusted. The desktop app reads this same feed. With `--wait`
 it blocks until the feed changes, so a live view can follow it without
@@ -42,6 +43,9 @@ nobody answered for 10 minutes. `version` is the feed's version: pass it as
 asking child's parent, for `via` `child`; `loop` is the loop's name, for
 `loop_blocked`; both are empty otherwise. A held answer says why in
 `answer.held_reason`.
+
+The `body` of a `blocked_action` item is empty: the command is
+`blocked.command`, which is never cut.
 
 The body and an answer's text are cut at 4 KiB, with `truncated` set;
 `ws message item <ID>` returns them whole. A feed past 8 MiB leaves closed

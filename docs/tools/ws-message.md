@@ -22,8 +22,8 @@ ws message allow <MESSAGE-ID> --sha256 <HASH> [--json]
 
 - `feed` lists what the person is told or asked: open questions and approval
   requests, messages from agents, blocked loop runs, denied actions
-  (`blocked_action`) and folders Claude Code doesn't trust (`untrusted`, one
-  open item per workspace, closed when `ws` next trusts the folder). A
+  (`blocked_action`) and folders `ws` couldn't record trust for (`untrusted`, one
+  open item per workspace, closed when `ws` next records it). A
   `blocked_action` item comes from the `PermissionDenied` hook `ws` adds to its
   background Claude sessions on this machine
   ([ws claude](ws-claude.md)). It is the desktop app's feed (`Mail.Feed`). With
@@ -34,18 +34,21 @@ ws message allow <MESSAGE-ID> --sha256 <HASH> [--json]
   blocked loop's name is in `loop`. A body and an answer's text are cut at
   4 KiB, and a very large feed is cut further (`ws llm message feed`).
 - `item` shows one item with its whole body, even a closed one that the feed
-  no longer lists. An id that never was an item, or whose workspace was
+  no longer lists. A `blocked_action` item's `body` is empty: its command is
+  `blocked.command`, printed with its hash and reason without `--json`. An id that never was an item, or whose workspace was
   removed, is `no_message`.
 - `read` marks feed items as read (`Mail.Receipt`), so they leave the open
-  feed. It closes a `message`, `loop_blocked` or `blocked_action` item. Up to 100 ids; an
+  feed. It closes a `message`, `loop_blocked`, `untrusted` or `blocked_action` item. Up to 100 ids; an
   unknown id, or a child's question (`not_in_tree`), marks nothing.
 
 - `allow` approves a `blocked_action` item (`Mail.Allow`), so the agent runs
   the command once. `--sha256` is the item's `command_sha256`, for the command
   you were shown. The daemon types the approval into the session, retrying for
-  10 minutes while a dialog is open; a restart forgets it. It is refused for an
-  item that can't be allowed (`blocked.allow_refused`: `not_bash`, `subagent`,
-  `too_long`, `hidden_characters`, `no_reviewer`, `blocked_again`), that is
+  10 minutes while a dialog is open; a restart forgets an approval that waits.
+  One that may have reached Claude is never offered or typed again
+  (`maybe_sent`). It is refused for an item that can't be allowed
+  (`blocked.allow_refused`: `not_bash`, `subagent`, `too_long`,
+  `hidden_characters`, `no_reviewer`, `blocked_again`, `maybe_sent`), that is
   closed, or that another blocked action of the workspace followed.
 - `send` stores the message from `person`, so the agent reads it as the
   person's. The default kind is `instruction`. `--kind question` asks the
