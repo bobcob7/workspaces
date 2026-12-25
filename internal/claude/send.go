@@ -68,8 +68,10 @@ const (
 	pasteEnd   = "\x1b[201~"
 )
 
-// pastePlaceholder is what the input box shows for a long paste.
-var pastePlaceholder = regexp.MustCompile(`^\[Pasted text #\d+( \+\d+ lines)?\]$`)
+// pastePlaceholder is what the input box shows for a long paste (2.1.358):
+// "[Pasted text #2]", and after the number the count of the paste's line
+// breaks, if it has any: " +1 line" or " +30 lines".
+var pastePlaceholder = regexp.MustCompile(`^\[Pasted text #\d+( \+\d+ lines?)?\]$`)
 
 // ptyRows and ptyCols are the terminal's size: room for Claude Code to
 // draw its prompt.
@@ -436,14 +438,32 @@ func (c *Client) await(ctx context.Context, limit time.Duration, done func() (bo
 }
 
 // holds reports whether the input box holds message, white space ignored
-// since the box wraps and indents it, or nothing but one paste placeholder.
-// The box was empty before the paste.
+// since the box wraps and indents it, or nothing but one paste placeholder
+// that counts message's line breaks. The box was empty before the paste.
 func holds(scr *screen, message string) bool {
 	text, ok := scr.box()
 	if !ok || strings.TrimSpace(text) == "" {
 		return false
 	}
-	return squash(text) == squash(message) || pastePlaceholder.MatchString(strings.TrimSpace(text))
+	return squash(text) == squash(message) || standsFor(strings.TrimSpace(text), message)
+}
+
+// standsFor reports whether box is one paste placeholder that could be
+// message's: the count it shows, or its absence, matches message.
+func standsFor(box, message string) bool {
+	m := pastePlaceholder.FindStringSubmatch(box)
+	if m == nil {
+		return false
+	}
+	var count string
+	switch n := strings.Count(message, "\n"); n {
+	case 0:
+	case 1:
+		count = " +1 line"
+	default:
+		count = fmt.Sprintf(" +%d lines", n)
+	}
+	return m[1] == count
 }
 
 // squash is s without its white space.
