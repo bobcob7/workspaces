@@ -5,11 +5,14 @@ ws message feed [--wait DUR] [--version V] [--json]
 ```
 
 Lists what the person is told or asked: open questions and approval
-requests, messages from agents, and loop runs that are blocked. The types
-`blocked_action` and `untrusted` are reserved: `ws` makes no such item yet, so
-a feed without one doesn't mean that nothing was blocked or untrusted. The
-desktop app reads this same feed. With `--wait` it blocks until the feed changes, so a live view
-can follow it without polling. It marks nothing as read; `ws message read`
+requests, messages from agents, loop runs that are blocked, actions Claude
+Code blocked (`blocked_action`) and folders it doesn't trust (`untrusted`). An
+`untrusted` item appears when `ws` can't trust a session's folder, and closes
+when it next can. It is made only when the daemon is running, and not for a
+start made from an agent's session, so a feed without one doesn't mean that
+every folder is trusted. The desktop app reads this same feed. With `--wait`
+it blocks until the feed changes, so a live view can follow it without
+polling. It marks nothing as read; `ws message read`
 does that.
 
 ## Flags

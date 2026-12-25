@@ -13,6 +13,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/claude"
 	"github.com/bobcob7/workspaces/internal/config"
+	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -93,5 +94,21 @@ func TestTrustKeeper_EnsureTrust(t *testing.T) {
 		}
 		err := k.EnsureTrust(t.Context(), &workspace.Workspace{ID: "x", Path: "/cfg/workspaces/x"})
 		assert.ErrorIs(t, err, claude.ErrNotWorkspace)
+	})
+	t.Run("reports a failure, and resolves it on the next success", func(t *testing.T) {
+		k, cl, state := newKeeper(t)
+		k.app.paths.State = state
+		require.NoError(t, os.MkdirAll(filepath.Join(state, "x"), 0o700))
+		mc := &mailClientMock{MailReportFunc: func(context.Context, mailapi.ReportRequest) (mailapi.Sent, error) { return mailapi.Sent{}, nil }}
+		k.app.dialMail = func(context.Context, bool) (mailClient, error) { return mc, nil }
+		ws := &workspace.Workspace{ID: "x", Path: "/cfg/workspaces/x"}
+		cl.TrustFunc = func(context.Context, string, string, func(string, bool) error) error { return claude.ErrNotWorkspace }
+		require.ErrorIs(t, k.EnsureTrust(t.Context(), ws), claude.ErrNotWorkspace)
+		cl.TrustFunc = func(context.Context, string, string, func(string, bool) error) error { return nil }
+		require.NoError(t, k.EnsureTrust(t.Context(), ws))
+		require.NoError(t, k.EnsureTrust(t.Context(), ws))
+		require.Len(t, mc.MailReportCalls(), 2)
+		assert.False(t, mc.MailReportCalls()[0].R.Untrusted.Resolved)
+		assert.True(t, mc.MailReportCalls()[1].R.Untrusted.Resolved)
 	})
 }

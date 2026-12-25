@@ -21,10 +21,11 @@ ws message allow <MESSAGE-ID> --sha256 <HASH> [--json]
 ```
 
 - `feed` lists what the person is told or asked: open questions and approval
-  requests, messages from agents and blocked loop runs. The types
-  `blocked_action` and `untrusted` are reserved: nothing makes such an item
-  yet. It is the desktop app's feed (`Mail.Feed`). With `--wait` it blocks up
-  to 30s until the feed is no longer the `--version` you pass; its `version`
+  requests, messages from agents, blocked loop runs, blocked actions
+  (`blocked_action`) and folders Claude Code doesn't trust (`untrusted`, one
+  open item per workspace, closed when `ws` next trusts the folder).
+  It is the desktop app's feed (`Mail.Feed`). With `--wait` it blocks up to
+  30s until the feed is no longer the `--version` you pass; its `version`
   is what to pass next time. A child's question nobody answered for 10 minutes
   is listed with `via` `child` and its parent's name in `parent_name`; a
   blocked loop's name is in `loop`. A body and an answer's text are cut at

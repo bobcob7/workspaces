@@ -32,6 +32,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/lockfile"
 	"github.com/bobcob7/workspaces/internal/loop"
+	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/mailsvc"
 	"github.com/bobcob7/workspaces/internal/repo"
 	"github.com/bobcob7/workspaces/internal/workspace"
@@ -834,6 +835,15 @@ func newClaudeEnv(t *testing.T) *claudeEnv {
 	app.paths.State = t.TempDir()
 	app.getwd = func() (string, error) { return "/somewhere", nil }
 	return e
+}
+
+// reportsSucceed gives workspace x its state directory and a daemon that
+// takes every report.
+func (e *claudeEnv) reportsSucceed(t *testing.T) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Join(e.app.paths.State, "x"), 0o700))
+	mc := &mailClientMock{MailReportFunc: func(context.Context, mailapi.ReportRequest) (mailapi.Sent, error) { return mailapi.Sent{}, nil }}
+	e.app.dialMail = func(context.Context, bool) (mailClient, error) { return mc, nil }
 }
 
 // idle makes the session start without a prompt.

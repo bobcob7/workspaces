@@ -26,6 +26,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/envscope"
 	"github.com/bobcob7/workspaces/internal/lockfile"
+	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -684,12 +685,44 @@ func TestApp_startAgent(t *testing.T) {
 		e := newClaudeEnv(t)
 		e.ws.SessionDir = "."
 		e.claude.TrustFunc = func(context.Context, string, string, func(string, bool) error) error { return errTest }
+		e.reportsSucceed(t)
 		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "", false)
 		require.NoError(t, err)
 		require.Len(t, e.claude.StartCalls(), 1)
 		assert.Equal(t, "/cfg/workspaces/x", e.claude.StartCalls()[0].Opts.Dir)
 		require.Len(t, e.app.warnings(), 1)
 		assert.Equal(t, "couldn't trust the workspace directory /cfg/workspaces/x in Claude Code: "+errTest.Error(), e.app.warnings()[0])
+	})
+	t.Run("reports an untrusted folder only once the session has started", func(t *testing.T) {
+		for name, startErr := range map[string]error{"started": nil, "not started": errTest} {
+			t.Run(name, func(t *testing.T) {
+				e := newClaudeEnv(t)
+				e.ws.SessionDir = "."
+				var events []string
+				mc := &mailClientMock{MailReportFunc: func(context.Context, mailapi.ReportRequest) (mailapi.Sent, error) {
+					events = append(events, "report")
+					return mailapi.Sent{}, nil
+				}}
+				e.app.dialMail = func(context.Context, bool) (mailClient, error) { return mc, nil }
+				e.claude.TrustFunc = func(context.Context, string, string, func(string, bool) error) error { return errTest }
+				start := e.claude.StartFunc
+				e.claude.StartFunc = func(ctx context.Context, o claude.StartOptions) (claude.Started, error) {
+					events = append(events, "start")
+					if startErr != nil {
+						return claude.Started{}, startErr
+					}
+					return start(ctx, o)
+				}
+				_, err := e.app.startAgent(t.Context(), &e.ws, nil, "", false)
+				if startErr != nil {
+					require.Error(t, err)
+					assert.Equal(t, []string{"start"}, events)
+					return
+				}
+				require.NoError(t, err)
+				assert.Equal(t, []string{"start", "report"}, events)
+			})
+		}
 	})
 	t.Run("starts the session in the workspace directory under the workspace's id", func(t *testing.T) {
 		e := newClaudeEnv(t)

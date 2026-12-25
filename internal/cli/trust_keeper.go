@@ -16,6 +16,7 @@ type trustKeeper struct{ app *App }
 // removal takes it back. A project entry ws created for the same directory
 // before, and Claude Code has since set to untrusted, stays recorded as
 // created, so removal still deletes it.
+// The person is told when trusting fails, and when it works again.
 func (k trustKeeper) EnsureTrust(ctx context.Context, ws *workspace.Workspace) error {
 	a := k.app
 	record := func(dir string, created bool) error {
@@ -24,5 +25,7 @@ func (k trustKeeper) EnsureTrust(ctx context.Context, ws *workspace.Workspace) e
 		}
 		return a.workspaces.RecordTrust(ws.ID, dir, created)
 	}
-	return a.claude.Trust(ctx, ws.TrustDir(), a.paths.Workspaces, record)
+	err := a.claude.Trust(ctx, ws.TrustDir(), a.paths.Workspaces, record)
+	a.reportTrust(ctx, ws, err)
+	return err
 }

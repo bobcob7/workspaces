@@ -877,6 +877,9 @@ func (a *App) startAgent(ctx context.Context, ws *workspace.Workspace, args []st
 		a.removeWorkspace(ws.ID)
 		return claude.Started{}, err
 	}
+	if trustErr != nil {
+		a.reportTrust(ctx, ws, trustErr)
+	}
 	return started, nil
 }
 
