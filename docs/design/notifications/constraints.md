@@ -182,6 +182,7 @@ daemon. Answers were given in the web app with headless Chromium.
 
 **Result:** items 1, 2, 3, 7 and 8 passed every time. **Item 6 fails on this
 branch**, and fails for a long one-line command even with T25 merged in.
+Item 6 passes since the long paste fix: see "Item 6 after the long paste fix".
 
 | # | Item | Passes | Seen |
 |---|---|---|---|
@@ -215,6 +216,24 @@ Not this branch: a throwaway build of the tree `git merge-tree` gives for
   offered **Allow this action** again, for a command that had already run.
 - **What the reviewer gets.** A long approval is recorded wrapped in
   `<pasted_content>`, both multi-line and submitted by hand.
+
+### Item 6 after the long paste fix
+
+Run at `e416fddb` (T25 and the `+1 line` fix both in) on 2026-12-25 (UTC), with
+the same pod, Claude Code and scratch directories as above, Allow pressed in
+the web app.
+
+| Command | Passes | Seen |
+|---|---|---|
+| Blocked, 3015 characters, one line | **2/2** | Allow enabled only after scrolling to the end. The approval showed as `[Pasted text #1 +1 line]` (seen in 1 run's log) and was submitted about 1.5 s after the tap, once, wrapped in `<pasted_content>`. The command ran once. The item closed as Allowed, and no message was left open |
+
+- The reviewer was again scripted. 2.1.358 asks it for a
+  `<severity>N</severity>` score, and the transcript it shows has one JSON line
+  per turn and per action. The proxy scored a `BLOCKME` command 90 until a
+  user line held the approval and that command, then 0.
+- After the first run the header still read "1 need input", with no open item.
+  Not investigated; `cmd/fake-anthropic` answers Claude Code's other side
+  requests with `ok`.
 
 ### Also checked
 
