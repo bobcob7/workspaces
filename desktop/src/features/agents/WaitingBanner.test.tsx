@@ -109,6 +109,14 @@ describe("WaitingBanner", () => {
     expect(store.getState().inbox.selected).toBe(newest.id);
   });
 
+  it("says to check the session when the newest blocked action's approval may have reached Claude", () => {
+    const blocked = { tool: "Bash", command: "ls", reason: "r", allow: false, allow_refused: "maybe_sent", delivery: "held", held_reason: "", question: "", answer: "" };
+    renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([question({ type: "blocked_action", blocked })]) } }));
+    expect(screen.getByText("A blocked action may have run, check the session")).toBeInTheDocument();
+    expect(screen.queryByText(/Claude Code blocked an action/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
+  });
+
   it("has no control to dismiss it", () => {
     renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([older]) } }));
     expect(screen.queryByRole("button", { name: /dismiss|close/i })).not.toBeInTheDocument();

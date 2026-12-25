@@ -720,6 +720,12 @@ several: "Waiting for answer (3)", and Answer opens the oldest. It can't be
 dismissed. Only an open question raises it: a message or another item doesn't.
 A blocked action uses "Claude Code blocked an action" and **Review**.
 
+An action whose approval may have reached Claude (`maybe_sent`) is not "Not
+delivered yet": `ws` won't type it again. Its card says to check the session
+before doing anything and keeps **Dismiss**, its row says "May have run, check
+the session", and the banner, when it is the newest, "A blocked action may have
+run, check the session".
+
 **Links.** `?item=<id>` on load, and `{type: "select", item}` from the service
 worker, dispatch `itemOpened(id)`. An id that isn't in the feed is read by
 itself; if `ws` no longer has it the pane says "This item is no longer here",

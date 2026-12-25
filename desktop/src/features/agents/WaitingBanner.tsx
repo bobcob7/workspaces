@@ -4,7 +4,7 @@ import { shallowEqual } from "react-redux";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { Banner } from "../../ui/Banner";
 import { plainText } from "../inbox/agentText";
-import { blockedFor, itemOpened, waitingFor } from "../inbox/inboxSlice";
+import { blockedFor, itemOpened, maybeSent, waitingFor } from "../inbox/inboxSlice";
 
 export interface WaitingBannerProps {
   readonly workspaceId: string;
@@ -18,6 +18,8 @@ export const WaitingBanner = ({ workspaceId }: WaitingBannerProps): JSX.Element 
   const blocked = useAppSelector((s) => blockedFor(s.inbox.items, workspaceId), shallowEqual);
   const oldest = open[0];
   const newest = blocked[0];
+  const said =
+    newest !== undefined && maybeSent(newest) ? "A blocked action may have run, check the session" : "Claude Code blocked an action";
   return (
     <>
       {newest !== undefined && (
@@ -30,7 +32,7 @@ export const WaitingBanner = ({ workspaceId }: WaitingBannerProps): JSX.Element 
           }
         >
           <strong>
-            {blocked.length > 1 ? `Claude Code blocked an action (${blocked.length})` : "Claude Code blocked an action"}
+            {blocked.length > 1 ? `${said} (${blocked.length})` : said}
           </strong>
         </Banner>
       )}

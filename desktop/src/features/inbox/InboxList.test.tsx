@@ -113,4 +113,11 @@ describe("InboxList", () => {
     renderWithStore(<InboxList />, storeWith({ status: "ready", items: [feedItem({ type: "blocked_action", blocked })] }));
     expect(screen.getByText(new RegExp(words))).toBeInTheDocument();
   });
+
+  it("says to check the session, not that an approval is still to be delivered, when it may have reached Claude", () => {
+    const blocked = { tool: "Bash", command: "ls", reason: "r", allow: false, allow_refused: "maybe_sent", delivery: "held", held_reason: "", question: "", answer: "" };
+    renderWithStore(<InboxList />, storeWith({ status: "ready", items: [feedItem({ type: "blocked_action", blocked })] }));
+    expect(screen.getByText(/May have run, check the session/)).toBeInTheDocument();
+    expect(screen.queryByText(/Not delivered yet/)).not.toBeInTheDocument();
+  });
 });

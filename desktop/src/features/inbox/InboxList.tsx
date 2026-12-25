@@ -10,7 +10,7 @@ import { List, ListRow } from "../../ui/List";
 import { ListSkeleton } from "../../ui/ListSkeleton";
 import { StatusDot, type DotStatus } from "../../ui/StatusDot";
 import { useNow } from "../../ui/useNow";
-import { fetchFeed, itemOpened } from "./inboxSlice";
+import { fetchFeed, itemOpened, maybeSent } from "./inboxSlice";
 import { plainText } from "./agentText";
 import { askerName } from "./asker";
 import styles from "./Inbox.module.css";
@@ -46,8 +46,12 @@ const summary = (item: FeedItem): string => {
 };
 
 /** How far the answer of a closed item hasn't got. */
-const pending = ({ open, answer, blocked }: FeedItem): string | null => {
+const pending = (item: FeedItem): string | null => {
+  const { open, answer, blocked } = item;
   if (open) {
+    if (maybeSent(item)) {
+      return "May have run, check the session";
+    }
     // An approval waits on an item that is still open.
     if (blocked?.delivery === "held") {
       return "Not delivered yet";

@@ -196,6 +196,12 @@ export const blockedFor = (items: readonly FeedItem[], workspaceId: string): rea
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 
 /**
+ * Whether an approval of `item`'s action may already have reached Claude: `ws` neither offers nor types
+ * it again, though the item still says its delivery is held.
+ */
+export const maybeSent = (item: FeedItem): boolean => item.blocked?.allow_refused === "maybe_sent";
+
+/**
  * Whether another action was blocked in `item`'s workspace after it. A closed one counts too:
  * `ws` allows only the newest blocked action, open or not.
  */
@@ -217,11 +223,17 @@ const merged = (item: FeedItem, full: FeedItem | undefined): FeedItem => {
     return now;
   }
   const { body, options, untrusted } = full;
-  // Whether an approval waits to be typed is the snapshot's too.
+  // Whether it can be allowed, and whether an approval waits to be typed, are the snapshot's too.
   const blocked =
     full.blocked === null || item.blocked === null
       ? full.blocked
-      : { ...full.blocked, delivery: item.blocked.delivery, held_reason: item.blocked.held_reason };
+      : {
+          ...full.blocked,
+          allow: item.blocked.allow,
+          allow_refused: item.blocked.allow_refused,
+          delivery: item.blocked.delivery,
+          held_reason: item.blocked.held_reason,
+        };
   // The delivery and its held reason are the snapshot's, which is newer.
   const answer = now.answer === null || full.answer === null ? now.answer : { ...now.answer, text: full.answer.text };
   return { ...now, body, options, blocked, untrusted, answer, truncated: false };

@@ -154,6 +154,37 @@ describe("BlockedCard", () => {
     expect(screen.queryByRole("button", { name: "Allow this action" })).not.toBeInTheDocument();
   });
 
+  const unsure: Partial<FeedBlocked> = {
+    allow: false,
+    allow_refused: "maybe_sent",
+    delivery: "held",
+    held_reason: "it may have been typed already: the session stopped",
+  };
+
+  it("tells the person to check the session when the approval may have reached Claude", async () => {
+    const { api } = show(item({}, unsure));
+    expect(screen.getByText(/may already have reached Claude.*Check the session before doing anything/)).toBeInTheDocument();
+    expect(screen.getByText("it may have been typed already: the session stopped")).toBeInTheDocument();
+    expect(screen.queryByText("You allowed this action.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Not delivered yet")).not.toBeInTheDocument();
+    expect(screen.queryByText(/It can't be allowed from here/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Allow this action" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(api.feedRead).toHaveBeenCalledWith([ID]);
+  });
+
+  it("takes from the feed, over the whole item read before, that an approval may have reached Claude", async () => {
+    const store = testStore({ api: fakeApi({ feedItem: vi.fn(async () => item()) }) });
+    store.dispatch(fetchFeed.fulfilled({ status: "ready", items: [item({ truncated: true })] }, "req"));
+    store.dispatch(itemOpened(ID));
+    renderWithStore(<InboxPane />, store);
+    expect(await screen.findByRole("button", { name: "Allow this action" })).toBeInTheDocument();
+    act(() => void store.dispatch(fetchFeed.fulfilled({ status: "ready", items: [item({ truncated: true }, unsure)] }, "req2")));
+    expect(await screen.findByText(/may already have reached Claude/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Allow this action" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
+  });
+
   it("offers the button again once ws gives up on a waiting approval", async () => {
     const store = testStore();
     const feed = (delivery: string, request: string) =>

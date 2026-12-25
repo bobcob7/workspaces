@@ -5,7 +5,7 @@ import { toAppError } from "../../api";
 import { useAppDispatch, useAppSelector, useAppStore } from "../../store";
 import { Tag } from "../../ui/Tag";
 import { plainText, WebLinkedText } from "./agentText";
-import { allowItem, blockedSince, dismissItem, fetchFeed } from "./inboxSlice";
+import { allowItem, blockedSince, dismissItem, fetchFeed, maybeSent } from "./inboxSlice";
 import { ItemCard } from "./MessageCard";
 import { useOpenSession } from "./openSession";
 import styles from "./Inbox.module.css";
@@ -22,6 +22,10 @@ const refusedText: Readonly<Record<string, string>> = {
 
 const refusal = (reason: string): string =>
   `${refusedText[reason] ?? "It can't be allowed from here."} Open the session to decide there.`;
+
+const maybeSentText =
+  "Your approval may already have reached Claude, so the command may have run. " +
+  "Check the session before doing anything. ws won't type the approval again.";
 
 /**
  * Whether the end of `end` has been on the screen inside the scrolling `box`. It latches: the command
@@ -82,6 +86,7 @@ export const BlockedCard = ({ item }: { readonly item: FeedItem }): JSX.Element 
   const inFlight = useRef(false);
   const { blocked } = item;
   const delivery = blocked?.delivery ?? "";
+  const unsure = maybeSent(item);
 
   // Only until the next read of the feed, which then decides: ws can drop an approval it took
   // without typing it, and before any read showed it waiting.
@@ -151,14 +156,22 @@ export const BlockedCard = ({ item }: { readonly item: FeedItem }): JSX.Element 
     >
       <div className={styles.reply}>
         <div role="status" className={styles.status}>
-          {blocked !== null && item.open && delivery !== "" && <Waiting blocked={blocked} />}
+          {blocked !== null && item.open && delivery !== "" && !unsure && <Waiting blocked={blocked} />}
           {item.open && delivery === "" && sent && <span className={styles.muted}>You allowed this action.</span>}
           {!item.open && (
             <span className={styles.muted}>
               {item.closed === "allowed" ? "You allowed this action." : "This action is no longer waiting."}
             </span>
           )}
-          {item.open && blocked !== null && !blocked.allow && (
+          {item.open && unsure && (
+            <>
+              <Alert severity="warning" role="presentation">
+                {maybeSentText}
+              </Alert>
+              {blocked !== null && blocked.held_reason !== "" && <p className={styles.muted}>{plainText(blocked.held_reason)}</p>}
+            </>
+          )}
+          {item.open && blocked !== null && !blocked.allow && !unsure && (
             <Alert severity="warning" role="presentation">
               {refusal(blocked.allow_refused)}
             </Alert>
@@ -192,7 +205,7 @@ export const BlockedCard = ({ item }: { readonly item: FeedItem }): JSX.Element 
             </Button>
           )}
           {/* Not while an approval is on its way: closing the item would drop it. */}
-          {item.open && delivery === "" && !sent && (
+          {item.open && (unsure || (delivery === "" && !sent)) && (
             <Button loading={dismissing} onClick={() => void dismiss()}>
               Dismiss
             </Button>
