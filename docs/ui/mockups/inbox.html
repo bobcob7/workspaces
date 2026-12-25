@@ -453,6 +453,7 @@
         <li>The whole command, why it was blocked, and the agent's last question with your answer.</li>
         <li>Allow this action is active only after the end of the command has been on the screen.</li>
         <li>A lock screen never shows the command.</li>
+        <li>Dismiss marks the item read, which closes it and takes the action out of the agent's banner. It isn't offered while an approval waits to be typed.</li>
       </ul>
     </header>
     <div class="frame">
@@ -482,7 +483,7 @@
 <header class="pane-header"><button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button><div class="pane-header__title"><h1 tabindex="-1">Claude Code blocked an action</h1></div></header><div class="pane-body inbox-pane"><div class="readable inbox-fill"><article class="card inbox-card">
               <div class="card__header"><h2><a href="agents.html#agents-waiting">fix-login</a></h2><span class="tag tag--warning">Blocked action</span><span class="meta">1m ago</span></div>
               <div class="card__body inbox-card__body"><p class="muted">Command</p><pre class="inbox-command">git push --force origin fix-login</pre><p class="muted">Why it was blocked</p><p>Force pushing rewrites the history of a shared branch.</p><p class="muted">The agent's last question</p><p>Push the rebased branch?</p><p class="muted">Your answer</p><p>Yes, after the tests pass.</p></div>
-              <div class="inbox-card__reply"><div class="row-gap"><button type="button" class="btn btn--primary btn--md">Allow this action</button><button type="button" class="btn btn--outlined btn--md">Open session</button></div></div>
+              <div class="inbox-card__reply"><div class="row-gap"><button type="button" class="btn btn--primary btn--md">Allow this action</button><button type="button" class="btn btn--outlined btn--md">Open session</button><button type="button" class="btn btn--md">Dismiss</button></div></div>
             </article></div></div>
         </main>
         <footer class="statusbar" data-kit="statusbar"></footer>
@@ -558,7 +559,7 @@ go test ./internal/pkg28/
 go test ./internal/pkg29/
 go test ./internal/pkg30/
 git push --force origin main</pre><p class="muted">Why it was blocked</p><p>Force pushing rewrites the history of a shared branch.</p></div>
-              <div class="inbox-card__reply"><p class="muted">Scroll to the end of the command to allow it.</p><div class="row-gap"><button type="button" class="btn btn--primary btn--md" disabled>Allow this action</button><button type="button" class="btn btn--outlined btn--md">Open session</button></div></div>
+              <div class="inbox-card__reply"><p class="muted">Scroll to the end of the command to allow it.</p><div class="row-gap"><button type="button" class="btn btn--primary btn--md" disabled>Allow this action</button><button type="button" class="btn btn--outlined btn--md">Open session</button><button type="button" class="btn btn--md">Dismiss</button></div></div>
             </article></div></div>
         </main>
         <footer class="statusbar" data-kit="statusbar"></footer>
@@ -573,6 +574,7 @@ git push --force origin main</pre><p class="muted">Why it was blocked</p><p>Forc
       <p class="screen__audit">Audit: none (new section). design/notifications/design.md, sections 10 to 12</p>
       <ul class="screen__notes">
         <li>No Allow button when ws says it can't be allowed; the text says why.</li>
+        <li>Nor on an action older than another of its workspace: "A newer action was blocked since, so this one can't be allowed from here."</li>
       </ul>
     </header>
     <div class="frame">
@@ -602,7 +604,7 @@ git push --force origin main</pre><p class="muted">Why it was blocked</p><p>Forc
 <header class="pane-header"><button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button><div class="pane-header__title"><h1 tabindex="-1">Claude Code blocked an action</h1></div></header><div class="pane-body inbox-pane"><div class="readable inbox-fill"><article class="card inbox-card">
               <div class="card__header"><h2><a href="agents.html#agents-waiting">fix-login</a></h2><span class="tag tag--warning">Blocked action</span><span class="meta">1m ago</span></div>
               <div class="card__body inbox-card__body"><p class="muted">Command</p><pre class="inbox-command">git push --force origin fix-login</pre><p class="muted">Why it was blocked</p><p>Force pushing rewrites the history of a shared branch.</p></div>
-              <div class="inbox-card__reply"><div class="alert alert--warning" role="status"><span class="icon" data-icon="warning"></span><span>It was blocked again after you allowed it. Open the session to decide there.</span></div><div class="row-gap"><button type="button" class="btn btn--outlined btn--md">Open session</button></div></div>
+              <div class="inbox-card__reply"><div class="alert alert--warning" role="status"><span class="icon" data-icon="warning"></span><span>It was blocked again after you allowed it. Open the session to decide there.</span></div><div class="row-gap"><button type="button" class="btn btn--outlined btn--md">Open session</button><button type="button" class="btn btn--md">Dismiss</button></div></div>
             </article></div></div>
         </main>
         <footer class="statusbar" data-kit="statusbar"></footer>
