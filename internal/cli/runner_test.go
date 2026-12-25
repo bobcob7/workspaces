@@ -107,6 +107,27 @@ func TestApp_runRunner(t *testing.T) {
 		assert.NotContains(t, log.all(), "instructions from api")
 		assert.NotContains(t, log.all(), "instructions from web")
 	})
+	t.Run("a one-repo workspace whose session starts above the repo reads the repo's instructions and names it", func(t *testing.T) {
+		root := t.TempDir()
+		state := filepath.Join(root, "state")
+		model, log := recordingRunnerModel(t)
+		app, _, _ := newRunnerTestApp(t, root)
+		workspaceDir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(workspaceDir, "CLAUDE.md"), []byte("instructions from the workspace root"), 0o600))
+		require.NoError(t, os.Mkdir(filepath.Join(workspaceDir, "api"), 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(workspaceDir, "api", "CLAUDE.md"), []byte("instructions from api"), 0o600))
+		ws := workspace.Workspace{ID: "ws-1", Path: workspaceDir, SessionDir: workspace.RootRepoPath}
+		ws.Repos = []workspace.Repo{{ID: "example.test/o/api", Path: "api"}}
+		app.workspaces = &workspaceStoreMock{
+			FindFunc: func(string) (workspace.Workspace, error) { return ws, nil },
+			ListFunc: func() ([]workspace.Workspace, error) { return []workspace.Workspace{ws}, nil },
+		}
+		writeRunnerFiles(t, state, model)
+		require.NoError(t, app.runRunner(t.Context(), "ws-1", false))
+		assert.Contains(t, log.all(), "instructions from api")
+		assert.NotContains(t, log.all(), "instructions from the workspace root")
+		assert.Contains(t, log.all(), "Your repo is in ./api, not in the working directory.")
+	})
 	t.Run("a run.toml that can't be read is an internal error", func(t *testing.T) {
 		app, _, _ := newRunnerTestApp(t, t.TempDir())
 		app.workspaces = &workspaceStoreMock{

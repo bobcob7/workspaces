@@ -37,9 +37,13 @@ type Input struct {
 	Resume    bool
 	Workspace string // the workspace directory: the tools' root and the second place project instructions are read
 	Dir       string // where the agent works: the workspace directory, or a legacy one-repo workspace's repo directory (ADRs 0091, 0028); empty means Workspace
-	ConfigDir string // CONFIG_DIR: config.toml, read for keep_git_tokens
-	Environ   []string
-	Store     resultStore
+	// ProjectDir is where CLAUDE.md, AGENTS.md and .mcp.json are read; empty means the working directory.
+	ProjectDir string
+	// SessionInstructions says where the repo is when the session starts above it (ADR 0100); "" for none. The system prompt ends with it.
+	SessionInstructions string
+	ConfigDir           string // CONFIG_DIR: config.toml, read for keep_git_tokens
+	Environ             []string
+	Store               resultStore
 	// Mail is the daemon's mail service, which the run reads its inbox through
 	// (ws runner children); nil reads none.
 	Mail mailClient
@@ -53,6 +57,15 @@ func (in *Input) workDir() string {
 		return in.Dir
 	}
 	return in.Workspace
+}
+
+// projectDir is the directory the project's instructions and MCP definitions
+// are read from: ProjectDir when set, else the working directory.
+func (in *Input) projectDir() string {
+	if in.ProjectDir != "" {
+		return in.ProjectDir
+	}
+	return in.workDir()
 }
 
 // runClock is the loop's clock: the wall clock, with Sleep as in Input.
@@ -511,7 +524,12 @@ func (s *session) systemPrompt(toolset agent.Toolset) (string, error) {
 		}
 		userFile = filepath.Join(home, ".claude", "CLAUDE.md")
 	}
-	instructions, err := agent.LoadInstructions(s.in.workDir(), s.in.Workspace, userFile)
+	projectDir, workspaceDir := s.in.projectDir(), s.in.Workspace
+	if s.in.ProjectDir != "" {
+		// A session above its repo reads the repo's files only, not the workspace's.
+		workspaceDir = projectDir
+	}
+	instructions, err := agent.LoadInstructions(projectDir, workspaceDir, userFile)
 	if err != nil {
 		return "", fmt.Errorf("loading project instructions: %w", err)
 	}
@@ -519,7 +537,7 @@ func (s *session) systemPrompt(toolset agent.Toolset) (string, error) {
 	if ts, ok := toolset.(interface{ Deferred() string }); ok {
 		deferred = ts.Deferred()
 	}
-	return agent.Preamble(agent.PreambleData{
+	prompt, err := agent.Preamble(agent.PreambleData{
 		Dir:          s.in.workDir(),
 		StepsLeft:    s.run.MaxSteps,
 		MinutesLeft:  int(s.run.Timeout.Minutes()),
@@ -529,6 +547,10 @@ func (s *session) systemPrompt(toolset agent.Toolset) (string, error) {
 		Unavailable:  s.mcpFailed(),
 		Instructions: instructions,
 	})
+	if err != nil || s.in.SessionInstructions == "" {
+		return prompt, err
+	}
+	return prompt + "\n" + s.in.SessionInstructions + "\n", nil
 }
 
 func (s *session) mcpFailed() []string {

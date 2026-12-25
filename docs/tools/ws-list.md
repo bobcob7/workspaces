@@ -130,7 +130,7 @@ $ ws list --json
       "created_at": "2026-10-18T08:12:00Z",
       "session": { "kind": "agent", "id": "e8cdf5d8", "state": "stopped", "pid": null, "stale": false },
       "repos": [
-        { "id": "github.com/bobcob7/buff-bear", "path": ".",
+        { "id": "github.com/bobcob7/buff-bear", "path": "buff-bear",
           "ref": "main", "ref_kind": "branch" }
       ],
       "hidden": false,

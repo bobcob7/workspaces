@@ -98,7 +98,7 @@ func (s *session) mcpDefs() ([]mcp.ServerDef, error) {
 	if len(s.run.MCPServers) == 0 {
 		return nil, nil
 	}
-	defs, warnings, err := mcp.LoadDefs(s.in.workDir(), mcp.ClaudeConfigPath(s.in.Environ))
+	defs, warnings, err := mcp.LoadDefs(s.in.projectDir(), mcp.ClaudeConfigPath(s.in.Environ))
 	if err != nil {
 		return nil, fmt.Errorf("loading MCP servers: %w", err)
 	}

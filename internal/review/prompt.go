@@ -36,6 +36,8 @@ type PromptPR struct {
 type Prompt struct {
 	Repo string
 	Ref  string
+	// Dir is the repo's folder, from the review's working directory.
+	Dir string
 	// PR is nil for a review of a commit.
 	PR *PromptPR
 	// Subagents are the review-<profile> subagents' names.

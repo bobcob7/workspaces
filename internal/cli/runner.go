@@ -184,14 +184,16 @@ func (a *App) runRunner(ctx context.Context, id string, resume bool) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	in := runner.Input{
-		Files:     runner.FilesFor(a.paths.State, ws.ID),
-		Resume:    resume,
-		Workspace: ws.Path,
-		Dir:       ws.Path,
-		ConfigDir: a.paths.Root,
-		Environ:   a.environ,
-		Store:     runnerRecords{Store: machine.NewStore(a.paths.State), workspaces: a.workspaces},
-		Mail:      a.newRunnerMail(ws.ID),
+		Files:               runner.FilesFor(a.paths.State, ws.ID),
+		Resume:              resume,
+		Workspace:           ws.Path,
+		Dir:                 ws.Path,
+		ProjectDir:          ws.OneRepoDir(),
+		SessionInstructions: sessionInstructions(&ws, false),
+		ConfigDir:           a.paths.Root,
+		Environ:             a.environ,
+		Store:               runnerRecords{Store: machine.NewStore(a.paths.State), workspaces: a.workspaces},
+		Mail:                a.newRunnerMail(ws.ID),
 	}
 	if err := runner.Execute(ctx, &in); err != nil {
 		return newError(codeInternal, err)

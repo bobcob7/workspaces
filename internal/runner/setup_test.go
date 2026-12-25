@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -235,4 +236,59 @@ func TestSession_systemPrompt_namesTheSessionDirectory(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, prompt, "working in "+repo)
 	assert.Contains(t, prompt, "repo rules")
+}
+
+func TestInput_projectDir(t *testing.T) {
+	t.Parallel()
+	t.Run("is the working directory when no project directory is set", func(t *testing.T) {
+		t.Parallel()
+		in := Input{Workspace: "/ws", Dir: "/ws/repo"}
+		assert.Equal(t, "/ws/repo", in.projectDir())
+	})
+	t.Run("is the project directory when set", func(t *testing.T) {
+		t.Parallel()
+		in := Input{Workspace: "/ws", Dir: "/ws", ProjectDir: "/ws/repo"}
+		assert.Equal(t, "/ws/repo", in.projectDir())
+	})
+}
+
+func TestSession_mcpDefs_readsTheProjectDirectory(t *testing.T) {
+	t.Parallel()
+	workspace := t.TempDir()
+	repo := filepath.Join(workspace, "repo")
+	require.NoError(t, os.Mkdir(repo, 0o755))
+	stdio := `{"mcpServers":{"%s":{"type":"stdio","command":"x"}}}`
+	require.NoError(t, os.WriteFile(filepath.Join(workspace, ".mcp.json"), []byte(fmt.Sprintf(stdio, "root")), fileMode))
+	require.NoError(t, os.WriteFile(filepath.Join(repo, ".mcp.json"), []byte(fmt.Sprintf(stdio, "tools")), fileMode))
+	run := sampleRun()
+	run.MCPServers = []string{"tools", "root"}
+	s := &session{run: run, in: Input{Workspace: workspace, Dir: workspace, ProjectDir: repo, Environ: []string{"HOME=" + t.TempDir()}}, log: slog.New(slog.DiscardHandler)}
+	defs, err := s.mcpDefs()
+	require.NoError(t, err)
+	require.Len(t, defs, 1)
+	assert.Equal(t, "tools", defs[0].Name)
+}
+
+func TestSession_systemPrompt_readsTheProjectDirectoryOnly(t *testing.T) {
+	t.Parallel()
+	workspace := t.TempDir()
+	repo := filepath.Join(workspace, "repo")
+	require.NoError(t, os.Mkdir(repo, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(workspace, "CLAUDE.md"), []byte("workspace rules"), fileMode))
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "CLAUDE.md"), []byte("repo rules"), fileMode))
+	const layout = "Your repo is in ./repo, not in the working directory."
+	s := &session{run: sampleRun(), in: Input{Workspace: workspace, Dir: workspace, ProjectDir: repo, SessionInstructions: layout}}
+	prompt, err := s.systemPrompt(nil)
+	require.NoError(t, err)
+	assert.Contains(t, prompt, "repo rules")
+	assert.NotContains(t, prompt, "workspace rules")
+	assert.Contains(t, prompt, layout)
+}
+
+func TestSession_systemPrompt_noLayoutSentenceWithoutSessionInstructions(t *testing.T) {
+	t.Parallel()
+	s := &session{run: sampleRun(), in: Input{Workspace: t.TempDir()}}
+	prompt, err := s.systemPrompt(nil)
+	require.NoError(t, err)
+	assert.NotContains(t, prompt, "not in the working directory")
 }

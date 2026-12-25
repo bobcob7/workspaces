@@ -128,7 +128,7 @@ export const stopAgent = createAppThunk<void, Entry>(
   },
 );
 
-/** The directory the editor opens: the workspace, which is the repo's root when it has exactly one (ADR 0091); a workspace made before that has its repo in a subdirectory, which is opened instead (ADR 0051). */
+/** The directory the editor opens: the repo's when the workspace has exactly one (ADR 0051), which is a subdirectory (ADR 0100) or, for an ADR 0091 workspace, the workspace itself; else the workspace. */
 export const editorDir = (entry: Entry): string => {
   const [onlyRepo] = entry.repos;
   return entry.repos.length === 1 && onlyRepo !== undefined && onlyRepo.path !== "." && onlyRepo.path !== "" ? `${entry.path}/${onlyRepo.path}` : entry.path;

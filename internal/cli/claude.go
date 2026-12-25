@@ -858,7 +858,11 @@ func (a *App) startAgent(ctx context.Context, ws *workspace.Workspace, args []st
 	if noPeerTools {
 		disallowed = claude.PeerTools()
 	}
-	started, err := a.claude.Start(ctx, claude.StartOptions{Dir: dir, Name: ws.ID, Args: args, ConfigDir: configDir, Env: extra, DisallowedTools: disallowed})
+	started, err := a.claude.Start(ctx, claude.StartOptions{
+		Dir: dir, Name: ws.ID, Args: args, ConfigDir: configDir, Env: extra, DisallowedTools: disallowed,
+		Instructions:     sessionInstructions(ws, excludesRepoSettings(args)),
+		InstructionsFile: filepath.Join(a.paths.State, ws.ID, instructionsFile),
+	})
 	if err != nil {
 		a.removeWorkspace(ws.ID)
 		return claude.Started{}, a.startError(err, dir, trustErr)
@@ -876,9 +880,13 @@ func (a *App) startAgent(ctx context.Context, ws *workspace.Workspace, args []st
 	return started, nil
 }
 
+// instructionsFile is the file in a workspace's state directory that holds
+// the appended system prompt of its `claude --bg` session.
+const instructionsFile = "system-prompt.md"
+
 // agentDir is the directory the session starts in: the workspace's session
 // directory (Workspace.TrustDir), which is the workspace directory except for
-// a one-repo workspace made under ADR 0028, whose session runs in its repo. ws
+// an old one-repo workspace whose session runs in its repo (ADR 0028). ws
 // trusts it in Claude Code first (ADR 0101). A trust ws adds is recorded
 // first, so removing the workspace, on any path, takes it back. The returned
 // error is why trusting failed, for startError. Any failure is also a

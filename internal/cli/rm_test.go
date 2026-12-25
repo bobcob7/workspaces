@@ -416,22 +416,23 @@ func TestApp_runRmRemote(t *testing.T) {
 	})
 }
 
-// makeLegacy turns the one-repo workspace at path, which ws claude made
-// with its repo at the root, into one made before ADR 0091: the repo in
-// the subdirectory sub, recorded as path = sub, with its trust, and its
-// trust record, on <ws>/<sub>. It returns that directory.
+// makeLegacy turns the one-repo workspace at path, which ws claude made,
+// into one made under ADR 0028: no session_dir, and the trust, with its
+// trust record, on <ws>/<sub>, the repo's directory. It returns that
+// directory.
 func (e *lifetimeE2E) makeLegacy(t *testing.T, path, sub string) string {
 	t.Helper()
 	id := filepath.Base(path)
-	tmp := path + "-legacy"
-	require.NoError(t, os.Rename(path, tmp))
-	require.NoError(t, os.Mkdir(path, 0o750))
-	require.NoError(t, os.Rename(tmp, filepath.Join(path, sub)))
 	record := filepath.Join(e.paths.State, id, "workspace.toml")
 	data, err := os.ReadFile(record)
 	require.NoError(t, err)
-	require.Contains(t, string(data), `path = "."`)
-	require.NoError(t, os.WriteFile(record, []byte(strings.Replace(string(data), `path = "."`, fmt.Sprintf("path = %q", sub), 1)), 0o600))
+	text := string(data)
+	for _, edit := range [][2]string{{"version = 5\n", "version = 1\n"}, {"session_dir = \".\"\n", ""}} {
+		require.Contains(t, text, edit[0])
+		text = strings.Replace(text, edit[0], edit[1], 1)
+	}
+	require.Contains(t, text, fmt.Sprintf("path = %q", sub))
+	require.NoError(t, os.WriteFile(record, []byte(text), 0o600))
 	repoDir := filepath.Join(path, sub)
 	writeClaudeJSON(t, e.claudeJSON, e.paths.Workspaces, repoDir)
 	trust := fmt.Sprintf("version = 1\ndir = %q\ncreated_entry = true\n", repoDir)

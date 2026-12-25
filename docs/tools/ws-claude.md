@@ -19,20 +19,50 @@ claude --bg -n <workspace id> --settings '{"worktree":{"bgIsolation":"none"}}' <
 ```
 
 The agent always starts in the workspace directory. With exactly one repo,
-that directory is the repo (cloned at its root, `"path": "."`), so Claude
-Code loads the repo's own `CLAUDE.md` and `.claude/` settings as a project.
-`ws` marks that directory trusted in Claude Code's global config
+the repo is in a subdirectory named after it, such as `buff-bear`
+(`"path": "buff-bear"`), and `ws` tells the agent so in an appended system
+prompt. An older one-repo workspace keeps the layout it was made with: the
+repo is the workspace directory itself, or the session runs inside the repo's
+subdirectory ([0100](../adrs/0100-single-repo-in-a-subfolder.md)). A new one's
+record is version 5, which an older `ws` refuses as written by a newer `ws`.
+
+Because the repo is below the working directory, Claude Code loads only part
+of its configuration:
+
+- `CLAUDE.md` and its imports, `.claude/CLAUDE.md`, rules and
+  `CLAUDE.local.md` load once the agent reads or writes a file in the repo.
+- Its skills load only after the `Read` or `Write` tool has used a file
+  there.
+- Its settings (deny rules included), `env`, hooks, `.mcp.json`, slash
+  commands and agents never load
+  ([issue 203](https://github.com/bobcob7/workspaces/issues/203)).
+
+`ws` marks the workspace directory trusted in Claude Code's global config
 (`~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json`) when it starts the
 agent, so no one has to accept a trust prompt. See [Trust](#trust).
 
-Everything after `--` goes to `claude` unchanged: the prompt, and options
-such as `--model` or `--permission-mode`. The `bgIsolation` setting makes
+Everything after `--` goes to `claude`: the prompt, and options such as
+`--model` or `--permission-mode`, unchanged but for `--settings` and, with one
+repo, the two options that append to the system prompt (below). The `bgIsolation` setting makes
 Claude edit the workspace's repos directly instead of trying to create its
 own worktree ([0015](../adrs/0015-workspace-lifetime-follows-session.md)).
 `--settings` can't be among them: Claude Code keeps only the last
 `--settings`, so yours would silently replace `ws`'s. Put your settings in a
 settings file, such as `~/.claude/settings.json`, instead
 ([0024](../adrs/0024-claude-code-client.md)).
+
+With exactly one repo, `ws` appends its own sentence to the system prompt, and
+`claude` keeps only the last of a repeated option. So `ws` takes your
+`--append-system-prompt` and `--append-system-prompt-file` (either spelling,
+repeated or not), joins their texts after its sentence with blank lines, and
+passes the result as one `--append-system-prompt-file`: `system-prompt.md`,
+mode 0600, in the workspace's state directory, removed with the workspace. A
+file's content so never appears in `claude`'s arguments, which other users can
+see and `ws` logs and prints in errors. Each file must be a regular file of at
+most 64 KiB, so not `/dev/stdin` or a pipe, and a relative path is read from
+the workspace directory. `ws` reads it once, at the start. With nothing of its
+own to add (several repos, none, or an older layout), `ws` passes both options
+to `claude` as you wrote them.
 
 - **With a prompt**, `ws` waits only until Claude has accepted the session,
   then prints the workspace id, the Claude session id, and the workspace
@@ -163,8 +193,11 @@ the workspaces root, `$CONFIG_DIR/workspaces`, or anything else first.
   can't be read or parsed is left alone.
 - `ws` records the trust it adds in `state/<id>/trust`, and takes it back
   when the workspace is removed, however that happens.
-- Trusting a directory lets its `.claude/settings.json` allow rules apply, so
-  start agents only on repos you trust.
+- Trusting a directory lets its `.claude/settings.json` allow rules apply. For
+  a new one-repo workspace that is the folder above the repo, so the repo's own
+  settings, allow and deny rules included, don't load. The agent still follows
+  the repo's `CLAUDE.md` and runs its commands, so start agents only on repos
+  you trust.
 
 If `ws` can't write the trust, it warns, and the start goes on. If Claude
 Code then refuses the directory, `ws claude` fails with `claude_untrusted`
@@ -198,7 +231,7 @@ $ ws claude --json buff-bear@feat/new-thing bobcob7/api@v2.1.0 -- --model opus "
 # ref_kind is branch, tag, commit or cache-branch (a branch published to the
 # cache, from the spec <repo>@cache:<name>)
 
-# One repo: the agent starts in .../fix-login-d8efb24f, the repo's root
+# One repo: the agent starts in .../fix-login-d8efb24f, with the repo in ./buff-bear
 $ ws claude --name fix-login buff-bear -- "Fix the login bug"
 fix-login-d8efb24f  e8cdf5d8  /Users/me/Library/Application Support/workspaces/workspaces/fix-login-d8efb24f
 
@@ -221,7 +254,8 @@ See also the [workspace creation errors](README.md#creating-a-workspace).
 
 | Situation                                        | Error code         | Exit |
 | ------------------------------------------------ | ------------------ | ---- |
-| `--settings` among the arguments after `--`      | `usage`            | 2    |
+| `--settings` among the arguments after `--` given twice, or not one inline JSON object of at most 64 KiB | `usage` | 2 |
+| `--append-system-prompt` or `-file` with no value, or, with one repo, a file that can't be read, isn't a regular file or is over 64 KiB | `usage` | 2 |
 | `claude` not on `PATH`                           | `claude_missing`   | 1    |
 | `claude` older than 2.1.302                      | `claude_failed`    | 1    |
 | Claude Code refused the workspace directory as untrusted (see [Trust](#trust)) | `claude_untrusted` | 1 |

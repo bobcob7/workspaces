@@ -180,8 +180,9 @@ fn label(with: OpenWith) -> &'static str {
 }
 
 /// The directory to open: for Editor with exactly one repo in a subdirectory
-/// (a workspace made before ADR 0091), `Path::new(path).join(&repos[0])`;
-/// otherwise `path`, which is the repo itself when its path is ".".
+/// (a new workspace, ADR 0100, or one made before ADR 0091),
+/// `Path::new(path).join(&repos[0])`; otherwise `path`, which is the repo
+/// itself when its path is "." (a workspace made under ADR 0091).
 pub fn target_dir(with: OpenWith, path: &str, repos: &[String]) -> PathBuf {
     match (with, repos) {
         (OpenWith::Editor, [repo]) if repo != "." && !repo.is_empty() => Path::new(path).join(repo),

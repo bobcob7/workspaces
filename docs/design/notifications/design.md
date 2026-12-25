@@ -15,16 +15,11 @@ Trust and typing were since tested on Claude Code 2.1.358 (Linux, a fake model
 server, `default` and `plan` mode, `ws`'s own code imitated). Sections 4 and 5
 hold the results.
 
-**Decision 13 (a single repo in a subfolder) is deferred**, and T5 to T8 are not
-in the first pull request. Tests showed:
-
-- With the session above the repo, the repo's `.claude/settings.json` (deny
-  rules included), `env`, hooks and `.mcp.json` never load.
-- `--add-dir` restores none of them, and it needs its own trust entry for the
-  repo.
-- In the current layout, trusting only the workspace directory is enough.
-
-The user has not yet chosen what to do.
+**Decision 13 is settled:** the repo of a new one-repo workspace is a plain
+subfolder and the session starts above it, with no `--add-dir` and no symlinks.
+What Claude Code then doesn't load is a shortcoming
+([ADR 0100](../../adrs/0100-single-repo-in-a-subfolder.md#accepted-shortcoming),
+[issue 203](https://github.com/bobcob7/workspaces/issues/203)).
 
 ## Contents
 
@@ -50,8 +45,6 @@ workspace, whose session runs inside the repo, by its data: one repo whose path
 isn't `"."`. A new workspace with its repo in a subfolder has the same data, so
 `ws` would look for its session in the wrong folder and trust the wrong folder.
 The record gets a new key to tell them apart ([section 3](#3-workspace-layout)).
-This matters only if decision 13 is taken up: it is deferred (see the top of
-this page).
 
 Where the spec left room, this design chose:
 
@@ -78,6 +71,7 @@ with `git rebase --onto origin/main <old tip of the base>`.
 | PR | Branch | After it merges |
 |---|---|---|
 | 1. Safe start and typing | `feat/notify` | `ws` never types into a dialog, trusts every workspace, and no longer hands agents the web password. Nothing new to see in the apps. Includes these documents |
+| 1b. Repo in a subfolder | `feat/notify-layout` | A new one-repo workspace holds its repo in a subfolder, its session starts above it and is told where the repo is, and `ws`'s runner, prompts and guides agree (T5 to T8) |
 | 2. The person's mailbox | `feat/notify-mailbox` | The whole back end: the feed, `withdraw`, the 10-minute rule, late answers. The web app alerts on mailbox messages as the desktop app does, and the four-workspace limit is gone. `person` as a target is still refused, with `person_unavailable` |
 | 3. Inbox | `feat/notify-inbox` | Inbox, question card, banner; a tap opens the exact question. The last commit lets agents name `person` |
 | 4. Claude's own questions | `feat/notify-questions` | Blocked actions and untrusted folders are items; last commit: AskUserQuestion is removed |
@@ -91,10 +85,6 @@ it. `withdraw` and `--wait` without a duration work from PR 2, for questions to 
 parent. No agent is *told* to use `ask person` before PR 4.
 
 ## 3. Workspace layout
-
-**Deferred (decision 13): not built.** The text below is the design as it was.
-Today a new one-repo workspace holds its repo at the workspace directory
-(ADR 0091), and its record has no `session_dir`.
 
 New one-repo workspace `fix-login-d8efb24f` of `github.com/bobcob7/buff-bear`:
 
@@ -126,8 +116,8 @@ path = "buff-bear"
   so the version is 5. Hiding, renaming or re-parenting rewrites the record and
   must keep the key.
 - `Workspace.OneRepoDir()` returns the absolute path of the only repo when it is
-  in a subfolder of a new-layout workspace, else `""`. `--add-dir`, the
-  instruction and the `ws` runner use it.
+  in a subfolder of a new-layout workspace, else `""`. The instruction
+  ([section 6](#6-starting-claude)) and the `ws` runner use it.
 
 What assumed that the working directory is the repo:
 
@@ -160,13 +150,12 @@ itself has the entry. A trusted folder above it doesn't count.
 written by the `Trust` call that follows.
 
 **Tested.** The entry on the session's folder is enough while the folder above
-is untrusted, whether the folder is the repo (the current layout) or a plain
-folder above it. An
+is untrusted, in the new layout and in the old one (the folder is the repo). An
 entry written while Claude's background service runs takes effect at once.
 
 **`ws` must not rely on the workspaces folder's trust.** With only that entry,
-a session in a plain folder above the repo started (7 of 7), but one in the
-repo, as in the current layout, was refused (8 of 8). `ws` writes the session folder's own entry every time.
+a new-layout session started (7 of 7), but an old-layout one, inside a git repo,
+was refused (8 of 8). `ws` writes the session folder's own entry every time.
 
 Removing the entry doesn't stop a running session, and Claude Code doesn't
 restore it: after a stop, `respawn` exits 1. Writing before every restart covers
@@ -316,53 +305,58 @@ inside `<pasted_content>` (2.1.358; recorded in
 
 ## 6. Starting Claude
 
-**Deferred (with T5 to T8):** decision 13 is not in the first pull request, and
-the user has not yet chosen. The text below is the design as it was; it is not
-redesigned here. PR 4 also builds on `StartOptions` (`Instructions`, `Hooks`)
-and `instructions.go` from this section, which therefore don't exist yet.
-What testing found, with the session in `<workspace>` and the repo in
-`<workspace>/<repo>`:
+Claude starts in the workspace directory. With one repo, the repo is the plain
+folder `<workspace>/<name>`. `ws` passes **no `--add-dir`** and makes no
+symlink, so the repo needs no trust entry: the workspace directory's own entry
+([section 4](#4-trust)) is the only one.
 
-- `--add-dir <repo>` is refused (`Added folder not trusted`) unless the repo
-  folder has its own trust entry. Neither the workspace's entry nor the
-  workspaces folder's covers it. `ws` would have to write that entry, and remove
-  it with the workspace.
-- The repo's `.claude/settings.json` (deny and allow rules, `env`, hooks) and
-  its `.mcp.json` do not load, with or without `--add-dir`. A file that a repo
-  deny rule protects was read.
-- With `--add-dir`, skills, commands and agents load at start. `CLAUDE.md` and
-  rules load once the agent reads or writes a file in the repo.
+**What loads from the repo.** A tester measured this with no `--add-dir`
+(Claude Code 2.1.358, a fake model server):
 
-`claude.StartOptions` gains three fields:
+| From `<workspace>/<name>` | Loaded |
+|---|---|
+| `CLAUDE.md` and its imports, `.claude/CLAUDE.md`, rules, `CLAUDE.local.md` | once the agent reads or writes a file in the repo (`Read`, `Write` and `cat` in Bash, 3 of 3 each) |
+| skills | only after `Read` or `Write` of a file in the repo |
+| settings (deny rules included), `env`, hooks, `.mcp.json`, slash commands, agents | never |
+
+The "never" row is accepted
+([issue 203](https://github.com/bobcob7/workspaces/issues/203)). Phase 1 shows
+no notice about it.
+
+So the agent has to be told where its repo is: the working directory isn't a git
+checkout, and nothing from the repo is in its context at start. `ws` says so in
+an appended system prompt. `claude.StartOptions` gains:
 
 ```go
-AddDirs      []string // each as one token: --add-dir=<dir>
-Instructions string   // --append-system-prompt=<text>
-Hooks        map[string]any // the "hooks" object merged into --settings
+Instructions string         // --append-system-prompt=<text>
+Hooks        map[string]any // PR 4: the "hooks" object merged into --settings
 ```
 
-- One token per option, because `--add-dir` takes several values and would
-  swallow the prompt. **[T1]** checks that Claude accepts the `=` form.
+- One token, `--append-system-prompt=<text>`. T1 checked that Claude accepts the
+  `=` form, that the prompt after it arrives whole, and that the option is in
+  `respawnFlags`, so a restart has it.
 - If the caller's own arguments have `--append-system-prompt`, the texts are
   joined, `ws`'s first. `--append-system-prompt-file` is read (a regular file,
   at most 64 KiB) and joined the same way.
-- `MergeSettings(caller, hooks)`: other keys merge as today. For each hook
-  event, `ws`'s entries are **appended** to the caller's list; replacing it would
-  drop the caller's hooks.
-- Claude Code keeps these options in `respawnFlags`, so a restart has them.
+- A `claude-headless` agent already gets an appended system prompt; the same
+  sentence is added to it.
+- `MergeSettings(caller, hooks)` (PR 4): other keys merge as today. For each
+  hook event, `ws`'s entries are **appended** to the caller's list; replacing it
+  would drop the caller's hooks.
 
 Instructions, built by `internal/cli/instructions.go`:
 
 | When | Text |
 |---|---|
-| New one-repo layout (deferred) | `Your repo is in ./<name>, not in the working directory. Read ./<name>/CLAUDE.md if it exists, and run git and build commands there.` |
+| New one-repo layout (PR 1b) | `Your repo is in ./<name>, not in the working directory. Read ./<name>/CLAUDE.md if it exists, and run git and build commands there.` |
 | Top-level, on this machine (PR 4) | `To ask the user something, run in the background: ws machine ask person "<question>" --option <answer> --wait, then end your turn; the command prints the answer. One question at a time. Use ws machine send person "<text>" to tell them something without waiting.` |
 | Child (PR 4) | The same with `ask parent`, and no `send person` |
 | Loop run (PR 4) | `Nobody answers during a scheduled run. If you need an answer, end with ws machine result BLOCKED --file <your question>.` |
 | All of these (PR 4) | `If Claude Code denies an action, don't retry it or work around it. Say what was denied and stop.` |
 
-The repo name comes from a repo id, which allows only safe characters; a test
-proves a quote or newline can't get in.
+A workspace with no repo or several, and one in an older one-repo layout, gets
+no layout sentence. The repo name comes from a repo id, which
+allows only safe characters; a test proves a quote or newline can't get in.
 
 ## 7. Messages to the person
 
