@@ -3,7 +3,7 @@
 People and the desktop app write to agents with `ws message`. Agents
 can't run it: inside an agent's workspace every subcommand is refused.
 The agent's side is [`ws machine send`, `ask`, `reply` and `inbox`](ws-machine.md#ws-machine-send-ask-reply-and-inbox).
-The guides (`ws llm message`, `ws llm message send`, `list`, `reply`, `feed`, `item`, `read`) list every flag
+The guides (`ws llm message`, `ws llm message send`, `list`, `reply`, `feed`, `item`, `read`, `allow`) list every flag
 and error; this page is the reference (agent-comms design §4.5,
 §8.3; notifications design §8, The feed).
 
@@ -17,24 +17,39 @@ ws message reply <MESSAGE-ID> [--file <PATH> | --file - | <TEXT>] [--allow | --d
 ws message feed [--wait DUR] [--version V] [--json]
 ws message item <MESSAGE-ID> [--json]
 ws message read <MESSAGE-ID>... [--json]
+ws message allow <MESSAGE-ID> --sha256 <HASH> [--json]
 ```
 
 - `feed` lists what the person is told or asked: open questions and approval
-  requests, messages from agents and blocked loop runs. The types
-  `blocked_action` and `untrusted` are reserved: nothing makes such an item
-  yet. It is the desktop app's feed (`Mail.Feed`). With `--wait` it blocks up
-  to 30s until the feed is no longer the `--version` you pass; its `version`
+  requests, messages from agents, blocked loop runs, denied actions
+  (`blocked_action`) and folders `ws` couldn't record trust for (`untrusted`, one
+  open item per workspace, closed when `ws` next records it). A
+  `blocked_action` item comes from the `PermissionDenied` hook `ws` adds to its
+  background Claude sessions on this machine
+  ([ws claude](ws-claude.md)). It is the desktop app's feed (`Mail.Feed`). With
+  `--wait` it blocks up to 30s until the feed is no longer the `--version` you
+  pass; its `version`
   is what to pass next time. A child's question nobody answered for 10 minutes
   is listed with `via` `child` and its parent's name in `parent_name`; a
   blocked loop's name is in `loop`. A body and an answer's text are cut at
   4 KiB, and a very large feed is cut further (`ws llm message feed`).
 - `item` shows one item with its whole body, even a closed one that the feed
-  no longer lists. An id that never was an item, or whose workspace was
+  no longer lists. A `blocked_action` item's `body` is empty: its command is
+  `blocked.command`, printed with its hash and reason without `--json`. An id that never was an item, or whose workspace was
   removed, is `no_message`.
 - `read` marks feed items as read (`Mail.Receipt`), so they leave the open
-  feed. It closes a `message` or `loop_blocked` item. Up to 100 ids; an
+  feed. It closes a `message`, `loop_blocked`, `untrusted` or `blocked_action` item. Up to 100 ids; an
   unknown id, or a child's question (`not_in_tree`), marks nothing.
 
+- `allow` approves a `blocked_action` item (`Mail.Allow`), so the agent runs
+  the command once. `--sha256` is the item's `command_sha256`, for the command
+  you were shown. The daemon types the approval into the session, retrying for
+  10 minutes while a dialog is open; a restart forgets an approval that waits.
+  One that may have reached Claude is never offered or typed again
+  (`maybe_sent`). It is refused for an item that can't be allowed
+  (`blocked.allow_refused`: `not_bash`, `subagent`, `too_long`,
+  `hidden_characters`, `no_reviewer`, `blocked_again`, `maybe_sent`), that is
+  closed, or that another blocked action of the workspace followed.
 - `send` stores the message from `person`, so the agent reads it as the
   person's. The default kind is `instruction`. `--kind question` asks the
   agent something, and the agent answers with `ws machine reply`.
@@ -63,6 +78,7 @@ ws message read <MESSAGE-ID>... [--json]
 | `--after-seq <N>` | `watch`: only the messages whose seq is greater than this; default `0` |
 | `--wait <DUR>` | `watch` or `feed`: block up to this long for a message or a change to the feed, at most `30s`; default `0` |
 | `--version <V>` | `feed`: the `version` of the feed you already have; with `--wait` the answer waits while it is unchanged |
+| `--sha256 <HASH>` | `allow`: the item's `command_sha256` |
 | `--json` | Print the stored message (or the list) as JSON; without it, one line of text per message |
 
 The text is at most 32 KiB; longer is `message_too_large`. An agent
@@ -90,9 +106,10 @@ reach.
 | --- | --- | --- |
 | Inside an agent's workspace, or `WS_AGENT_WORKSPACE` set | `person_only` | 4 |
 | No such workspace on this machine, or no such message; `item` or `read` with an id that is no item | `workspace_not_found`, `no_message` | 3 |
-| No text, a `--kind` a person doesn't send, or a bad flag; `watch` with no workspace, a negative `--after-seq`, or `--wait` over 30s; `feed` with `--wait` over 30s; `read` with more than 100 ids | `usage` | 2 |
+| No text, a `--kind` a person doesn't send, or a bad flag; `watch` with no workspace, a negative `--after-seq`, or `--wait` over 30s; `feed` with `--wait` over 30s; `read` with more than 100 ids; `allow` without `--sha256`, of an item that can't be allowed, or with another command's hash | `usage` | 2 |
 | Text over 32 KiB | `message_too_large` | 2 |
 | `read` with a child's question | `not_in_tree` | 4 |
+| `allow` of an item that is closed or no longer the newest blocked action | `not_a_question` | 4 |
 | A message that takes no answer, or is already answered | `not_a_question`, `already_answered` | 4 |
 | The ws daemon, which owns the mail, is not running: nothing was stored (`list` read nothing). Ask the person to start it, then retry; with `details.idempotency_key` the message may have been stored: run `ws message list` | `daemon_unavailable` | 1 |
 
@@ -107,4 +124,5 @@ $ ws message feed --json
 $ ws message feed --version 5f2c… --wait 25s --json
 $ ws message item m-01JFA3C7XK3M9V0T8R4Q6W2B1D --json
 $ ws message read m-01JFA3C7XK3M9V0T8R4Q6W2B1D
+$ ws message allow m-01JFA3C7XK3M9V0T8R4Q6W2B1D --sha256 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
 ```

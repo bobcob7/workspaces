@@ -99,10 +99,10 @@ case_ 'ws loop run claude-loop' loop run --json --force claude-loop
 
 [ ! -e "$tmp/run/ws" ] && ! find "$tmp/run" -name '*.sock' | grep -q . || { echo "a daemon socket exists" >&2; exit 1; }
 
-# Normalise: workspace ids, temp dir, timestamps.
+# Normalise: the ws binary, workspace ids, temp dir, timestamps.
 ids=$(grep -ho '"id":"[^"]*"' "$tmp/stdout" | sed 's/"id":"\(.*\)"/\1/' | sort -u)
 cp "$raw" "$tmp/norm"
-sed -i "s#$tmp#<DIR>#g" "$tmp/norm"
+sed -i "s#$ws#<WS>#g; s#$tmp#<DIR>#g" "$tmp/norm"
 for id in $ids; do sed -i "s#$id#<WS_ID>#g" "$tmp/norm"; done
 sed -i -E 's/loop-[a-z0-9-]+-[0-9a-f]{8}/<WS_ID>/g' "$tmp/norm"
 sed -i -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z?/<TIME>/g; s/\b0a1b2c3d[0-9]+\b/<SESSION>/g' "$tmp/norm"

@@ -18,6 +18,7 @@
     .inbox-card__reply { display: flex; flex: none; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-top: 1px solid var(--color-border); }
     .inbox-card__options { max-height: 25vh; overflow: auto; }
     .inbox-card__send { display: flex; gap: var(--space-2); }
+    .inbox-command { flex: none; margin: 0; padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-sm); font-family: var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
   </style>
 </head>
 <body>
@@ -436,6 +437,218 @@
 
                 <form class="inbox-card__send"><input class="input grow" type="text" aria-label="Your answer" placeholder="Type an answer" value="Yes, merge" disabled><button type="button" class="btn btn--primary btn--md" disabled>Send</button></form>
               </div>
+            </article></div></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="inbox"></nav>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="inbox-blocked">
+    <header class="screen__head">
+      <h2>Blocked action</h2>
+      <p class="screen__audit">Audit: none (new section). design/notifications/design.md, sections 10 to 12</p>
+      <ul class="screen__notes">
+        <li>The whole command, why it was blocked, and the agent's last question with your answer.</li>
+        <li>Allow this action is active only after the end of the command has been on the screen.</li>
+        <li>A lock screen never shows the command.</li>
+        <li>Dismiss marks the item read, which closes it and takes the action out of the agent's banner. It isn't offered while an approval waits to be typed.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="inbox"></nav>
+        <aside class="list" aria-label="Inbox">
+          <div class="list__body" role="listbox" aria-label="Inbox items">
+<div class="list__group"><span class="group-label">Waiting for you</span><span class="count">4</span></div>
+<div class="row" role="option" aria-selected="true"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Claude Code blocked an action</span><span class="row__meta">fix-login · Blocked action</span></span><span class="row__trail">1m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Merge now?</span><span class="row__meta">fix-login asks</span></span><span class="row__trail">2m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Keep the old column?</span><span class="row__meta">api-bump's child asks · over 10 minutes</span></span><span class="row__trail">14m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Release notes are ready</span><span class="row__meta">docs-sweep · Message</span></span><span class="row__trail">20m</span></div>
+<div class="list__group"><span class="group-label">Earlier</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Which branch?</span><span class="row__meta">wiki-scopes · Answered · Not delivered yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Run the migration?</span><span class="row__meta">loam-port · Answered · Not picked up yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="stopped"></span><span class="row__main"><span class="row__title">Rebase first?</span><span class="row__meta">deploy-docs · Withdrawn by the agent</span></span><span class="row__trail">2h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="done"></span><span class="row__main"><span class="row__title">Loop deps-bump is blocked</span><span class="row__meta">deps-bump · Read</span></span><span class="row__trail">1d</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+<header class="pane-header"><button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button><div class="pane-header__title"><h1 tabindex="-1">Claude Code blocked an action</h1></div></header><div class="pane-body inbox-pane"><div class="readable inbox-fill"><article class="card inbox-card">
+              <div class="card__header"><h2><a href="agents.html#agents-waiting">fix-login</a></h2><span class="tag tag--warning">Blocked action</span><span class="meta">1m ago</span></div>
+              <div class="card__body inbox-card__body"><p class="muted">Command</p><pre class="inbox-command">git push --force origin fix-login</pre><p class="muted">Why it was blocked</p><p>Force pushing rewrites the history of a shared branch.</p><p class="muted">The agent's last question</p><p>Push the rebased branch?</p><p class="muted">Your answer</p><p>Yes, after the tests pass.</p></div>
+              <div class="inbox-card__reply"><div class="row-gap"><button type="button" class="btn btn--primary btn--md">Allow this action</button><button type="button" class="btn btn--outlined btn--md">Open session</button><button type="button" class="btn btn--md">Dismiss</button></div></div>
+            </article></div></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="inbox"></nav>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="inbox-blocked-long">
+    <header class="screen__head">
+      <h2>Blocked action: a long command</h2>
+      <p class="screen__audit">Audit: none (new section). design/notifications/design.md, sections 10 to 12</p>
+      <ul class="screen__notes">
+        <li>The command wraps, never cut and never scrolling sideways. The button stays inactive until the end has been reached.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="inbox"></nav>
+        <aside class="list" aria-label="Inbox">
+          <div class="list__body" role="listbox" aria-label="Inbox items">
+<div class="list__group"><span class="group-label">Waiting for you</span><span class="count">4</span></div>
+<div class="row" role="option" aria-selected="true"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Claude Code blocked an action</span><span class="row__meta">fix-login · Blocked action</span></span><span class="row__trail">1m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Merge now?</span><span class="row__meta">fix-login asks</span></span><span class="row__trail">2m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Keep the old column?</span><span class="row__meta">api-bump's child asks · over 10 minutes</span></span><span class="row__trail">14m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Release notes are ready</span><span class="row__meta">docs-sweep · Message</span></span><span class="row__trail">20m</span></div>
+<div class="list__group"><span class="group-label">Earlier</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Which branch?</span><span class="row__meta">wiki-scopes · Answered · Not delivered yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Run the migration?</span><span class="row__meta">loam-port · Answered · Not picked up yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="stopped"></span><span class="row__main"><span class="row__title">Rebase first?</span><span class="row__meta">deploy-docs · Withdrawn by the agent</span></span><span class="row__trail">2h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="done"></span><span class="row__main"><span class="row__title">Loop deps-bump is blocked</span><span class="row__meta">deps-bump · Read</span></span><span class="row__trail">1d</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+<header class="pane-header"><button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button><div class="pane-header__title"><h1 tabindex="-1">Claude Code blocked an action</h1></div></header><div class="pane-body inbox-pane"><div class="readable inbox-fill"><article class="card inbox-card">
+              <div class="card__header"><h2><a href="agents.html#agents-waiting">fix-login</a></h2><span class="tag tag--warning">Blocked action</span><span class="meta">1m ago</span></div>
+              <div class="card__body inbox-card__body"><p class="muted">Command</p><pre class="inbox-command">set -e
+cd /srv/ws/fix-login
+go test ./internal/pkg01/
+go test ./internal/pkg02/
+go test ./internal/pkg03/
+go test ./internal/pkg04/
+go test ./internal/pkg05/
+go test ./internal/pkg06/
+go test ./internal/pkg07/
+go test ./internal/pkg08/
+go test ./internal/pkg09/
+go test ./internal/pkg10/
+go test ./internal/pkg11/
+go test ./internal/pkg12/
+go test ./internal/pkg13/
+go test ./internal/pkg14/
+go test ./internal/pkg15/
+go test ./internal/pkg16/
+go test ./internal/pkg17/
+go test ./internal/pkg18/
+go test ./internal/pkg19/
+go test ./internal/pkg20/
+go test ./internal/pkg21/
+go test ./internal/pkg22/
+go test ./internal/pkg23/
+go test ./internal/pkg24/
+go test ./internal/pkg25/
+go test ./internal/pkg26/
+go test ./internal/pkg27/
+go test ./internal/pkg28/
+go test ./internal/pkg29/
+go test ./internal/pkg30/
+git push --force origin main</pre><p class="muted">Why it was blocked</p><p>Force pushing rewrites the history of a shared branch.</p></div>
+              <div class="inbox-card__reply"><p class="muted">Scroll to the end of the command to allow it.</p><div class="row-gap"><button type="button" class="btn btn--primary btn--md" disabled>Allow this action</button><button type="button" class="btn btn--outlined btn--md">Open session</button><button type="button" class="btn btn--md">Dismiss</button></div></div>
+            </article></div></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="inbox"></nav>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="inbox-blocked-again">
+    <header class="screen__head">
+      <h2>Blocked action: blocked again</h2>
+      <p class="screen__audit">Audit: none (new section). design/notifications/design.md, sections 10 to 12</p>
+      <ul class="screen__notes">
+        <li>No Allow button when ws says it can't be allowed; the text says why.</li>
+        <li>Nor on an action older than another of its workspace: "A newer action was blocked since, so this one can't be allowed from here."</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="inbox"></nav>
+        <aside class="list" aria-label="Inbox">
+          <div class="list__body" role="listbox" aria-label="Inbox items">
+<div class="list__group"><span class="group-label">Waiting for you</span><span class="count">4</span></div>
+<div class="row" role="option" aria-selected="true"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Claude Code blocked an action</span><span class="row__meta">fix-login · Blocked action</span></span><span class="row__trail">1m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Merge now?</span><span class="row__meta">fix-login asks</span></span><span class="row__trail">2m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Keep the old column?</span><span class="row__meta">api-bump's child asks · over 10 minutes</span></span><span class="row__trail">14m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Release notes are ready</span><span class="row__meta">docs-sweep · Message</span></span><span class="row__trail">20m</span></div>
+<div class="list__group"><span class="group-label">Earlier</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Which branch?</span><span class="row__meta">wiki-scopes · Answered · Not delivered yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Run the migration?</span><span class="row__meta">loam-port · Answered · Not picked up yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="stopped"></span><span class="row__main"><span class="row__title">Rebase first?</span><span class="row__meta">deploy-docs · Withdrawn by the agent</span></span><span class="row__trail">2h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="done"></span><span class="row__main"><span class="row__title">Loop deps-bump is blocked</span><span class="row__meta">deps-bump · Read</span></span><span class="row__trail">1d</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+<header class="pane-header"><button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button><div class="pane-header__title"><h1 tabindex="-1">Claude Code blocked an action</h1></div></header><div class="pane-body inbox-pane"><div class="readable inbox-fill"><article class="card inbox-card">
+              <div class="card__header"><h2><a href="agents.html#agents-waiting">fix-login</a></h2><span class="tag tag--warning">Blocked action</span><span class="meta">1m ago</span></div>
+              <div class="card__body inbox-card__body"><p class="muted">Command</p><pre class="inbox-command">git push --force origin fix-login</pre><p class="muted">Why it was blocked</p><p>Force pushing rewrites the history of a shared branch.</p></div>
+              <div class="inbox-card__reply"><div class="alert alert--warning" role="status"><span class="icon" data-icon="warning"></span><span>It was blocked again after you allowed it. Open the session to decide there.</span></div><div class="row-gap"><button type="button" class="btn btn--outlined btn--md">Open session</button><button type="button" class="btn btn--md">Dismiss</button></div></div>
+            </article></div></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="inbox"></nav>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="inbox-untrusted">
+    <header class="screen__head">
+      <h2>Folder not trusted</h2>
+      <p class="screen__audit">Audit: none (new section). design/notifications/design.md, sections 10 to 12</p>
+      <ul class="screen__notes">
+        <li>Open terminal selects the agent and its Terminal tab, and attaches, so Claude's trust dialog appears there.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="inbox"></nav>
+        <aside class="list" aria-label="Inbox">
+          <div class="list__body" role="listbox" aria-label="Inbox items">
+<div class="list__group"><span class="group-label">Waiting for you</span><span class="count">4</span></div>
+<div class="row" role="option" aria-selected="true"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Folder not trusted</span><span class="row__meta">fix-login · Folder not trusted</span></span><span class="row__trail">1m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Merge now?</span><span class="row__meta">fix-login asks</span></span><span class="row__trail">2m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Keep the old column?</span><span class="row__meta">api-bump's child asks · over 10 minutes</span></span><span class="row__trail">14m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Release notes are ready</span><span class="row__meta">docs-sweep · Message</span></span><span class="row__trail">20m</span></div>
+<div class="list__group"><span class="group-label">Earlier</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Which branch?</span><span class="row__meta">wiki-scopes · Answered · Not delivered yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Run the migration?</span><span class="row__meta">loam-port · Answered · Not picked up yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="stopped"></span><span class="row__main"><span class="row__title">Rebase first?</span><span class="row__meta">deploy-docs · Withdrawn by the agent</span></span><span class="row__trail">2h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="done"></span><span class="row__main"><span class="row__title">Loop deps-bump is blocked</span><span class="row__meta">deps-bump · Read</span></span><span class="row__trail">1d</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+<header class="pane-header"><button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button><div class="pane-header__title"><h1 tabindex="-1">Folder not trusted</h1></div></header><div class="pane-body inbox-pane"><div class="readable inbox-fill"><article class="card inbox-card">
+              <div class="card__header"><h2><a href="agents.html#agents-waiting">fix-login</a></h2><span class="tag tag--warning">Folder not trusted</span><span class="meta">1m ago</span></div>
+              <div class="card__body inbox-card__body"><p class="muted">Folder</p><p>/srv/ws/fix-login-d8efb24f</p><p class="muted">Why</p><p>.claude.json could not be written: permission denied.</p></div>
+              <div class="inbox-card__reply"><div class="row-gap"><button type="button" class="btn btn--primary btn--md">Open terminal</button></div></div>
             </article></div></div>
         </main>
         <footer class="statusbar" data-kit="statusbar"></footer>

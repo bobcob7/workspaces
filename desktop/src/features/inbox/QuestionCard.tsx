@@ -4,11 +4,10 @@ import { toAppError, type AppError, type FeedAnswer, type FeedItem } from "../..
 import { useAppDispatch, useAppSelector } from "../../store";
 import { PHONE_QUERY } from "../../styles/breakpoints";
 import { Tag } from "../../ui/Tag";
-import { agentFocused, agentViewChosen } from "../ui/uiSlice";
 import { draftChanged } from "./inboxSlice";
 import { plainText } from "./agentText";
-import { useAgentKey } from "./asker";
 import { ItemCard } from "./MessageCard";
+import { useOpenSession } from "./openSession";
 import styles from "./Inbox.module.css";
 
 export interface QuestionCardProps {
@@ -33,8 +32,7 @@ const Answered = ({
   /** The answer's text may be cut, so it doesn't show. */
   readonly cut: boolean;
 }): JSX.Element => {
-  const dispatch = useAppDispatch();
-  const agentKey = useAgentKey(workspace);
+  const openSession = useOpenSession(workspace);
   const held = answer.delivery === "held";
   return (
     <>
@@ -47,15 +45,8 @@ const Answered = ({
       {held && (
         <>
           {answer.held_reason !== "" && <p className={styles.muted}>{plainText(answer.held_reason)}</p>}
-          {agentKey !== null && (
-            <Button
-              variant="outlined"
-              className={styles.start}
-              onClick={() => {
-                dispatch(agentFocused(agentKey));
-                dispatch(agentViewChosen("terminal"));
-              }}
-            >
+          {openSession !== null && (
+            <Button variant="outlined" className={styles.start} onClick={openSession}>
               Open session
             </Button>
           )}

@@ -97,6 +97,7 @@ type MailService interface {
 	Item(ctx context.Context, c mailsvc.Identity, r mailapi.ItemRequest) (mailapi.FeedItem, error)
 	Withdraw(ctx context.Context, c mailsvc.Identity, r mailapi.WithdrawRequest) (mailapi.Sent, error)
 	Report(ctx context.Context, c mailsvc.Identity, r mailapi.ReportRequest) (mailapi.Sent, error)
+	Allow(ctx context.Context, c mailsvc.Identity, r mailapi.AllowRequest) (mailapi.Sent, error)
 	AppendRemote(ctx context.Context, c mailsvc.Identity, r mailapi.RemoteRequest) (mailapi.RemoteResult, error)
 }
 

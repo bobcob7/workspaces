@@ -29,6 +29,10 @@ const (
 	configLockWait  = 5 * time.Second
 )
 
+// ErrConfigBusy means another process kept Claude Code's lock on its config,
+// so trying again may work.
+var ErrConfigBusy = errors.New("Claude Code's config is locked") //nolint:staticcheck // ST1005: "Claude Code" is a name.
+
 // trustKey is the project key that records an accepted trust dialog.
 const trustKey = "hasTrustDialogAccepted"
 
@@ -336,7 +340,7 @@ func lockConfig(ctx context.Context, path string) (unlock func(), err error) {
 			continue
 		}
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("locking %s: %s held for over %s", path, lock, configLockWait)
+			return nil, fmt.Errorf("locking %s: %w: %s held for over %s", path, ErrConfigBusy, lock, configLockWait)
 		}
 		select {
 		case <-ctx.Done():

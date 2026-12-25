@@ -19,12 +19,12 @@ func TestMergeSettings(t *testing.T) {
 		t.Helper()
 		caller, _, err := SplitSettings([]string{"--settings", in})
 		require.NoError(t, err)
-		got, err := MergeSettings(caller)
+		got, err := MergeSettings(caller, nil)
 		require.NoError(t, err)
 		return got
 	}
 	t.Run("nil caller", func(t *testing.T) {
-		got, err := MergeSettings(nil)
+		got, err := MergeSettings(nil, nil)
 		require.NoError(t, err)
 		sameText(t, `{"worktree":{"bgIsolation":"none"}}`, got)
 	})
@@ -43,6 +43,67 @@ func TestMergeSettings(t *testing.T) {
 	})
 	t.Run("does not escape HTML", func(t *testing.T) {
 		sameText(t, `{"a":"<&>","worktree":{"bgIsolation":"none"}}`, merge(t, `{"a":"<&>"}`))
+	})
+}
+
+func TestMergeSettings_ownHooks(t *testing.T) {
+	_, err := MergeSettings(nil, map[string]any{"PermissionDenied": []string{"ws"}})
+	require.ErrorIs(t, err, ErrSettingsArg, "an entry that isn't a []any would be dropped")
+}
+
+func TestMergeSettings_hooks(t *testing.T) {
+	ours := func() map[string]any {
+		return map[string]any{"PermissionDenied": []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": "ws"}}}}}
+	}
+	const wsEntry = `{"hooks":[{"command":"ws","type":"command"}]}`
+	merge := func(t *testing.T, in string) (string, error) {
+		t.Helper()
+		caller, _, err := SplitSettings([]string{"--settings", in})
+		require.NoError(t, err)
+		return MergeSettings(caller, ours())
+	}
+	t.Run("no caller settings", func(t *testing.T) {
+		got, err := MergeSettings(nil, ours())
+		require.NoError(t, err)
+		sameText(t, `{"hooks":{"PermissionDenied":[`+wsEntry+`]},"worktree":{"bgIsolation":"none"}}`, got)
+	})
+	t.Run("the caller's own PermissionDenied hook stays, ws's last", func(t *testing.T) {
+		got, err := merge(t, `{"hooks":{"PermissionDenied":[{"matcher":"Bash","hooks":[]}]}}`)
+		require.NoError(t, err)
+		sameText(t, `{"hooks":{"PermissionDenied":[{"hooks":[],"matcher":"Bash"},`+wsEntry+`]},"worktree":{"bgIsolation":"none"}}`, got)
+	})
+	t.Run("other events stay", func(t *testing.T) {
+		got, err := merge(t, `{"hooks":{"Stop":[{"hooks":[]}]},"model":"opus"}`)
+		require.NoError(t, err)
+		sameText(t, `{"hooks":{"PermissionDenied":[`+wsEntry+`],"Stop":[{"hooks":[]}]},"model":"opus","worktree":{"bgIsolation":"none"}}`, got)
+	})
+	t.Run("the caller's map isn't changed", func(t *testing.T) {
+		list := make([]any, 1, 4)
+		list[0] = "theirs"
+		caller := map[string]any{"hooks": map[string]any{"PermissionDenied": list}}
+		_, err := MergeSettings(caller, ours())
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"hooks": map[string]any{"PermissionDenied": []any{"theirs"}}}, caller)
+		assert.Nil(t, list[:2][1])
+	})
+	for name, in := range map[string]string{
+		"hooks is a list":            `{"hooks":[]}`,
+		"hooks is a string":          `{"hooks":"x"}`,
+		"hooks is null":              `{"hooks":null}`,
+		"our event isn't a list":     `{"hooks":{"PermissionDenied":{}}}`,
+		"another event isn't a list": `{"hooks":{"Stop":"x"}}`,
+		"an event is null":           `{"hooks":{"PermissionDenied":null}}`,
+	} {
+		t.Run("refuses when "+name, func(t *testing.T) {
+			_, err := merge(t, in)
+			require.ErrorIs(t, err, ErrSettingsArg)
+			assert.ErrorIs(t, CheckArgs([]string{"--settings", in}), ErrSettingsArg)
+		})
+	}
+	t.Run("without ws's hooks the caller's pass as they are", func(t *testing.T) {
+		got, err := MergeSettings(map[string]any{"hooks": "x"}, nil)
+		require.NoError(t, err)
+		sameText(t, `{"hooks":"x","worktree":{"bgIsolation":"none"}}`, got)
 	})
 }
 

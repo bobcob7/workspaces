@@ -26,6 +26,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/envscope"
 	"github.com/bobcob7/workspaces/internal/lockfile"
+	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -486,8 +487,13 @@ func TestApp_runClaude(t *testing.T) {
 		assert.Equal(t, id+"  e8cdf5d8  "+wsPath+"\n", e.stdout.String())
 		out, err := os.ReadFile(filepath.Join(e.scratch, "out"))
 		require.NoError(t, err)
+		exe, err := os.Executable()
+		require.NoError(t, err)
+		settings, err := claude.MergeSettings(nil, permissionHooks(exe))
+		require.NoError(t, err)
+		assert.Contains(t, settings, "PermissionDenied")
 		assert.Equal(t, strings.Join([]string{
-			"--bg", "-n", id, "--settings", `{"worktree":{"bgIsolation":"none"}}`,
+			"--bg", "-n", id, "--settings", settings,
 			"--append-system-prompt=Your repo is in ./n, not in the working directory. Read ./n/CLAUDE.md if it exists, and run git and build commands there.",
 			"--model", "opus", "fix it", "pwd=" + wsPath,
 		}, "\n")+"\n", string(out), "claude ran in the workspace without the lock")
@@ -684,12 +690,44 @@ func TestApp_startAgent(t *testing.T) {
 		e := newClaudeEnv(t)
 		e.ws.SessionDir = "."
 		e.claude.TrustFunc = func(context.Context, string, string, func(string, bool) error) error { return errTest }
+		e.reportsSucceed(t)
 		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "", false)
 		require.NoError(t, err)
 		require.Len(t, e.claude.StartCalls(), 1)
 		assert.Equal(t, "/cfg/workspaces/x", e.claude.StartCalls()[0].Opts.Dir)
 		require.Len(t, e.app.warnings(), 1)
 		assert.Equal(t, "couldn't trust the workspace directory /cfg/workspaces/x in Claude Code: "+errTest.Error(), e.app.warnings()[0])
+	})
+	t.Run("reports an untrusted folder only once the session has started", func(t *testing.T) {
+		for name, startErr := range map[string]error{"started": nil, "not started": errTest} {
+			t.Run(name, func(t *testing.T) {
+				e := newClaudeEnv(t)
+				e.ws.SessionDir = "."
+				var events []string
+				mc := &mailClientMock{MailReportFunc: func(context.Context, mailapi.ReportRequest) (mailapi.Sent, error) {
+					events = append(events, "report")
+					return mailapi.Sent{}, nil
+				}}
+				e.app.dialMail = func(context.Context, bool) (mailClient, error) { return mc, nil }
+				e.claude.TrustFunc = func(context.Context, string, string, func(string, bool) error) error { return errTest }
+				start := e.claude.StartFunc
+				e.claude.StartFunc = func(ctx context.Context, o claude.StartOptions) (claude.Started, error) {
+					events = append(events, "start")
+					if startErr != nil {
+						return claude.Started{}, startErr
+					}
+					return start(ctx, o)
+				}
+				_, err := e.app.startAgent(t.Context(), &e.ws, nil, "", false)
+				if startErr != nil {
+					require.Error(t, err)
+					assert.Equal(t, []string{"start"}, events)
+					return
+				}
+				require.NoError(t, err)
+				assert.Equal(t, []string{"start", "report"}, events)
+			})
+		}
 	})
 	t.Run("starts the session in the workspace directory under the workspace's id", func(t *testing.T) {
 		e := newClaudeEnv(t)
@@ -699,7 +737,8 @@ func TestApp_startAgent(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "e8cdf5d8", started.ID)
 		require.Len(t, e.claude.StartCalls(), 1)
-		assert.Equal(t, claude.StartOptions{Dir: "/cfg/workspaces/x", Name: "x", Args: []string{"fix it"}, Env: []string{"WS_CONFIG_DIR=/cfg"}, Instructions: sessionInstructions(&e.ws, false), InstructionsFile: filepath.Join(e.app.paths.State, e.ws.ID, "system-prompt.md")}, e.claude.StartCalls()[0].Opts)
+		assert.Equal(t, claude.StartOptions{Dir: "/cfg/workspaces/x", Name: "x", Args: []string{"fix it"}, Env: []string{"WS_CONFIG_DIR=/cfg"}, Instructions: sessionInstructions(&e.ws, false), InstructionsFile: filepath.Join(e.app.paths.State, e.ws.ID, "system-prompt.md"), Hooks: e.app.sessionHooks(&e.ws)}, e.claude.StartCalls()[0].Opts)
+		assert.NotEmpty(t, e.claude.StartCalls()[0].Opts.Hooks)
 		assert.NotEmpty(t, e.claude.StartCalls()[0].Opts.Instructions)
 	})
 	t.Run("disallows SendMessage and ListAgents only when told to keep the child from them", func(t *testing.T) {
@@ -1861,4 +1900,13 @@ func TestApp_claudeContext(t *testing.T) {
 		cmd := app.newClaudeCmd()
 		assert.NotNil(t, cmd.Flags().Lookup("context"))
 	})
+}
+
+// reportsSucceed gives workspace x its state directory and a daemon that
+// takes every report.
+func (e *claudeEnv) reportsSucceed(t *testing.T) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Join(e.app.paths.State, "x"), 0o700))
+	mc := &mailClientMock{MailReportFunc: func(context.Context, mailapi.ReportRequest) (mailapi.Sent, error) { return mailapi.Sent{}, nil }}
+	e.app.dialMail = func(context.Context, bool) (mailClient, error) { return mc, nil }
 }

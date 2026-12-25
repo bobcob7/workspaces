@@ -25,6 +25,15 @@ var ErrDialogOpen = errors.New("Claude Code isn't at its prompt") //nolint:stati
 // ErrAttachExited means claude attach exited before Send pressed Enter.
 var ErrAttachExited = errors.New("claude attach exited before the message was sent; run it in a terminal to see why")
 
+// ErrNothingTyped matches an error of Send from before it typed anything.
+var ErrNothingTyped = errors.New("nothing was typed")
+
+// untypedError is an error of Send that is also ErrNothingTyped.
+type untypedError struct{ error }
+
+func (untypedError) Is(target error) bool { return target == ErrNothingTyped }
+func (e untypedError) Unwrap() error      { return e.error }
+
 // ErrBlankMessage means a message holds nothing but white space and the
 // characters Send removes.
 var ErrBlankMessage = errors.New("the message has no text to type")
@@ -131,8 +140,19 @@ func defaultSendTimings() sendTimings {
 // Code doesn't trust is ErrUntrusted; an attach that exits before Enter is
 // ErrAttachExited; a message with nothing to type is ErrBlankMessage; a
 // message that isn't recorded in time is ErrNotDelivered. A failure after the
-// paste and before Enter says the text may be left in the input box.
+// paste and before Enter says the text may be left in the input box. A
+// failure before the paste is also ErrNothingTyped.
 func (c *Client) Send(ctx context.Context, s *Session, message string) error {
+	typed := false
+	err := c.send(ctx, s, message, &typed)
+	if err != nil && !typed {
+		return untypedError{err}
+	}
+	return err
+}
+
+// send is Send; it sets typed once it starts to write the message.
+func (c *Client) send(ctx context.Context, s *Session, message string, typed *bool) error {
 	if !validID(s.ID) {
 		return fmt.Errorf("%w: %q", errBadID, s.ID)
 	}
@@ -175,7 +195,7 @@ func (c *Client) Send(ctx context.Context, s *Session, message string) error {
 		defer close(gone)
 		_, _ = io.Copy(scr, term)
 	}()
-	return c.typeMessage(ctx, now, term, scr, gone, message)
+	return c.typeMessage(ctx, now, term, scr, gone, message, typed)
 }
 
 // exited reports whether gone, closed when claude attach's terminal ends, is.
@@ -216,6 +236,10 @@ func (c *Client) atPrompt(ctx context.Context, id string) error {
 	}
 	return nil
 }
+
+// Sanitize is message as Send keeps it: what it changes or removes is never
+// typed. It is exported so that a caller can prove a text reaches Claude whole.
+func Sanitize(message string) string { return sanitize(message) }
 
 // sanitize is message with line breaks as LF, every control character
 // removed except LF and tab, every format character removed except those
@@ -299,7 +323,7 @@ func isExitWord(word string) bool {
 // many of them.
 func plainText(message string) string {
 	seen := strings.TrimSpace(strings.Map(func(r rune) rune {
-		if isUnseen(r) {
+		if IsUnseen(r) {
 			return -1
 		}
 		return r
@@ -310,10 +334,10 @@ func plainText(message string) string {
 	return message
 }
 
-// isUnseen reports whether r draws nothing and isn't white space: format,
+// IsUnseen reports whether r draws nothing and isn't white space: format,
 // private and unassigned characters, fillers, variation selectors and the
 // blank braille cell.
-func isUnseen(r rune) bool {
+func IsUnseen(r rune) bool {
 	if unicode.IsSpace(r) {
 		return false
 	}
@@ -323,12 +347,13 @@ func isUnseen(r rune) bool {
 // typeMessage waits for s's prompt on scr, pastes message into term, presses
 // Enter once both still agree, and waits for s's transcript to record it.
 // gone is closed when claude attach's terminal ends.
-func (c *Client) typeMessage(ctx context.Context, s *Session, term io.Writer, scr *screen, gone <-chan struct{}, message string) error {
+func (c *Client) typeMessage(ctx context.Context, s *Session, term io.Writer, scr *screen, gone <-chan struct{}, message string, typed *bool) error {
 	t := c.sendTimings
 	if err := c.awaitPrompt(ctx, s.ID, scr, gone); err != nil {
 		return err
 	}
 	since := time.Now().Truncate(time.Second).Add(-time.Second)
+	*typed = true
 	if _, err := io.WriteString(term, pasteStart+message+pasteEnd); err != nil {
 		return leftInBox(fmt.Errorf("typing into claude attach %s: %w", s.ID, err))
 	}

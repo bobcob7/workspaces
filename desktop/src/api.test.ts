@@ -333,6 +333,7 @@ describe("feed", () => {
     ["feed_get", () => api.feedGet(), undefined],
     ["feed_item", () => api.feedItem("m-1"), { id: "m-1" }],
     ["feed_answer", () => api.feedAnswer("m-1", "yes"), { id: "m-1", text: "yes" }],
+    ["feed_allow", () => api.feedAllow("m-1", "ab"), { id: "m-1", sha256: "ab" }],
     ["feed_read", () => api.feedRead(["m-1", "m-2"]), { ids: ["m-1", "m-2"] }],
   ])("calls %s with its arguments", async (command, run, args) => {
     await run();

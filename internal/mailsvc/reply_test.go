@@ -238,8 +238,8 @@ func askedPerson(f *fixture, kind mail.Kind) mail.Entry {
 	}, mail.StateQueued)
 }
 
-// approval stores an approval request from kid to boss that carries claude's request id.
-func approval(f *fixture, data string) mail.Entry {
+// approvalAsk stores an approval request from kid to boss that carries claude's request id.
+func approvalAsk(f *fixture, data string) mail.Entry {
 	return f.mem.add(mail.Message{
 		Kind: mail.KindApprovalRequest, From: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"},
 		To: mail.Party{Kind: mail.PartyAgent, Workspace: "boss"}, Body: "approve?", Data: jsontext.Value(data),
@@ -249,7 +249,7 @@ func approval(f *fixture, data string) mail.Entry {
 func TestServiceReply_approves(t *testing.T) {
 	t.Run("a parent's allow approves the child's session once, in process", func(t *testing.T) {
 		f := newFixture(t)
-		q := approval(f, `{"tool":"Bash","request_id":"req-1"}`)
+		q := approvalAsk(f, `{"tool":"Bash","request_id":"req-1"}`)
 		got, err := f.svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: q.ID, Body: " ok ", Allow: new(true)})
 		require.NoError(t, err)
 		assert.Empty(t, got.Warnings)
@@ -260,7 +260,7 @@ func TestServiceReply_approves(t *testing.T) {
 	})
 	t.Run("a deny is handed over as a deny", func(t *testing.T) {
 		f := newFixture(t)
-		q := approval(f, `{"request_id":"req-2"}`)
+		q := approvalAsk(f, `{"request_id":"req-2"}`)
 		_, err := f.svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: q.ID, Allow: new(false)})
 		require.NoError(t, err)
 		require.Len(t, f.appr.ApproveCalls(), 1)
@@ -268,7 +268,7 @@ func TestServiceReply_approves(t *testing.T) {
 	})
 	t.Run("a repeat with the same key does not approve again", func(t *testing.T) {
 		f := newFixture(t)
-		q := approval(f, `{"request_id":"req-1"}`)
+		q := approvalAsk(f, `{"request_id":"req-1"}`)
 		req := mailapi.ReplyRequest{ID: q.ID, Allow: new(true), IdempotencyKey: "k1"}
 		_, err := f.svc.Reply(t.Context(), agent("boss"), req)
 		require.NoError(t, err)
@@ -279,7 +279,7 @@ func TestServiceReply_approves(t *testing.T) {
 	})
 	t.Run("a decision the store reports as already stored does not approve again", func(t *testing.T) {
 		f := newFixture(t)
-		q := approval(f, `{"request_id":"req-1"}`)
+		q := approvalAsk(f, `{"request_id":"req-1"}`)
 		f.store.AppendFunc = func(ctx context.Context, root string, m mail.Message) (mail.Message, error) {
 			got, err := f.mem.append(ctx, root, m)
 			if err != nil {
@@ -294,7 +294,7 @@ func TestServiceReply_approves(t *testing.T) {
 	})
 	t.Run("a request without claude's request id, and an answer to a question, approve nothing", func(t *testing.T) {
 		f := newFixture(t)
-		q := approval(f, `{"tool":"Bash"}`)
+		q := approvalAsk(f, `{"tool":"Bash"}`)
 		_, err := f.svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: q.ID, Allow: new(true)})
 		require.NoError(t, err)
 		qq := asked(f, mail.KindQuestion, mail.StateRead)
@@ -316,7 +316,7 @@ func TestServiceReply_approves(t *testing.T) {
 		for _, gone := range []error{session.ErrNoApproval, session.ErrNoSession, session.ErrNotRunning} {
 			f := newFixture(t)
 			f.appr.ApproveFunc = func(context.Context, string, session.Decision) error { return gone }
-			q := approval(f, `{"request_id":"req-1"}`)
+			q := approvalAsk(f, `{"request_id":"req-1"}`)
 			got, err := f.svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: q.ID, Allow: new(true)})
 			require.NoError(t, err)
 			require.Len(t, got.Warnings, 1)
@@ -327,7 +327,7 @@ func TestServiceReply_approves(t *testing.T) {
 	t.Run("any other failure is a warning that names it", func(t *testing.T) {
 		f := newFixture(t)
 		f.appr.ApproveFunc = func(context.Context, string, session.Decision) error { return errors.New("boom") }
-		q := approval(f, `{"request_id":"req-1"}`)
+		q := approvalAsk(f, `{"request_id":"req-1"}`)
 		got, err := f.svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: q.ID, Allow: new(true)})
 		require.NoError(t, err)
 		require.Len(t, got.Warnings, 1)
@@ -336,7 +336,7 @@ func TestServiceReply_approves(t *testing.T) {
 	t.Run("a service with no approver only stores the decision", func(t *testing.T) {
 		f := newFixture(t)
 		svc := New(f.store, f.tree, f.notify, func() time.Time { return testNow })
-		q := approval(f, `{"request_id":"req-1"}`)
+		q := approvalAsk(f, `{"request_id":"req-1"}`)
 		got, err := svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: q.ID, Allow: new(true)})
 		require.NoError(t, err)
 		assert.Equal(t, mail.KindDecision, got.Kind)

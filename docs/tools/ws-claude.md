@@ -15,8 +15,16 @@ workspace](README.md#creating-a-workspace)), or an empty one when there are
 none, then runs, in the workspace directory:
 
 ```
-claude --bg -n <workspace id> --settings '{"worktree":{"bgIsolation":"none"}}' <CLAUDE ARGS>...
+claude --bg -n <workspace id> --settings '{"hooks":…,"worktree":{"bgIsolation":"none"}}' <CLAUDE ARGS>...
 ```
+
+For a workspace on this machine, `hooks` adds one `PermissionDenied` command
+hook, `'<ws>' machine hook permission-denied` (`<ws>` is the path of the `ws`
+that started it, timeout 10 s). It reads the hook's input, stores a
+`blocked_action` item for the person ([ws message](ws-message.md)), prints
+nothing and exits 0. A workspace made for another machine gets no hooks. Your
+own `--settings` hooks are kept, with `ws`'s after them in each event's list; a
+`hooks` that isn't an object of lists is `usage`.
 
 The agent always starts in the workspace directory. With exactly one repo,
 the repo is in a subdirectory named after it, such as `buff-bear`
@@ -254,7 +262,7 @@ See also the [workspace creation errors](README.md#creating-a-workspace).
 
 | Situation                                        | Error code         | Exit |
 | ------------------------------------------------ | ------------------ | ---- |
-| `--settings` among the arguments after `--` given twice, or not one inline JSON object of at most 64 KiB | `usage` | 2 |
+| `--settings` among the arguments after `--` given twice, or not one inline JSON object of at most 64 KiB, or its `hooks` not an object of lists | `usage` | 2 |
 | `--append-system-prompt` or `-file` with no value, or, with one repo, a file that can't be read, isn't a regular file or is over 64 KiB | `usage` | 2 |
 | `claude` not on `PATH`                           | `claude_missing`   | 1    |
 | `claude` older than 2.1.302                      | `claude_failed`    | 1    |

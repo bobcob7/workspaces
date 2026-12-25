@@ -30,7 +30,7 @@ toast.
 | Situation | Feedback |
 |---|---|
 | An agent has an open question | Banner above its terminal and conversation: "Waiting for answer", the title on one line, `Answer`. Several: "Waiting for answer (3)", and `Answer` opens the oldest. Not dismissible |
-| A blocked action | The same banner: "Claude Code blocked an action", `Review`. Not built yet: only an open question raises the banner |
+| A blocked action | The same banner: "Claude Code blocked an action", `Review` opens the newest, the only one that can still be allowed. Several: "Claude Code blocked an action (2)". Not dismissible; an action leaves it once it is allowed, or once `Dismiss` on its card marks it read. When the newest one's approval may already have reached Claude, the banner says "A blocked action may have run, check the session", its card says to check the session before doing anything, and its row says "May have run, check the session" |
 | Sending an answer | Options, field and `Send` are all disabled; `Send` shows its spinner |
 | Answered | The card shows the answer and "Not picked up yet" or "Not delivered yet" (with `Open session`); nothing once read |
 | Already answered, or withdrawn, while open | An inline alert says what happened; the typed text is kept |

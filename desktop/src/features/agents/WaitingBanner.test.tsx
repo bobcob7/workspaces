@@ -69,9 +69,19 @@ describe("WaitingBanner", () => {
     expect(screen.queryByText("Waiting for answer")).not.toBeInTheDocument();
   });
 
-  it.each(["message", "loop_blocked", "approval", "blocked_action", "untrusted"] as const)("shows nothing for an open %s item", (type) => {
+  it.each(["message", "loop_blocked", "approval", "untrusted"] as const)("shows nothing for an open %s item", (type) => {
     renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([question({ type })]) } }));
-    expect(screen.queryByRole("button", { name: "Answer" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["a closed", question({ type: "blocked_action", open: false, closed: "allowed" })],
+    ["a dismissed", question({ type: "blocked_action", open: false, closed: "read" })],
+    ["another workspace's", question({ type: "blocked_action", workspace: "other" })],
+  ])("shows nothing for %s blocked action", (_name, shown) => {
+    renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([shown]) } }));
+    expect(screen.queryByText(/Claude Code blocked an action/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Review" })).not.toBeInTheDocument();
   });
 
   it("answers the question, not an older message, and counts only questions", async () => {
@@ -86,6 +96,25 @@ describe("WaitingBanner", () => {
   it("names the hidden characters in the title", () => {
     renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([question({ title: "Merge \u202Eon\u200B?" })]) } }));
     expect(screen.getByText("Merge U+202EonU+200B?")).toBeInTheDocument();
+  });
+
+  it("says that an action was blocked, and Review opens the newest, the one that can be allowed", async () => {
+    const first = question({ id: older.id, type: "blocked_action", createdAt: "2026-10-18T08:00:00Z" });
+    const last = question({ id: newest.id, type: "blocked_action", createdAt: "2026-10-18T09:00:00Z" });
+    const store = testStore({ state: { inbox: inboxWith([first, last, middle]) } });
+    renderWithStore(<WaitingBanner workspaceId="fix-login" />, store);
+    expect(screen.getByText("Claude Code blocked an action (2)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Answer" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Review" }));
+    expect(store.getState().inbox.selected).toBe(newest.id);
+  });
+
+  it("says to check the session when the newest blocked action's approval may have reached Claude", () => {
+    const blocked = { tool: "Bash", command: "ls", reason: "r", allow: false, allow_refused: "maybe_sent", delivery: "held", held_reason: "", question: "", answer: "" };
+    renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([question({ type: "blocked_action", blocked })]) } }));
+    expect(screen.getByText("A blocked action may have run, check the session")).toBeInTheDocument();
+    expect(screen.queryByText(/Claude Code blocked an action/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
   });
 
   it("has no control to dismiss it", () => {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"slices"
 	"strings"
 )
 
@@ -86,24 +87,69 @@ func decodeSettings(value string) (map[string]any, error) {
 }
 
 // MergeSettings returns the --settings value Start passes: noWorktreeSettings
-// unchanged when caller is nil, else ws's {"worktree":{"bgIsolation":"none"}}
-// deep-merged over caller (objects recurse; otherwise ws's value wins), as
-// compact JSON with sorted keys.
-func MergeSettings(caller map[string]any) (string, error) {
-	if caller == nil {
+// unchanged when caller and hooks are nil, else ws's
+// {"worktree":{"bgIsolation":"none"}} deep-merged over caller (objects
+// recurse; otherwise ws's value wins), as compact JSON with sorted keys. hooks
+// is the "hooks" object to add: each event's entries go after the caller's,
+// and a caller's hooks that ws can't add to is ErrSettingsArg.
+func MergeSettings(caller, hooks map[string]any) (string, error) {
+	if caller == nil && hooks == nil {
 		return noWorktreeSettings, nil
 	}
 	var ours map[string]any
 	if err := json.Unmarshal([]byte(noWorktreeSettings), &ours); err != nil {
 		return "", err
 	}
+	merged := mergeMaps(caller, ours)
+	if hooks != nil {
+		// ws's own are checked too: an entry that isn't a list would be lost.
+		for _, settings := range []map[string]any{caller, {"hooks": hooks}} {
+			if err := checkHooks(settings); err != nil {
+				return "", err
+			}
+		}
+		merged["hooks"] = appendHooks(caller, hooks)
+	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(mergeMaps(caller, ours)); err != nil {
+	if err := enc.Encode(merged); err != nil {
 		return "", err
 	}
 	return strings.TrimSpace(buf.String()), nil
+}
+
+// checkHooks refuses a "hooks" in the caller's settings that isn't an object
+// of lists, one per event: ws adds its own entries to those lists.
+func checkHooks(caller map[string]any) error {
+	value, ok := caller["hooks"]
+	if !ok {
+		return nil
+	}
+	events, ok := value.(map[string]any)
+	if !ok {
+		return settingsErr("hooks is not an object")
+	}
+	for event, entries := range events {
+		if _, ok := entries.([]any); !ok {
+			return settingsErr("hooks.%q is not a list", event)
+		}
+	}
+	return nil
+}
+
+// appendHooks is the caller's hooks, which checkHooks accepted, with each
+// event's entries of hooks after them. Neither map is changed.
+func appendHooks(caller, hooks map[string]any) map[string]any {
+	theirs, _ := caller["hooks"].(map[string]any)
+	out := make(map[string]any, len(theirs)+len(hooks))
+	maps.Copy(out, theirs)
+	for event, entries := range hooks {
+		have, _ := out[event].([]any)
+		add, _ := entries.([]any) // checked by MergeSettings
+		out[event] = append(slices.Clone(have), add...)
+	}
+	return out
 }
 
 // mergeMaps returns base with over merged on top: objects recurse, any other

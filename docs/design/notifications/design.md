@@ -555,8 +555,8 @@ type Typer interface {
 ```
 
 `cli` implements `Typer` with the lock and `typeWith` (which `typeInto` calls), which writes the trust,
-routes the session and calls `claude.Send`. `mailsvc` doesn't import `claude`; the reasons cross as an
-interface error with `Reason() string`.
+routes the session and calls `claude.Send`. The reasons cross as an interface error with `Reason()` and
+`Retry()`; `mailsvc` imports `claude` only to check what `Send` would change in a command.
 
 ## 10. Blocked actions
 
@@ -590,9 +590,10 @@ The service sets `allow`. `allow_refused` is the first reason that applies:
 | `not_bash` | The tool isn't Bash. `command` is then the input as JSON |
 | `subagent` | `agent_id` is present: the main session didn't run it |
 | `too_long` | Over 32 KiB. The command is cut and marked |
-| `hidden_characters` | A control character other than newline and tab, a bidirectional control (U+202A–202E, U+2066–2069), or a zero-width character |
+| `hidden_characters` | Anything `Send` would remove or compose, a control character other than newline and tab, a space other than U+0020, or a character that draws nothing (format, private use, unassigned, filler, variation selector, U+2800) |
 | `no_reviewer` | The reason starts with "Auto mode could not evaluate" or contains "Classifier unavailable" |
-| `blocked_again` | The last approval in this workspace was for the same command |
+| `blocked_again` | The last approval in this workspace was for the same command, or one for it may have been typed |
+| `maybe_sent` | Shown on the item itself once its approval may have been typed |
 
 Two reports with the same `tool_use_id` are one item. At most 20 blocked items
 per workspace are open; an older one is closed as `read`.
@@ -613,10 +614,18 @@ I approve the action that was just blocked. Run it once:
 `<pasted_content>`. The reviewer may not count that as the person's words, and
 then the block isn't cleared. T28 checks it.
 
-Typed: receipt `read` with detail `allowed`, and the item closes as `allowed`.
-A dialog: receipt `held`, retried every 30 s for 10 minutes, then the item offers
-the button again. The pending approval is in memory only, so a restarted daemon
-doesn't type an old one. A second tap while one is pending does nothing.
+Before typing, the daemon records on the item (a `held` receipt) that the
+approval may have been typed; without that record it types nothing. Then:
+
+- typed: receipt `read` with detail `allowed`, and the item closes as `allowed`;
+- refused before anything was typed (a dialog, a stopped or busy session, a
+  failure to reach it): `held` with the reason, retried every 30 s for 10
+  minutes, then the item offers the button again;
+- anything else: the record stays. The item is never offered or typed again,
+  across the 10 minutes and a restart, and marking it read keeps the record.
+
+The pending approval is in memory only, so a restarted daemon doesn't type an
+old one. A second tap while one is pending does nothing.
 
 An agent could run the hook command itself and so forge an item, or call
 `ws message allow` from outside its workspace. Decision 3 accepts this; the
@@ -633,6 +642,9 @@ and the reason. The reason is `ws`'s own error text, cut to 500 characters.
   item closes. It is sent only if the state file `state/<id>/untrusted` exists,
   which the failure wrote, so a healthy restart makes no extra call.
 - If the daemon can't be reached, the warning on stderr is all there is.
+- An interrupted write, or a config another process holds locked, is not
+  reported. The item's title says `ws` couldn't record trust: Claude Code may
+  trust the folder through a parent.
 
 **Open terminal** selects the agent and its Terminal tab, and attaches. The app
 attaches from the session's folder, so Claude's dialog appears there.
@@ -707,6 +719,12 @@ answer", the title on one line, and **Answer**, which opens the item. With
 several: "Waiting for answer (3)", and Answer opens the oldest. It can't be
 dismissed. Only an open question raises it: a message or another item doesn't.
 A blocked action uses "Claude Code blocked an action" and **Review**.
+
+An action whose approval may have reached Claude (`maybe_sent`) is not "Not
+delivered yet": `ws` won't type it again. Its card says to check the session
+before doing anything and keeps **Dismiss**, its row says "May have run, check
+the session", and the banner, when it is the newest, "A blocked action may have
+run, check the session".
 
 **Links.** `?item=<id>` on load, and `{type: "select", item}` from the service
 worker, dispatch `itemOpened(id)`. An id that isn't in the feed is read by

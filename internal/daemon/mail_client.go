@@ -138,3 +138,10 @@ func (c *Client) MailReport(ctx context.Context, r mailapi.ReportRequest) (maila
 	err := c.do(ctx, "POST", "/v1/mail/report", r, &out)
 	return out, err
 }
+
+// MailAllow approves a blocked action (POST /v1/mail/allow).
+func (c *Client) MailAllow(ctx context.Context, r mailapi.AllowRequest) (mailapi.Sent, error) {
+	var out mailapi.Sent
+	err := c.do(ctx, "POST", "/v1/mail/allow", r, &out)
+	return out, err
+}

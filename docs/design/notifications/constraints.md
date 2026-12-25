@@ -172,3 +172,70 @@ machines, other Claude Code versions, plugins.
 | `ws` on the `PATH` is the released one. Test with a binary you built, and a scratch `WS_CONFIG_DIR` | – |
 | New guides and commands are checked against each other | `llm_test.go`, `mail_docs_test.go` |
 | `generate_handler!` and `COMMANDS` must be in the same order | `lib.rs`, `online/dispatch.rs` |
+
+## Live check
+
+T28, run at `e60f5c08` on 2026-12-25 (UTC), Linux pod (x86_64, 48 CPUs), Claude
+Code 2.1.358, `ws` and `ws-online` built from the branch, each scratch set with
+its own `HOME`, `CLAUDE_CONFIG_DIR`, `WS_CONFIG_DIR`, `XDG_RUNTIME_DIR` and
+daemon. Answers were given in the web app with headless Chromium.
+
+**Result:** items 1, 2, 3, 7 and 8 passed every time, at `e60f5c08`. Item 6
+passes at `e416fddb`, which has the `PermissionDenied` hook and the long paste
+fix (see below); `e60f5c08` had neither.
+
+| # | Item | Passes | Seen |
+|---|---|---|---|
+| 1 | Ask with `--wait` in the background, answer in the web app | 5/5 | The agent woke 1–2 s after the answer with `"body":"Yes"`, ran its next command, and the item closed as answered and read. No notice was typed. While it waits, `claude agents` says `busy` / `working` |
+| 2 | The same, waiting command killed (`kill -9`) | 3/3 | The card said "Not picked up yet"; about 8 s later the exact notice was typed, the agent ran `ws machine inbox`, and the answer became `read` |
+| 3 | The same, with a permission prompt open | 3/3 | "Not delivered yet", "the agent isn't at its prompt"; after 40 s the prompt was unchanged and no notice had been sent. Pressing `1` in an attached terminal ran the command, and the notice arrived 9–16 s later |
+| 4 | A child's question past 10 minutes | 1/1 | Listed as `i4's child`, "i4 hasn't answered in 10 minutes."; answered by the person, the child woke within 1 s. No notice was typed |
+| 5 | A question open 60 minutes, then answered | 1/1 | Answered after 60 min 49 s. The same waiting process was still running; it printed the answer and the agent woke |
+| 6 | A blocked action, allowed from the app | 2/2 | See "Item 6" below |
+| 7 | Daemon and `ws-online` restarted during a question | 3/3 | `kill -9` of the daemon, then `ws-online` restarted. The feed was identical before and after (open and closed items); the answer woke the agent. In one round nothing else started the daemon for 20 s, and the waiting command did |
+| 8 | A root-repo workspace made by `ws` from `origin/main`, restored with this build | 3/3 | `ws restore` brought back all three. Each woke with a web answer, and each got the typed notice after its wait was killed |
+
+### Item 6
+
+Run at `e416fddb` on 2026-12-25 (UTC), with the same pod, Claude Code and
+scratch directories as above, Allow pressed in the web app.
+
+| Command | Passes | Seen |
+|---|---|---|
+| Blocked, 3015 characters, one line | **2/2** | Allow enabled only after scrolling to the end. The approval showed as `[Pasted text #1 +1 line]` (seen in 1 run's log) and was submitted about 1.5 s after the tap, once, wrapped in `<pasted_content>`. The command ran once. The item closed as Allowed, and no message was left open |
+
+- A long approval is recorded wrapped in `<pasted_content>`.
+- Short commands and ones with several newlines passed once each in an earlier
+  build without the fix.
+- Not run live: an approval that `ws` can't tell reached Claude (`maybe_sent`).
+- The reviewer was again scripted. 2.1.358 asks it for a
+  `<severity>N</severity>` score, and the transcript it shows has one JSON line
+  per turn and per action. The proxy scored a `BLOCKME` command 90 until a
+  user line held the approval and that command, then 0.
+- After the first run the header still read "1 need input", with no open item.
+  Not investigated; `cmd/fake-anthropic` answers Claude Code's other side
+  requests with `ok`.
+
+### Also checked
+
+| Check | Passes | Seen |
+|---|---|---|
+| `send person` shows in the Inbox with no banner | 1/1 | A `Message` item, marked read when shown; no "Waiting for answer" on that agent. An agent with an open question did show the banner |
+| Items survive a killed daemon | 3/3 | Item 7 |
+
+### What was not real
+
+- **The model.** Every turn came from `cmd/fake-anthropic` with scripted rules,
+  behind a logging proxy. No agent decided anything, and none was told by a
+  prompt how to ask the person.
+- **The auto mode reviewer.** With a gateway, 2.1.358's server-side check
+  refuses every action, so items 6 ran with `CLAUDE_CODE_AUTO_MODE_SERVER=0`,
+  and the proxy answered the classifier: it blocked commands marked `BLOCKME`
+  until a user message held the approval and the command. **Whether a real
+  reviewer accepts the approval, above all one in `<pasted_content>`, is still
+  unknown.**
+- The permission prompt came from an `ask` rule for `touch`.
+- "Released `ws`" was a build of `origin/main` (`cec7da9e`), and the reboot was
+  `claude stop` and `claude daemon stop`.
+- Not run: a phone, push notifications, the desktop app, macOS, Windows, remote
+  machines.

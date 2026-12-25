@@ -862,6 +862,7 @@ func (a *App) startAgent(ctx context.Context, ws *workspace.Workspace, args []st
 		Dir: dir, Name: ws.ID, Args: args, ConfigDir: configDir, Env: extra, DisallowedTools: disallowed,
 		Instructions:     sessionInstructions(ws, excludesRepoSettings(args)),
 		InstructionsFile: filepath.Join(a.paths.State, ws.ID, instructionsFile),
+		Hooks:            a.sessionHooks(ws),
 	})
 	if err != nil {
 		a.removeWorkspace(ws.ID)
@@ -876,6 +877,9 @@ func (a *App) startAgent(ctx context.Context, ws *workspace.Workspace, args []st
 		a.removeSession(ctx, started.ID)
 		a.removeWorkspace(ws.ID)
 		return claude.Started{}, err
+	}
+	if trustErr != nil {
+		a.reportTrust(ctx, ws, trustErr, a.warnConcurrently)
 	}
 	return started, nil
 }

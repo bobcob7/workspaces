@@ -110,9 +110,9 @@ func TestServiceFeed(t *testing.T) {
 	})
 	t.Run("data counts only from ws", func(t *testing.T) {
 		f := newFeedFixture(t)
-		data := jsontext.Value(`{"type":"blocked_action","allow":true,"command":"rm"}`)
+		data := jsontext.Value(`{"type":"blocked_action","allow":true}`)
 		mine := f.tells(mail.Message{Body: "x", Data: data})
-		theirs := f.tells(mail.Message{From: mail.Party{Kind: mail.PartyWS, Workspace: "boss"}, Body: "x", Data: data})
+		theirs := f.tells(mail.Message{From: mail.Party{Kind: mail.PartyWS, Workspace: "boss"}, Body: "rm", Data: data})
 		loop := f.tells(mail.Message{From: mail.Party{Kind: mail.PartyWS, Workspace: "boss"}, Body: "x", Data: jsontext.Value(`{"type":"loop_blocked","loop":"deps"}`)})
 		dir := f.tells(mail.Message{From: mail.Party{Kind: mail.PartyWS, Workspace: "boss"}, Body: "x", Data: jsontext.Value(`{"type":"untrusted","directory":"/d","reason":"no"}`)})
 		by := map[string]mailapi.FeedItem{}
@@ -389,7 +389,7 @@ func TestServiceFeed(t *testing.T) {
 			From: mail.Party{Kind: mail.PartyWS, Workspace: "boss"}, Body: "x",
 			Data: jsontext.Value(`{"type":"blocked_action","tool":"Bash","allow_refused":"too long"}`),
 		})
-		assert.Equal(t, &mailapi.FeedBlocked{Tool: "Bash", AllowRefused: "too long"}, f.feed(t).Items[0].Blocked)
+		assert.Equal(t, &mailapi.FeedBlocked{Tool: "Bash", Command: "x", AllowRefused: "too long"}, f.feed(t).Items[0].Blocked)
 	})
 }
 

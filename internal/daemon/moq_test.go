@@ -2237,6 +2237,9 @@ var _ MailService = &MailServiceMock{}
 //
 //		// make and configure a mocked MailService
 //		mockedMailService := &MailServiceMock{
+//			AllowFunc: func(ctx context.Context, c mailsvc.Identity, r mailapi.AllowRequest) (mailapi.Sent, error) {
+//				panic("mock out the Allow method")
+//			},
 //			AppendRemoteFunc: func(ctx context.Context, c mailsvc.Identity, r mailapi.RemoteRequest) (mailapi.RemoteResult, error) {
 //				panic("mock out the AppendRemote method")
 //			},
@@ -2286,6 +2289,9 @@ var _ MailService = &MailServiceMock{}
 //
 //	}
 type MailServiceMock struct {
+	// AllowFunc mocks the Allow method.
+	AllowFunc func(ctx context.Context, c mailsvc.Identity, r mailapi.AllowRequest) (mailapi.Sent, error)
+
 	// AppendRemoteFunc mocks the AppendRemote method.
 	AppendRemoteFunc func(ctx context.Context, c mailsvc.Identity, r mailapi.RemoteRequest) (mailapi.RemoteResult, error)
 
@@ -2330,6 +2336,15 @@ type MailServiceMock struct {
 
 	// calls tracks calls to the methods.
 	calls struct {
+		// Allow holds details about calls to the Allow method.
+		Allow []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// C is the c argument value.
+			C mailsvc.Identity
+			// R is the r argument value.
+			R mailapi.AllowRequest
+		}
 		// AppendRemote holds details about calls to the AppendRemote method.
 		AppendRemote []struct {
 			// Ctx is the ctx argument value.
@@ -2457,6 +2472,7 @@ type MailServiceMock struct {
 			R mailapi.WithdrawRequest
 		}
 	}
+	lockAllow        sync.RWMutex
 	lockAppendRemote sync.RWMutex
 	lockAsk          sync.RWMutex
 	lockCancel       sync.RWMutex
@@ -2471,6 +2487,46 @@ type MailServiceMock struct {
 	lockWait         sync.RWMutex
 	lockWatch        sync.RWMutex
 	lockWithdraw     sync.RWMutex
+}
+
+// Allow calls AllowFunc.
+func (mock *MailServiceMock) Allow(ctx context.Context, c mailsvc.Identity, r mailapi.AllowRequest) (mailapi.Sent, error) {
+	if mock.AllowFunc == nil {
+		panic("MailServiceMock.AllowFunc: method is nil but MailService.Allow was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		C   mailsvc.Identity
+		R   mailapi.AllowRequest
+	}{
+		Ctx: ctx,
+		C:   c,
+		R:   r,
+	}
+	mock.lockAllow.Lock()
+	mock.calls.Allow = append(mock.calls.Allow, callInfo)
+	mock.lockAllow.Unlock()
+	return mock.AllowFunc(ctx, c, r)
+}
+
+// AllowCalls gets all the calls that were made to Allow.
+// Check the length with:
+//
+//	len(mockedMailService.AllowCalls())
+func (mock *MailServiceMock) AllowCalls() []struct {
+	Ctx context.Context
+	C   mailsvc.Identity
+	R   mailapi.AllowRequest
+} {
+	var calls []struct {
+		Ctx context.Context
+		C   mailsvc.Identity
+		R   mailapi.AllowRequest
+	}
+	mock.lockAllow.RLock()
+	calls = mock.calls.Allow
+	mock.lockAllow.RUnlock()
+	return calls
 }
 
 // AppendRemote calls AppendRemoteFunc.

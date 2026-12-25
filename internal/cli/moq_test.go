@@ -4787,6 +4787,9 @@ var _ mailClient = &mailClientMock{}
 //
 //		// make and configure a mocked mailClient
 //		mockedmailClient := &mailClientMock{
+//			MailAllowFunc: func(ctx context.Context, r mailapi.AllowRequest) (mailapi.Sent, error) {
+//				panic("mock out the MailAllow method")
+//			},
 //			MailAskFunc: func(ctx context.Context, r mailapi.AskRequest) (mailapi.Sent, error) {
 //				panic("mock out the MailAsk method")
 //			},
@@ -4833,6 +4836,9 @@ var _ mailClient = &mailClientMock{}
 //
 //	}
 type mailClientMock struct {
+	// MailAllowFunc mocks the MailAllow method.
+	MailAllowFunc func(ctx context.Context, r mailapi.AllowRequest) (mailapi.Sent, error)
+
 	// MailAskFunc mocks the MailAsk method.
 	MailAskFunc func(ctx context.Context, r mailapi.AskRequest) (mailapi.Sent, error)
 
@@ -4874,6 +4880,13 @@ type mailClientMock struct {
 
 	// calls tracks calls to the methods.
 	calls struct {
+		// MailAllow holds details about calls to the MailAllow method.
+		MailAllow []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// R is the r argument value.
+			R mailapi.AllowRequest
+		}
 		// MailAsk holds details about calls to the MailAsk method.
 		MailAsk []struct {
 			// Ctx is the ctx argument value.
@@ -4966,6 +4979,7 @@ type mailClientMock struct {
 			R mailapi.WithdrawRequest
 		}
 	}
+	lockMailAllow    sync.RWMutex
 	lockMailAsk      sync.RWMutex
 	lockMailCount    sync.RWMutex
 	lockMailFeed     sync.RWMutex
@@ -4979,6 +4993,42 @@ type mailClientMock struct {
 	lockMailWait     sync.RWMutex
 	lockMailWatch    sync.RWMutex
 	lockMailWithdraw sync.RWMutex
+}
+
+// MailAllow calls MailAllowFunc.
+func (mock *mailClientMock) MailAllow(ctx context.Context, r mailapi.AllowRequest) (mailapi.Sent, error) {
+	if mock.MailAllowFunc == nil {
+		panic("mailClientMock.MailAllowFunc: method is nil but mailClient.MailAllow was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		R   mailapi.AllowRequest
+	}{
+		Ctx: ctx,
+		R:   r,
+	}
+	mock.lockMailAllow.Lock()
+	mock.calls.MailAllow = append(mock.calls.MailAllow, callInfo)
+	mock.lockMailAllow.Unlock()
+	return mock.MailAllowFunc(ctx, r)
+}
+
+// MailAllowCalls gets all the calls that were made to MailAllow.
+// Check the length with:
+//
+//	len(mockedmailClient.MailAllowCalls())
+func (mock *mailClientMock) MailAllowCalls() []struct {
+	Ctx context.Context
+	R   mailapi.AllowRequest
+} {
+	var calls []struct {
+		Ctx context.Context
+		R   mailapi.AllowRequest
+	}
+	mock.lockMailAllow.RLock()
+	calls = mock.calls.MailAllow
+	mock.lockMailAllow.RUnlock()
+	return calls
 }
 
 // MailAsk calls MailAskFunc.

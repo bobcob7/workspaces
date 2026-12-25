@@ -15,6 +15,8 @@ import (
 const (
 	mailMessageBodyBytes = 128 << 10
 	mailSmallBodyBytes   = 16 << 10
+	// A report may carry a whole blocked command, which the service cuts.
+	mailReportBodyBytes = 320 << 10
 )
 
 // MailIdentityFunc resolves who made a mail request from the request and the
@@ -205,13 +207,21 @@ func (s *server) mailRoutes(mux *http.ServeMux) {
 }
 
 // mailReportRoute registers the route that records what ws found out about the
-// caller for the person, such as a loop run's block (design §7).
+// caller for the person, such as a loop run's block (design §7), and the one
+// that approves a blocked action (design §10).
 func (s *server) mailReportRoute(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/mail/report", mailRoute[mailapi.ReportRequest, mailapi.Sent]{
-		limit:  mailMessageBodyBytes,
+		limit:  mailReportBodyBytes,
 		caller: func(r *mailapi.ReportRequest) mailapi.Caller { return r.Caller },
 		call: func(ctx context.Context, svc MailService, id mailsvc.Identity, r mailapi.ReportRequest) (mailapi.Sent, error) {
 			return svc.Report(ctx, id, r)
+		},
+	}.handler(s))
+	mux.HandleFunc("POST /v1/mail/allow", mailRoute[mailapi.AllowRequest, mailapi.Sent]{
+		limit:  mailSmallBodyBytes,
+		caller: func(r *mailapi.AllowRequest) mailapi.Caller { return r.Caller },
+		call: func(ctx context.Context, svc MailService, id mailsvc.Identity, r mailapi.AllowRequest) (mailapi.Sent, error) {
+			return svc.Allow(ctx, id, r)
 		},
 	}.handler(s))
 }

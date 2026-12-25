@@ -62,7 +62,10 @@ Everything after `--` goes to `claude`: the prompt, and options such as
 `--settings` (`{"worktree":{"bgIsolation":"none"}}`), so you may give one inline
 JSON object, merged with it (objects merge, `ws`'s value wins on a clash). A
 second `--settings`, a value that isn't one JSON object, a settings file path,
-or a value over 64 KiB is refused (`usage`). With exactly one repo, `ws` also
+or a value over 64 KiB is refused (`usage`). For an agent on this machine `ws`
+also adds a `PermissionDenied` hook, which tells the person what was denied: it
+goes after your own hooks, and a `hooks` that isn't an object of lists is
+refused (`usage`). With exactly one repo, `ws` also
 appends a sentence to the system prompt saying where the repo is, so it takes
 your `--append-system-prompt` and `--append-system-prompt-file` and passes
 their texts, after its sentence, in a private file kept in the workspace's
@@ -144,7 +147,7 @@ added for an environment.
 | Situation                                              | Error code         | Exit |
 | ------------------------------------------------------ | ------------------ | ---- |
 | An unparsable spec, the same repo twice, two repos with the same name, or a repo named `.claude`, `.ws-out`, `.ws-wiki`, `.ws-context` or `.ws-artifacts` (any case) | `usage`, `spec_invalid` | 2 |
-| `--settings` after `--` given twice, not one inline JSON object, a file path, or over 64 KiB | `usage` | 2 |
+| `--settings` after `--` given twice, not one inline JSON object, a file path, over 64 KiB, or with `hooks` that isn't an object of lists | `usage` | 2 |
 | `--append-system-prompt` or `-file` after `--` with no value, or, with one repo, a file that can't be read, isn't a regular file or is over 64 KiB | `usage` | 2 |
 | `--runner` other than claude, ws or claude-headless; `--runner ws` or `claude-headless` with no prompt after `--`, or other arguments after it; `--endpoint` without `--runner ws` | `usage` | 2 |
 | `--context` with a missing, symlinked, non-regular or oversized file, or with `--env` or a `--runner` other than claude | `usage` | 2 |

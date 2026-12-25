@@ -83,6 +83,20 @@
   color: var(--color-accent);
 }
 
+/* It wraps and the card's body scrolls, so there is one place to reach the end of. The order shown is the order run. */
+.command {
+  flex: none;
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  direction: ltr;
+  unicode-bidi: bidi-override;
+}
+
 .muted {
   color: var(--color-text-muted);
   overflow-wrap: anywhere;

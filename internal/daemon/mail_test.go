@@ -530,6 +530,31 @@ func TestMailThroughTheSocket(t *testing.T) {
 	})
 }
 
+func TestMailReportAndAllowRoutes(t *testing.T) {
+	t.Parallel()
+	blocked := mailapi.Blocked{Tool: "Bash", Command: strings.Repeat("\x01", 40<<10), ToolUseID: "toolu_1"}
+	svc := &MailServiceMock{
+		ReportFunc: func(_ context.Context, id mailsvc.Identity, r mailapi.ReportRequest) (mailapi.Sent, error) {
+			assert.Equal(t, mailsvc.Identity{Kind: "agent", Workspace: "kid"}, id)
+			assert.Equal(t, &blocked, r.Blocked)
+			return mailapi.Sent{ID: "m-1"}, nil
+		},
+		AllowFunc: func(_ context.Context, id mailsvc.Identity, r mailapi.AllowRequest) (mailapi.Sent, error) {
+			assert.Equal(t, mailsvc.Identity{Kind: "person"}, id)
+			assert.Equal(t, "m-1", r.ID)
+			assert.Equal(t, "abc", r.SHA256)
+			return mailapi.Sent{ID: "m-1", Duplicate: true}, nil
+		},
+	}
+	c := Dial(startMailDaemon(t, svc))
+	sent, err := c.MailReport(t.Context(), mailapi.ReportRequest{Caller: kidCaller, Type: mailapi.ItemBlockedAction, Blocked: &blocked})
+	require.NoError(t, err)
+	assert.Equal(t, "m-1", sent.ID)
+	sent, err = c.MailAllow(t.Context(), mailapi.AllowRequest{Caller: mailapi.Caller{Kind: mailapi.KindPerson}, ID: "m-1", SHA256: "abc"})
+	require.NoError(t, err)
+	assert.True(t, sent.Duplicate)
+}
+
 func TestMailFeedRoutes(t *testing.T) {
 	t.Parallel()
 	person := mailapi.Caller{Kind: mailapi.KindPerson}

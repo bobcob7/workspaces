@@ -6,7 +6,9 @@ ws message item <MESSAGE-ID> [--json]
 
 Shows one item of the feed (see `ws llm message feed`) with its whole body.
 The feed cuts a long body at 4 KiB; this prints all of it. It marks nothing
-as read. It also finds a closed item that is too old or too far down to be
+as read. A `blocked_action` item's `body` is empty: its command is
+`blocked.command`, and without `--json` the command, its `sha256` and why it
+was blocked are printed instead. It also finds a closed item that is too old or too far down to be
 listed any more. An id that never was an item, or whose workspace was
 removed, is `no_message`.
 
@@ -14,7 +16,7 @@ removed, is `no_message`.
 
 | Flag | Meaning |
 | --- | --- |
-| `--json` | Print the item as JSON; without it, the line the feed prints, then the body |
+| `--json` | Print the item as JSON; without it, the line the feed prints, then the body, or a blocked action's command, hash and reason |
 
 ## JSON output
 

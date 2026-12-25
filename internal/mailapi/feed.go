@@ -24,6 +24,7 @@ const (
 	ClosedWithdrawn = "withdrawn"
 	ClosedExpired   = "expired"
 	ClosedRead      = "read"
+	ClosedAllowed   = "allowed" // a blocked action whose approval was typed
 )
 
 // How far an answer has got to its agent.
@@ -86,19 +87,21 @@ type FeedAnswer struct {
 	HeldReason string    `json:"held_reason"`
 }
 
-// FeedBlocked is an action Claude Code blocked. Nothing in ws makes such an
-// item yet. Delivery, HeldReason, Question and Answer are reserved for the
-// change that does, and are empty until then.
+// FeedBlocked is an action Claude Code blocked. Delivery and HeldReason are set
+// only while an approval is waiting to be typed. Question and Answer are the
+// agent's last question to the person, and what they said.
 type FeedBlocked struct {
-	Tool         string `json:"tool"`
-	Command      string `json:"command"`
-	Reason       string `json:"reason"`
-	Allow        bool   `json:"allow"`
-	AllowRefused string `json:"allow_refused"`
-	Delivery     string `json:"delivery"`
-	HeldReason   string `json:"held_reason"`
-	Question     string `json:"question"`
-	Answer       string `json:"answer"`
+	Tool    string `json:"tool"`
+	Command string `json:"command"`
+	// CommandSHA256 is what Allow takes, for the command shown.
+	CommandSHA256 string `json:"command_sha256,omitzero"`
+	Reason        string `json:"reason"`
+	Allow         bool   `json:"allow"`
+	AllowRefused  string `json:"allow_refused"`
+	Delivery      string `json:"delivery"`
+	HeldReason    string `json:"held_reason"`
+	Question      string `json:"question"`
+	Answer        string `json:"answer"`
 }
 
 // FeedUntrusted is a folder that could not be trusted.

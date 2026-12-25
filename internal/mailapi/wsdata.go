@@ -5,12 +5,13 @@ package mailapi
 // written once. Type is one of ItemLoopBlocked, ItemBlockedAction and
 // ItemUntrusted, and says which other members are set.
 type WSData struct {
-	Type         string `json:"type"`
-	Loop         string `json:"loop,omitzero"`
-	Tool         string `json:"tool,omitzero"`
-	Command      string `json:"command,omitzero"`
-	Reason       string `json:"reason,omitzero"`
-	Allow        bool   `json:"allow,omitzero"`
-	AllowRefused string `json:"allow_refused,omitzero"`
-	Directory    string `json:"directory,omitzero"`
+	Type          string `json:"type"`
+	Loop          string `json:"loop,omitzero"`
+	Tool          string `json:"tool,omitzero"`
+	CommandSHA256 string `json:"command_sha256,omitzero"`
+	Session       string `json:"session,omitzero"`
+	Reason        string `json:"reason,omitzero"`
+	Allow         bool   `json:"allow,omitzero"`
+	AllowRefused  string `json:"allow_refused,omitzero"`
+	Directory     string `json:"directory,omitzero"`
 }

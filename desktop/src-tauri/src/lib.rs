@@ -250,6 +250,7 @@ pub fn run() {
             feed::feed_get,
             feed::feed_item,
             feed::feed_answer,
+            feed::feed_allow,
             feed::feed_read,
         ])
         .build(tauri::generate_context!())
