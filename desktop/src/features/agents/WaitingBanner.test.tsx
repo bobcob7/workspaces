@@ -69,9 +69,19 @@ describe("WaitingBanner", () => {
     expect(screen.queryByText("Waiting for answer")).not.toBeInTheDocument();
   });
 
-  it.each(["message", "loop_blocked", "approval", "blocked_action", "untrusted"] as const)("shows nothing for an open %s item", (type) => {
+  it.each(["message", "loop_blocked", "approval", "untrusted"] as const)("shows nothing for an open %s item", (type) => {
     renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([question({ type })]) } }));
-    expect(screen.queryByRole("button", { name: "Answer" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["a closed", question({ type: "blocked_action", open: false, closed: "allowed" })],
+    ["a dismissed", question({ type: "blocked_action", open: false, closed: "read" })],
+    ["another workspace's", question({ type: "blocked_action", workspace: "other" })],
+  ])("shows nothing for %s blocked action", (_name, shown) => {
+    renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([shown]) } }));
+    expect(screen.queryByText(/Claude Code blocked an action/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Review" })).not.toBeInTheDocument();
   });
 
   it("answers the question, not an older message, and counts only questions", async () => {

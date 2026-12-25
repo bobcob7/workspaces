@@ -100,6 +100,16 @@ export const markRead = createAppThunk<void, string>("inbox/read", async (id, { 
   await extra.api.feedRead([id]).catch(() => undefined);
 });
 
+/** Marks a blocked action read, which closes it. Unlike `markRead`, the person asked, so a failure is told. */
+export const dismissItem = createAppThunk<void, string>("inbox/dismiss", async (id, { extra, rejectWithValue }) => {
+  try {
+    await extra.api.feedRead([id]);
+    return undefined;
+  } catch (err: unknown) {
+    return rejectWithValue(toAppError(err));
+  }
+});
+
 const inboxSlice = createSlice({
   name: "inbox",
   initialState,
@@ -184,6 +194,16 @@ export const blockedFor = (items: readonly FeedItem[], workspaceId: string): rea
   items
     .filter((item) => item.type === "blocked_action" && item.open && item.workspace === workspaceId)
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+
+/**
+ * Whether another action was blocked in `item`'s workspace after it. A closed one counts too:
+ * `ws` allows only the newest blocked action, open or not.
+ */
+export const blockedSince = (items: readonly FeedItem[], item: FeedItem): boolean =>
+  items.some(
+    (other) =>
+      other.type === "blocked_action" && other.workspace === item.workspace && Date.parse(other.createdAt) > Date.parse(item.createdAt),
+  );
 
 /** The snapshot's item, with what `feed_item` said of it: what was cut or left out, and how it closed. */
 const merged = (item: FeedItem, full: FeedItem | undefined): FeedItem => {

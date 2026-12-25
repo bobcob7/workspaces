@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 import { Alert, Button } from "@mui/material";
 import type { AppError, FeedBlocked, FeedItem } from "../../api";
 import { toAppError } from "../../api";
-import { useAppDispatch } from "../../store";
+import { useAppDispatch, useAppSelector, useAppStore } from "../../store";
 import { Tag } from "../../ui/Tag";
 import { plainText, WebLinkedText } from "./agentText";
-import { allowItem, fetchFeed } from "./inboxSlice";
+import { allowItem, blockedSince, dismissItem, fetchFeed } from "./inboxSlice";
 import { ItemCard } from "./MessageCard";
 import { useOpenSession } from "./openSession";
 import styles from "./Inbox.module.css";
@@ -69,21 +69,23 @@ const Waiting = ({ blocked }: { readonly blocked: FeedBlocked }): JSX.Element =>
 /** An action Claude Code blocked: the whole command, why, and Allow. Give it the item's id as its key. */
 export const BlockedCard = ({ item }: { readonly item: FeedItem }): JSX.Element => {
   const dispatch = useAppDispatch();
+  const store = useAppStore();
   const openSession = useOpenSession(item.workspace);
+  const newer = useAppSelector((s) => blockedSince(s.inbox.items, item));
   const { box, end, seen, check } = useSeenToEnd();
   const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState(false);
+  // The snapshot that was current when ws took the approval.
+  const [sentAt, setSentAt] = useState<readonly FeedItem[] | null>(null);
+  const [dismissing, setDismissing] = useState(false);
   const [failure, setFailure] = useState<AppError | null>(null);
+  const [dismissFailure, setDismissFailure] = useState<AppError | null>(null);
   const inFlight = useRef(false);
   const { blocked } = item;
   const delivery = blocked?.delivery ?? "";
 
-  // Once the feed says it is waiting, the feed decides: ws offers the button again if it gives up.
-  useEffect(() => {
-    if (delivery !== "") {
-      setSent(false);
-    }
-  }, [delivery]);
+  // Only until the next read of the feed, which then decides: ws can drop an approval it took
+  // without typing it, and before any read showed it waiting.
+  const sent = useAppSelector((s) => s.inbox.items === sentAt);
 
   const allow = async (sha256: string): Promise<void> => {
     if (inFlight.current) {
@@ -96,15 +98,26 @@ export const BlockedCard = ({ item }: { readonly item: FeedItem }): JSX.Element 
     if (allowItem.rejected.match(result)) {
       setFailure(toAppError(result.payload ?? result.error));
     } else {
-      setSent(true);
+      setSentAt(store.getState().inbox.items);
     }
     void dispatch(fetchFeed());
     inFlight.current = false;
     setSending(false);
   };
 
+  const dismiss = async (): Promise<void> => {
+    setDismissing(true);
+    setDismissFailure(null);
+    const result = await dispatch(dismissItem(item.id));
+    if (dismissItem.rejected.match(result)) {
+      setDismissFailure(toAppError(result.payload ?? result.error));
+    }
+    void dispatch(fetchFeed());
+    setDismissing(false);
+  };
+
   const sha256 = blocked?.command_sha256 ?? "";
-  const allowable = item.open && blocked !== null && blocked.allow && delivery === "" && !sent;
+  const allowable = item.open && blocked !== null && blocked.allow && !newer && delivery === "" && !sent;
   const ready = allowable && !item.truncated && sha256 !== "" && seen;
 
   return (
@@ -150,6 +163,16 @@ export const BlockedCard = ({ item }: { readonly item: FeedItem }): JSX.Element 
               {refusal(blocked.allow_refused)}
             </Alert>
           )}
+          {item.open && blocked !== null && blocked.allow && newer && delivery === "" && (
+            <Alert severity="warning" role="presentation">
+              A newer action was blocked since, so this one can't be allowed from here.
+            </Alert>
+          )}
+          {dismissFailure !== null && item.open && (
+            <Alert severity="error" role="presentation">
+              Couldn't dismiss the action: {plainText(dismissFailure.message)}
+            </Alert>
+          )}
           {failure !== null && item.open && (
             <Alert severity="error" role="presentation">
               Couldn't allow the action: {plainText(failure.message)}
@@ -166,6 +189,12 @@ export const BlockedCard = ({ item }: { readonly item: FeedItem }): JSX.Element 
           {openSession !== null && (
             <Button variant="outlined" onClick={openSession}>
               Open session
+            </Button>
+          )}
+          {/* Not while an approval is on its way: closing the item would drop it. */}
+          {item.open && delivery === "" && !sent && (
+            <Button loading={dismissing} onClick={() => void dismiss()}>
+              Dismiss
             </Button>
           )}
         </div>

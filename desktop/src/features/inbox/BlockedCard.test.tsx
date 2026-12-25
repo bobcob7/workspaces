@@ -59,7 +59,12 @@ const details = (): HTMLElement => screen.getByRole("group", { name: "Details" }
 
 describe("BlockedCard", () => {
   it("sends the hash that came with the command shown", async () => {
-    const { api } = show(item());
+    const waiting = vi.fn(async () => ({ status: "ready" as const, items: [item({}, { delivery: "waiting" })] }));
+    const api = fakeApi({ feedGet: waiting });
+    const store = testStore({ api });
+    store.dispatch(fetchFeed.fulfilled({ status: "ready", items: [item()] }, "req"));
+    store.dispatch(itemOpened(ID));
+    renderWithStore(<InboxPane />, store);
     await userEvent.click(allowButton());
     expect(api.feedAllow).toHaveBeenCalledWith(ID, SHA);
     expect(await screen.findByText("You allowed this action.")).toBeInTheDocument();
@@ -160,6 +165,79 @@ describe("BlockedCard", () => {
     act(() => void feed("held", "req2"));
     act(() => void feed("", "req3"));
     expect(await screen.findByRole("button", { name: "Allow this action" })).toBeEnabled();
+  });
+
+  it("offers the button again when the approval is dropped before any read showed it waiting", async () => {
+    const api = fakeApi({ feedGet: vi.fn(async () => ({ status: "ready" as const, items: [item()] })) });
+    const store = testStore({ api });
+    store.dispatch(fetchFeed.fulfilled({ status: "ready", items: [item()] }, "req"));
+    store.dispatch(itemOpened(ID));
+    renderWithStore(<InboxPane />, store);
+    await userEvent.click(allowButton());
+    expect(api.feedAllow).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole("button", { name: "Allow this action" })).toBeEnabled();
+    expect(screen.queryByText("You allowed this action.")).not.toBeInTheDocument();
+  });
+
+  it("keeps saying it was allowed until the feed is read again", async () => {
+    const { api } = show(item(), { feedGet: vi.fn(async () => Promise.reject({ code: "ws_failed", message: "no" })) });
+    await userEvent.click(allowButton());
+    expect(api.feedAllow).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("You allowed this action.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Allow this action" })).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])("offers no Allow on an action older than another of its workspace, open: %s", (open) => {
+    const older = item({ createdAt: "2026-10-18T08:00:00Z" });
+    const newer = item({ id: "m-01ARZ3NDEKTSV4RRFFQ69G5FA9", createdAt: "2026-10-18T09:00:00Z", open });
+    const store = testStore();
+    store.dispatch(fetchFeed.fulfilled({ status: "ready", items: [older, newer] }, "req"));
+    renderWithStore(<BlockedCard item={older} />, store);
+    expect(screen.getByText("A newer action was blocked since, so this one can't be allowed from here.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Allow this action" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Scroll to the end of the command to allow it.")).not.toBeInTheDocument();
+  });
+
+  it("allows the newest, whatever is older or in another workspace", () => {
+    const shown = item({ createdAt: "2026-10-18T09:00:00Z" });
+    const older = item({ id: "m-01ARZ3NDEKTSV4RRFFQ69G5FA8", createdAt: "2026-10-18T08:00:00Z" });
+    const elsewhere = item({ id: "m-01ARZ3NDEKTSV4RRFFQ69G5FA9", workspace: "other", createdAt: "2026-10-18T10:00:00Z" });
+    const question = feedItem({ id: "m-01ARZ3NDEKTSV4RRFFQ69G5FA7", workspace: shown.workspace, createdAt: "2026-10-18T10:00:00Z" });
+    const store = testStore();
+    store.dispatch(fetchFeed.fulfilled({ status: "ready", items: [older, shown, elsewhere, question] }, "req"));
+    renderWithStore(<BlockedCard item={shown} />, store);
+    expect(allowButton()).toBeEnabled();
+    expect(screen.queryByText(/A newer action was blocked since/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["allowed", "You allowed this action."],
+    ["read", "This action is no longer waiting."],
+  ] as const)("says how an action closed as %s ended, and offers nothing to decide", (closed, text) => {
+    show(item({ open: false, closed }));
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Allow this action" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Dismiss" })).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])("marks the item read on Dismiss, allowable: %s", async (allow) => {
+    const { api } = show(item({}, { allow }));
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(api.feedRead).toHaveBeenCalledWith([ID]);
+    expect(api.feedGet).toHaveBeenCalled();
+    expect(api.feedAllow).not.toHaveBeenCalled();
+  });
+
+  it("says why a dismissal failed, and keeps the button", async () => {
+    show(item(), { feedRead: vi.fn(async () => Promise.reject({ code: "ws_failed", message: "the daemon is down" })) });
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(await screen.findByText("Couldn't dismiss the action: the daemon is down")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeEnabled();
+  });
+
+  it("offers no Dismiss while an approval waits to be typed", () => {
+    show(item({}, { delivery: "waiting" }));
+    expect(screen.queryByRole("button", { name: "Dismiss" })).not.toBeInTheDocument();
   });
 
   it("says why an approval was refused", async () => {
