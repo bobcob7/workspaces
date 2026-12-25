@@ -627,7 +627,7 @@ func claudeGolden(t *testing.T, env *testEnv) string {
 	runClaudeCase(t, env, &out, &stdout, "ws claude o/n -- --model opus x", env.home, "claude", "--json", "o/n", "--", "--model", "opus", "x")
 	runClaudeCase(t, env, &out, &stdout, "ws loop add claude-loop", env.home, "loop", "add", "--json", "--every", "15m", "--prompt", "do the loop", "--model", "sonnet", "--permission-mode", "plan", "claude-loop")
 	runClaudeCase(t, env, &out, &stdout, "ws loop run claude-loop", env.home, "loop", "run", "--json", "--force", "claude-loop")
-	return normalizeClaude(env, out.String(), stdout.String())
+	return normalizeClaude(env, wsBinary(t), out.String(), stdout.String())
 }
 
 var (
@@ -637,11 +637,13 @@ var (
 	sessionRe  = regexp.MustCompile(`\b0a1b2c3d\d+\b`)
 )
 
-// normalizeClaude replaces the scenario's temp dir, workspace ids, times and
-// fake session ids, as capture-claude-args.sh does.
-func normalizeClaude(env *testEnv, args, stdout string) string {
+// normalizeClaude replaces the ws binary's path, which the PermissionDenied
+// hook names, the scenario's temp dir, workspace ids, times and fake session
+// ids, as capture-claude-args.sh does.
+func normalizeClaude(env *testEnv, ws, args, stdout string) string {
 	seen := map[string]bool{}
-	out := strings.ReplaceAll(args, env.root, "<DIR>")
+	out := strings.ReplaceAll(args, ws, "<WS>")
+	out = strings.ReplaceAll(out, env.root, "<DIR>")
 	for _, m := range stdoutIDRe.FindAllStringSubmatch(stdout, -1) {
 		if !seen[m[1]] {
 			seen[m[1]] = true
