@@ -172,3 +172,70 @@ machines, other Claude Code versions, plugins.
 | `ws` on the `PATH` is the released one. Test with a binary you built, and a scratch `WS_CONFIG_DIR` | – |
 | New guides and commands are checked against each other | `llm_test.go`, `mail_docs_test.go` |
 | `generate_handler!` and `COMMANDS` must be in the same order | `lib.rs`, `online/dispatch.rs` |
+
+## Live check
+
+T28, run at `e60f5c08` on 2026-12-25 (UTC), Linux pod (x86_64, 48 CPUs), Claude
+Code 2.1.358, `ws` and `ws-online` built from the branch, each scratch set with
+its own `HOME`, `CLAUDE_CONFIG_DIR`, `WS_CONFIG_DIR`, `XDG_RUNTIME_DIR` and
+daemon. Answers were given in the web app with headless Chromium.
+
+**Result:** items 1, 2, 3, 7 and 8 passed every time. **Item 6 fails on this
+branch**, and fails for a long one-line command even with T25 merged in.
+
+| # | Item | Passes | Seen |
+|---|---|---|---|
+| 1 | Ask with `--wait` in the background, answer in the web app | 5/5 | The agent woke 1–2 s after the answer with `"body":"Yes"`, ran its next command, and the item closed as answered and read. No notice was typed. While it waits, `claude agents` says `busy` / `working` |
+| 2 | The same, waiting command killed (`kill -9`) | 3/3 | The card said "Not picked up yet"; about 8 s later the exact notice was typed, the agent ran `ws machine inbox`, and the answer became `read` |
+| 3 | The same, with a permission prompt open | 3/3 | "Not delivered yet", "the agent isn't at its prompt"; after 40 s the prompt was unchanged and no notice had been sent. Pressing `1` in an attached terminal ran the command, and the notice arrived 9–16 s later |
+| 4 | A child's question past 10 minutes | 1/1 | Listed as `i4's child`, "i4 hasn't answered in 10 minutes."; answered by the person, the child woke within 1 s. No notice was typed |
+| 5 | A question open 60 minutes, then answered | 1/1 | Answered after 60 min 49 s. The same waiting process was still running; it printed the answer and the agent woke |
+| 6 | A blocked action, allowed from the app, on this branch | **0/1** | Claude Code blocked the command and it didn't run, but **no item appeared**. The session's `--settings` has no `PermissionDenied` hook and `ws machine hook` is an unknown operation: T25 is on `origin/feat/notify-t25` (`09796dcc`) and isn't merged here |
+| 7 | Daemon and `ws-online` restarted during a question | 3/3 | `kill -9` of the daemon, then `ws-online` restarted. The feed was identical before and after (open and closed items); the answer woke the agent. In one round nothing else started the daemon for 20 s, and the waiting command did |
+| 8 | A root-repo workspace made by `ws` from `origin/main`, restored with this build | 3/3 | `ws restore` brought back all three. Each woke with a web answer, and each got the typed notice after its wait was killed |
+
+### Item 6 with T25 merged
+
+Not this branch: a throwaway build of the tree `git merge-tree` gives for
+`e60f5c08` and `09796dcc` (conflicts only in `docs/tools/ws-message.md` and
+`guides/ws-message-feed.md`). Nothing was merged or pushed from it.
+
+| Command | Passes | Seen |
+|---|---|---|
+| Short, one line | 1/1 | Card with Allow; the approval was typed, the command ran once, the item closed as allowed |
+| Over 2900 characters, three newlines | 1/1 | Allow enabled only after scrolling to the end; typed, submitted, ran, closed as allowed |
+| Over 2900 characters, one line | **0/2** | The approval was pasted into the box as `[Pasted text #N +1 line]` and **Enter was never pressed**. The card said "Not delivered yet" |
+
+- **Cause.** `pastePlaceholder` (`internal/claude/send.go:72`) accepts
+  `+N lines` only. Claude Code writes `+1 line` for the approval of a long
+  one-line command, which has one newline. The line is the same on this branch.
+- **What followed (1 run).** Enter pressed by hand submitted the approval and
+  the command ran. The card stayed "Not delivered yet", and `ws` pasted the
+  approval into the box a second time. About 10 minutes after Allow, the card
+  offered **Allow this action** again, for a command that had already run.
+- **What the reviewer gets.** A long approval is recorded wrapped in
+  `<pasted_content>`, both multi-line and submitted by hand.
+
+### Also checked
+
+| Check | Passes | Seen |
+|---|---|---|
+| `send person` shows in the Inbox with no banner | 1/1 | A `Message` item, marked read when shown; no "Waiting for answer" on that agent. An agent with an open question did show the banner |
+| Items survive a killed daemon | 3/3 | Item 7 |
+
+### What was not real
+
+- **The model.** Every turn came from `cmd/fake-anthropic` with scripted rules,
+  behind a logging proxy. No agent decided anything, and none was told by a
+  prompt how to ask the person.
+- **The auto mode reviewer.** With a gateway, 2.1.358's server-side check
+  refuses every action, so items 6 ran with `CLAUDE_CODE_AUTO_MODE_SERVER=0`,
+  and the proxy answered the classifier: it blocked commands marked `BLOCKME`
+  until a user message held the approval and the command. **Whether a real
+  reviewer accepts the approval, above all one in `<pasted_content>`, is still
+  unknown.**
+- The permission prompt came from an `ask` rule for `touch`.
+- "Released `ws`" was a build of `origin/main` (`cec7da9e`), and the reboot was
+  `claude stop` and `claude daemon stop`.
+- Not run: a phone, push notifications, the desktop app, macOS, Windows, remote
+  machines.
