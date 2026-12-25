@@ -112,7 +112,9 @@ func (t *Typist) look(ctx context.Context) time.Time {
 	t.setPending()
 	now := t.clock()
 	next := now.Add(lookInterval)
-	for _, p := range t.store.pendingApprovals() {
+	approvals := t.store.pendingApprovals()
+	for i := range approvals {
+		p := &approvals[i]
 		due := p.next
 		if p.stuck || !due.After(now) {
 			due = p.made.Add(approvalLife)
@@ -169,8 +171,9 @@ func (t *Typist) find(ctx context.Context) (found []notice, unread map[string]bo
 // setPending counts what is remembered, which includes the answers of a
 // mailbox that can't be read now.
 func (t *Typist) setPending() {
-	for _, p := range t.store.pendingApprovals() {
-		if !p.stuck {
+	approvals := t.store.pendingApprovals()
+	for i := range approvals {
+		if !approvals[i].stuck {
 			t.pending.Store(true)
 			return
 		}
@@ -308,11 +311,13 @@ func later(a, b time.Time) time.Time {
 // still have one to type.
 func (t *Typist) approve(ctx context.Context) map[string]bool {
 	waiting := map[string]bool{}
-	for _, p := range t.store.pendingApprovals() {
+	approvals := t.store.pendingApprovals()
+	for i := range approvals {
+		p := &approvals[i]
 		if ctx.Err() != nil {
 			break
 		}
-		t.approveOne(ctx, &p)
+		t.approveOne(ctx, p)
 		if have, ok := t.store.approvalOf(p.root, p.id); ok && !have.stuck {
 			waiting[p.workspace] = true
 		}
@@ -364,10 +369,11 @@ func (t *Typist) approveOne(ctx context.Context, p *pendingApproval) {
 		} else {
 			t.log.WarnContext(ctx, "typing an approval", "workspace", p.workspace, "error", err)
 		}
+		// Recorded first: the receipt wakes the feed, which then reads it.
+		t.store.holdApproval(p, reason, t.clock().Add(notTypedDelay), !retry)
 		if p.reason != reason {
 			t.receipt(ctx, item, mail.StateHeld, reason)
 		}
-		t.store.holdApproval(p, reason, t.clock().Add(notTypedDelay), !retry)
 	}
 }
 

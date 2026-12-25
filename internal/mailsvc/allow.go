@@ -91,10 +91,25 @@ func hasHidden(command string) bool {
 		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r):
 			return true
 		}
-		return r == '\u2028' || r == '\u2029' || r == '\u034f' || r == '\u115f' || r == '\u1160' || r == '\u17b4' || r == '\u17b5' ||
-			(r >= '\u180b' && r <= '\u180f') || r == '\u2065' || r == '\u3164' || r == '\uffa0' || (r >= '\ufff0' && r <= '\ufff8') ||
-			r == 0x1107f || r == 0x16fe4
+		return unicode.Is(dropped, r)
 	})
+}
+
+// dropped are the line and paragraph separators, and the other characters
+// Claude Code drops (claude.Sanitize's list).
+var dropped = &unicode.RangeTable{ //nolint:gochecknoglobals // a read-only table.
+	R16: []unicode.Range16{
+		{Lo: 0x034f, Hi: 0x034f, Stride: 1},
+		{Lo: 0x115f, Hi: 0x1160, Stride: 1},
+		{Lo: 0x17b4, Hi: 0x17b5, Stride: 1},
+		{Lo: 0x180b, Hi: 0x180f, Stride: 1},
+		{Lo: 0x2028, Hi: 0x2029, Stride: 1},
+		{Lo: 0x2065, Hi: 0x2065, Stride: 1},
+		{Lo: 0x3164, Hi: 0x3164, Stride: 1},
+		{Lo: 0xffa0, Hi: 0xffa0, Stride: 1},
+		{Lo: 0xfff0, Hi: 0xfff8, Stride: 1},
+	},
+	R32: []unicode.Range32{{Lo: 0x1107f, Hi: 0x1107f, Stride: 1}, {Lo: 0x16fe4, Hi: 0x16fe4, Stride: 1}},
 }
 
 // commandHash is the hex SHA-256 of command.

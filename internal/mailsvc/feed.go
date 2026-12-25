@@ -204,15 +204,8 @@ func (s *Service) collect(ctx context.Context, root string, snap *snapshot) erro
 		}
 		added := len(snap.found)
 		snap.add(e, byID, mailapi.ViaPerson)
-		if _, ok := blockedData(e); !ok || len(snap.found) == added {
-			continue
-		}
-		f := &snap.found[added]
-		if f.asked = lastQuestion(mine, e); f.asked != nil {
-			f.askedAnswer = byID[f.asked.Answer]
-		}
-		if p, waiting := s.changes.approvalOf(root, e.ID); waiting && f.open {
-			f.pending = &p
+		if len(snap.found) > added {
+			s.decorate(root, &snap.found[added], mine, byID)
 		}
 	}
 	for i := range asks {
@@ -221,6 +214,19 @@ func (s *Service) collect(ctx context.Context, root string, snap *snapshot) erro
 		}
 	}
 	return nil
+}
+
+// decorate gives a blocked action of root what its item shows beside it.
+func (s *Service) decorate(root string, f *found, mine []mail.Entry, byID map[string]*mail.Entry) {
+	if _, ok := blockedData(f.entry); !ok {
+		return
+	}
+	if f.asked = lastQuestion(mine, f.entry); f.asked != nil {
+		f.askedAnswer = byID[f.asked.Answer]
+	}
+	if p, waiting := s.changes.approvalOf(root, f.entry.ID); waiting && f.open {
+		f.pending = &p
+	}
 }
 
 // lastQuestion is the newest question the workspace of item asked the person
@@ -399,21 +405,27 @@ func (f *found) item() mailapi.FeedItem {
 	if e.From.Kind == mail.PartyWS {
 		readData(e, &out)
 	}
-	if b := out.Blocked; b != nil {
-		if f.asked != nil {
-			b.Question = f.asked.Body
-		}
-		if f.askedAnswer != nil {
-			b.Answer = f.askedAnswer.Body
-		}
-		if p := f.pending; p != nil {
-			b.Delivery, b.HeldReason = mailapi.DeliveryWaiting, p.reason
-			if p.reason != "" {
-				b.Delivery = mailapi.DeliveryHeld
-			}
-		}
+	if out.Blocked != nil {
+		f.fillBlocked(out.Blocked)
 	}
 	return out
+}
+
+// fillBlocked sets what a blocked action's item takes from outside its message.
+func (f *found) fillBlocked(b *mailapi.FeedBlocked) {
+	if f.asked != nil {
+		b.Question = f.asked.Body
+	}
+	if f.askedAnswer != nil {
+		b.Answer = f.askedAnswer.Body
+	}
+	if f.pending == nil {
+		return
+	}
+	b.Delivery, b.HeldReason = mailapi.DeliveryWaiting, f.pending.reason
+	if f.pending.reason != "" {
+		b.Delivery = mailapi.DeliveryHeld
+	}
 }
 
 // readData gives out the type and details of a message ws wrote. The data of

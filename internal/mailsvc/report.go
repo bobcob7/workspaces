@@ -142,7 +142,8 @@ func (s *Service) closeOldBlocked(ctx context.Context, root string, before []mai
 		if !openItem(&before[i]) {
 			continue
 		}
-		if open++; open < maxOpenBlocked {
+		open++
+		if open < maxOpenBlocked {
 			continue
 		}
 		s.closeItem(ctx, root, before[i].ID)
@@ -157,22 +158,47 @@ func (s *Service) closeItem(ctx context.Context, root, id string) {
 	}
 }
 
+// resolveUntrusted closes the open items of a folder that is trusted now.
+// With none open there is nothing to do.
+func (s *Service) resolveUntrusted(ctx context.Context, f *sender, root string, open []mail.Entry) (mailapi.Sent, error) {
+	for i := range open {
+		s.closeItem(ctx, root, open[i].ID)
+	}
+	if len(open) == 0 {
+		return mailapi.Sent{Duplicate: true}, nil
+	}
+	e, err := s.entryByID(ctx, root, open[len(open)-1].ID)
+	if err != nil {
+		return mailapi.Sent{}, err
+	}
+	return s.sentOf(f, &e, false, ""), nil
+}
+
+// untrustedOf is the workspace a report about an untrusted folder is about,
+// and its tree's root: the caller's own, or the one the person names.
+func (s *Service) untrustedOf(f *sender, u *mailapi.Untrusted) (workspace, root string, err error) {
+	if f.isAgent() {
+		if u.Workspace != "" && u.Workspace != f.party.Workspace {
+			return "", "", mailapi.Errorf(mailapi.CodeUsage, "a workspace reports only its own folder")
+		}
+		return f.party.Workspace, f.root, nil
+	}
+	root, ok := s.tree.Root(u.Workspace)
+	if !ok {
+		return "", "", mailapi.Errorf(mailapi.CodeWorkspaceNotFound, "no workspace %q", u.Workspace)
+	}
+	return u.Workspace, root, nil
+}
+
 // reportUntrusted keeps one open item per workspace whose folder can't be
 // trusted, and closes it when u is resolved.
 func (s *Service) reportUntrusted(ctx context.Context, f *sender, u *mailapi.Untrusted) (mailapi.Sent, error) {
 	if u == nil {
 		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "say which folder isn't trusted")
 	}
-	ws, root := f.party.Workspace, f.root
-	switch {
-	case f.isAgent() && u.Workspace != "" && u.Workspace != ws:
-		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "a workspace reports only its own folder")
-	case !f.isAgent():
-		var ok bool
-		ws = u.Workspace
-		if root, ok = s.tree.Root(ws); !ok {
-			return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeWorkspaceNotFound, "no workspace %q", ws)
-		}
+	ws, root, err := s.untrustedOf(f, u)
+	if err != nil {
+		return mailapi.Sent{}, err
 	}
 	if !u.Resolved && (strings.TrimSpace(u.Directory) == "" || strings.TrimSpace(u.Reason) == "") {
 		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "give the folder and the reason")
@@ -184,17 +210,7 @@ func (s *Service) reportUntrusted(ctx context.Context, f *sender, u *mailapi.Unt
 	}
 	items = slices.DeleteFunc(items, func(e mail.Entry) bool { return !openItem(&e) })
 	if u.Resolved {
-		for i := range items {
-			s.closeItem(ctx, root, items[i].ID)
-		}
-		if len(items) == 0 {
-			return mailapi.Sent{Duplicate: true}, nil
-		}
-		e, err := s.entryByID(ctx, root, items[len(items)-1].ID)
-		if err != nil {
-			return mailapi.Sent{}, err
-		}
-		return s.sentOf(f, &e, false, ""), nil
+		return s.resolveUntrusted(ctx, f, root, items)
 	}
 	if len(items) > 0 {
 		return s.sentOf(f, &items[0], true, ""), nil

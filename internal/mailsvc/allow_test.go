@@ -3,7 +3,7 @@ package mailsvc
 import (
 	"context"
 	"errors"
-	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -316,7 +316,7 @@ func TestService_Report_blocked(t *testing.T) {
 		assert.True(t, again.Duplicate)
 		for i := range 21 {
 			f.clock.set(testNow.Add(time.Duration(i+1) * 5 * time.Second))
-			f.block(t, bash("ls", fmt.Sprint(i)))
+			f.block(t, bash("ls", strconv.Itoa(i)))
 		}
 		feed, err := f.svc.Feed(t.Context(), thePerson, mailapi.FeedRequest{})
 		require.NoError(t, err)
@@ -334,7 +334,7 @@ func TestService_Report_blocked(t *testing.T) {
 		f := newAllowFixture(t)
 		stored := 0
 		for i := range 1000 {
-			if _, err := f.report(t, bash("ls", fmt.Sprint(i))); err != nil {
+			if _, err := f.report(t, bash("ls", strconv.Itoa(i))); err != nil {
 				require.ErrorIs(t, err, mail.ErrRateLimited)
 				assertCode(t, err, mailapi.CodeRateLimited)
 				continue
