@@ -137,6 +137,15 @@ func TestApp_loopTick(t *testing.T) {
 		require.Len(t, rec.Runs, 1)
 		assert.Equal(t, "loop-deps-1a2b3c4d", rec.Runs[0].Workspace)
 	})
+	t.Run("a run on an environment is recorded with it, so its agent keeps the question tool", func(t *testing.T) {
+		e := newTickEnv(t)
+		e.addDueLoop(t)
+		e.app.environment = "linux-server"
+		code, _ := runLoop(t, e.app, e.stdout, "tick", "--json")
+		require.Equal(t, 0, code, e.stderr.String())
+		require.Len(t, e.store.CreateCalls(), 1)
+		assert.Equal(t, "linux-server", e.store.CreateCalls()[0].Opts.Environment)
+	})
 	t.Run("waits for a loop that isn't due", func(t *testing.T) {
 		e := newTickEnv(t)
 		l := e.addDueLoop(t)

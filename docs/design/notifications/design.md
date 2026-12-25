@@ -349,10 +349,36 @@ Instructions, built by `internal/cli/instructions.go`:
 | When | Text |
 |---|---|
 | New one-repo layout (PR 1b) | `Your repo is in ./<name>, not in the working directory. Read ./<name>/CLAUDE.md if it exists, and run git and build commands there.` |
-| Top-level, on this machine (PR 4) | `To ask the user something, run in the background: ws machine ask person "<question>" --option <answer> --wait, then end your turn; the command prints the answer. One question at a time. Use ws machine send person "<text>" to tell them something without waiting.` |
-| Child (PR 4) | The same with `ask parent`, and no `send person` |
+| Top-level, on this machine (PR 4) | the first block below |
+| Child (PR 4) | the second block below, and no `send person` |
 | Loop run (PR 4) | `Nobody answers during a scheduled run. If you need an answer, end with ws machine result BLOCKED --file <your question>.` |
 | All of these (PR 4) | `If Claude Code denies an action, don't retry it or work around it. Say what was denied and stop.` |
+
+The question goes on stdin from a quoted heredoc. Inside quotes on a command
+line, the shell would run any backticks or `$()` the agent copied from a branch
+name, a log or a file. A child's row names its parent agent, not the user: the
+reply is the parent's unless the person answered it
+([ADR 0102](../../adrs/0102-agents-reach-the-person.md), the 10-minute rule).
+
+```
+To ask the user something, run this in the background, then end your turn; the command prints the answer:
+ws machine ask person --option '<answer>' --wait --file - <<'EOF'
+<question>
+EOF
+Never put the question in quotes on the command line. One question at a time. To tell them something without waiting, use ws machine send person --file - with the same heredoc.
+```
+
+```
+To ask your parent agent something, run this in the background, then end your turn; the command prints the answer:
+ws machine ask parent --option '<answer>' --wait --file - <<'EOF'
+<question>
+EOF
+Never put the question in quotes on the command line. One question at a time. The answer is your parent's, not the user's, unless its from.kind is person.
+```
+
+A workspace made for another machine gets none of the PR 4 rows. Loop runs and
+reviews started on an environment are recorded with it, as other agents there
+are.
 
 A workspace with no repo or several, and one in an older one-repo layout, gets
 no layout sentence. The repo name comes from a repo id, which

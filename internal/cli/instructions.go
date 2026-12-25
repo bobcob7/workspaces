@@ -9,27 +9,38 @@ import (
 
 // The rows of ws's instructions for how to reach the person (design.md,
 // section 6). They name tools and denials of a claude --bg session, so no
-// other agent is given them.
+// other agent is given them. A question goes on stdin from a quoted heredoc:
+// inside quotes on the command line, the shell would run any backticks or $()
+// it took from a branch name, a log or a file.
 const (
-	askPersonRow = `To ask the user something, run in the background: ws machine ask person "<question>" --option <answer> --wait, then end your turn; the command prints the answer. One question at a time. Use ws machine send person "<text>" to tell them something without waiting.`
-	askParentRow = `To ask the user something, run in the background: ws machine ask parent "<question>" --option <answer> --wait, then end your turn; the command prints the answer. One question at a time.`
-	loopRunRow   = "Nobody answers during a scheduled run. If you need an answer, end with ws machine result BLOCKED --file <your question>."
-	deniedRow    = "If Claude Code denies an action, don't retry it or work around it. Say what was denied and stop."
+	askPersonRow = "To ask the user something, run this in the background, then end your turn; the command prints the answer:\n" +
+		"ws machine ask person --option '<answer>' --wait --file - <<'EOF'\n<question>\nEOF\n" +
+		"Never put the question in quotes on the command line. One question at a time. To tell them something without waiting, use ws machine send person --file - with the same heredoc."
+	askParentRow = "To ask your parent agent something, run this in the background, then end your turn; the command prints the answer:\n" +
+		"ws machine ask parent --option '<answer>' --wait --file - <<'EOF'\n<question>\nEOF\n" +
+		"Never put the question in quotes on the command line. One question at a time. The answer is your parent's, not the user's, unless its from.kind is person."
+	loopRunRow = "Nobody answers during a scheduled run. If you need an answer, end with ws machine result BLOCKED --file <your question>."
+	deniedRow  = "If Claude Code denies an action, don't retry it or work around it. Say what was denied and stop."
 )
 
+// asksThroughWS is whether the claude --bg agent of ws asks with ws machine
+// ask in place of Claude's own question dialog. A workspace made for another
+// machine, whose person isn't here, keeps the dialog.
+func asksThroughWS(ws *workspace.Workspace) bool {
+	return ws.Environment == ""
+}
+
 // sessionInstructions is the text appended to the system prompt of a claude
-// --bg agent in workspace ws: the layout sentence, when it has one, then how to
-// ask and what to do when denied. A workspace made for another machine, whose
-// person isn't here, gets the layout sentence alone and keeps Claude's own
-// question dialog.
-func sessionInstructions(ws *workspace.Workspace, isolated, isChild, isLoopRun bool) string {
+// --bg agent in workspace ws: the layout sentence, when it has one, then, when
+// it asks through ws, how to ask and what to do when denied.
+func sessionInstructions(ws *workspace.Workspace, isolated, isLoopRun bool) string {
 	layout := layoutSentence(ws, isolated)
-	if ws.Environment != "" {
+	if !asksThroughWS(ws) {
 		return layout
 	}
 	ask := askPersonRow
 	switch {
-	case isChild:
+	case ws.Parent != "":
 		ask = askParentRow
 	case isLoopRun:
 		ask = loopRunRow

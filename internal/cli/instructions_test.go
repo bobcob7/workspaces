@@ -42,8 +42,12 @@ func TestLayoutSentence(t *testing.T) {
 
 func TestSessionInstructions(t *testing.T) {
 	const (
-		ask    = `To ask the user something, run in the background: ws machine ask person "<question>" --option <answer> --wait, then end your turn; the command prints the answer. One question at a time. Use ws machine send person "<text>" to tell them something without waiting.`
-		child  = `To ask the user something, run in the background: ws machine ask parent "<question>" --option <answer> --wait, then end your turn; the command prints the answer. One question at a time.`
+		ask = "To ask the user something, run this in the background, then end your turn; the command prints the answer:\n" +
+			"ws machine ask person --option '<answer>' --wait --file - <<'EOF'\n<question>\nEOF\n" +
+			"Never put the question in quotes on the command line. One question at a time. To tell them something without waiting, use ws machine send person --file - with the same heredoc."
+		child = "To ask your parent agent something, run this in the background, then end your turn; the command prints the answer:\n" +
+			"ws machine ask parent --option '<answer>' --wait --file - <<'EOF'\n<question>\nEOF\n" +
+			"Never put the question in quotes on the command line. One question at a time. The answer is your parent's, not the user's, unless its from.kind is person."
 		loop   = "Nobody answers during a scheduled run. If you need an answer, end with ws machine result BLOCKED --file <your question>."
 		denied = "If Claude Code denies an action, don't retry it or work around it. Say what was denied and stop."
 	)
@@ -51,22 +55,24 @@ func TestSessionInstructions(t *testing.T) {
 	one := workspace.Workspace{Path: "/w/x", SessionDir: ".", Repos: []workspace.Repo{{ID: "github.com/bobcob7/buff-bear", Path: "buff-bear"}}}
 	remote := one
 	remote.Environment = "vega"
+	kid, oneKid, remoteKid := bare, one, remote
+	kid.Parent, oneKid.Parent, remoteKid.Parent = "plan", "plan", "plan"
 	for _, tt := range []struct {
-		name                         string
-		ws                           workspace.Workspace
-		isolated, isChild, isLoopRun bool
-		want                         string
+		name                string
+		ws                  workspace.Workspace
+		isolated, isLoopRun bool
+		want                string
 	}{
 		{name: "a top-level agent", ws: bare, want: ask + "\n" + denied},
-		{name: "a child", ws: bare, isChild: true, want: child + "\n" + denied},
+		{name: "a child", ws: kid, want: child + "\n" + denied},
 		{name: "a loop run", ws: bare, isLoopRun: true, want: loop + "\n" + denied},
 		{name: "the layout sentence comes first", ws: one, want: layoutSentence(&one, false) + "\n" + ask + "\n" + denied},
-		{name: "an isolated child", ws: one, isolated: true, isChild: true, want: layoutSentence(&one, true) + "\n" + child + "\n" + denied},
+		{name: "an isolated child", ws: oneKid, isolated: true, want: layoutSentence(&oneKid, true) + "\n" + child + "\n" + denied},
 		{name: "a workspace of another machine", ws: remote, want: layoutSentence(&remote, false)},
-		{name: "a child on another machine", ws: remote, isChild: true, want: layoutSentence(&remote, false)},
+		{name: "a child on another machine", ws: remoteKid, want: layoutSentence(&remoteKid, false)},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, sessionInstructions(&tt.ws, tt.isolated, tt.isChild, tt.isLoopRun))
+			assert.Equal(t, tt.want, sessionInstructions(&tt.ws, tt.isolated, tt.isLoopRun))
 		})
 	}
 }

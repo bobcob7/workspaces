@@ -50,8 +50,9 @@ of its configuration:
 agent, so no one has to accept a trust prompt. See [Trust](#trust).
 
 Everything after `--` goes to `claude`: the prompt, and options such as
-`--model` or `--permission-mode`, unchanged but for `--settings` and, with one
-repo, the two options that append to the system prompt (below). The `bgIsolation` setting makes
+`--model` or `--permission-mode`. They arrive unchanged, with two exceptions:
+`--settings`, and the two options that append to the system prompt when `ws`
+has text of its own to add (both below). The `bgIsolation` setting makes
 Claude edit the workspace's repos directly instead of trying to create its
 own worktree ([0015](../adrs/0015-workspace-lifetime-follows-session.md)).
 `--settings` can't be among them: Claude Code keeps only the last
@@ -63,13 +64,17 @@ For an agent on this machine `ws` passes `--disallowedTools=AskUserQuestion`,
 since Claude's own question dialog can't be answered from the apps
 ([0103](../adrs/0103-claude-questions-through-ws.md)). Your own
 `--disallowedTools` is kept: `claude` adds the two up. An agent on an
-environment keeps the tool.
+environment, a loop run or review there included, keeps the tool.
 
-`ws` appends its own text to the system prompt: with exactly one repo, where
-the repo is; for an agent on this machine, how to ask the person with
-[`ws machine ask`](ws-machine.md) (a child asks its parent; a loop run
-finishes as `BLOCKED`) and not to work around a denied action. `claude` keeps
-only the last of a repeated option. So `ws` takes your
+`ws` also appends its own text to the system prompt:
+
+- With exactly one repo, where the repo is.
+- For an agent on this machine, how to ask with
+  [`ws machine ask`](ws-machine.md): a top-level agent asks the person, a child
+  asks its parent, and a loop run finishes as `BLOCKED`.
+- For an agent on this machine, not to work around a denied action.
+
+`claude` keeps only the last of a repeated option. So `ws` takes your
 `--append-system-prompt` and `--append-system-prompt-file` (either spelling,
 repeated or not), joins their texts after its own with blank lines, and
 passes the result as one `--append-system-prompt-file`: `system-prompt.md`,

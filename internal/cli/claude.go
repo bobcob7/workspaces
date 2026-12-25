@@ -858,12 +858,12 @@ func (a *App) startAgent(ctx context.Context, ws *workspace.Workspace, args []st
 	if noPeerTools {
 		disallowed = claude.PeerTools()
 	}
-	if ws.Environment == "" {
+	if asksThroughWS(ws) {
 		disallowed = append(disallowed, claude.QuestionTools()...)
 	}
 	started, err := a.claude.Start(ctx, claude.StartOptions{
 		Dir: dir, Name: ws.ID, Args: args, ConfigDir: configDir, Env: extra, DisallowedTools: disallowed,
-		Instructions:     sessionInstructions(ws, excludesRepoSettings(args), ws.Parent != "", a.isLoopRun(ws)),
+		Instructions:     sessionInstructions(ws, excludesRepoSettings(args), a.isLoopRun(ws)),
 		InstructionsFile: filepath.Join(a.paths.State, ws.ID, instructionsFile),
 		Hooks:            a.sessionHooks(ws),
 	})
@@ -887,17 +887,11 @@ func (a *App) startAgent(ctx context.Context, ws *workspace.Workspace, args []st
 	return started, nil
 }
 
-// isLoopRun is whether ws is a loop's run: a root with a run mark, as the
-// daemon decides who may ask the person (mailTree.LoopRun). A mark that can't
-// be read counts, with a warning.
+// isLoopRun is loopRun for ws, with a warning for a mark that can't be read.
 func (a *App) isLoopRun(ws *workspace.Workspace) bool {
-	if ws.Parent != "" {
-		return false
-	}
-	_, found, err := a.loopData.ReadRunMark(ws.ID)
+	found, err := loopRun(a.loopData, ws)
 	if err != nil {
 		a.warned = append(a.warned, fmt.Sprintf("reading the run mark of %s: %v", ws.ID, err))
-		return true
 	}
 	return found
 }

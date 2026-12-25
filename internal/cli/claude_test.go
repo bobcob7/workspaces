@@ -740,7 +740,7 @@ func TestApp_startAgent(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "e8cdf5d8", started.ID)
 		require.Len(t, e.claude.StartCalls(), 1)
-		assert.Equal(t, claude.StartOptions{Dir: "/cfg/workspaces/x", Name: "x", Args: []string{"fix it"}, Env: []string{"WS_CONFIG_DIR=/cfg"}, DisallowedTools: []string{"AskUserQuestion"}, Instructions: sessionInstructions(&e.ws, false, false, false), InstructionsFile: filepath.Join(e.app.paths.State, e.ws.ID, "system-prompt.md"), Hooks: e.app.sessionHooks(&e.ws)}, e.claude.StartCalls()[0].Opts)
+		assert.Equal(t, claude.StartOptions{Dir: "/cfg/workspaces/x", Name: "x", Args: []string{"fix it"}, Env: []string{"WS_CONFIG_DIR=/cfg"}, DisallowedTools: []string{"AskUserQuestion"}, Instructions: sessionInstructions(&e.ws, false, false), InstructionsFile: filepath.Join(e.app.paths.State, e.ws.ID, "system-prompt.md"), Hooks: e.app.sessionHooks(&e.ws)}, e.claude.StartCalls()[0].Opts)
 		assert.NotEmpty(t, e.claude.StartCalls()[0].Opts.Hooks)
 		assert.NotEmpty(t, e.claude.StartCalls()[0].Opts.Instructions)
 	})
@@ -750,16 +750,16 @@ func TestApp_startAgent(t *testing.T) {
 			name                string
 			parent, environment string
 			loopMark, noPeer    bool
-			isChild, isLoopRun  bool
+			isLoopRun           bool
 			tools               []string
 		}{
 			{name: "top-level", tools: []string{"AskUserQuestion"}},
 			{name: "top-level without peer tools", noPeer: true, tools: withPeer},
-			{name: "a child", parent: "plan", noPeer: true, isChild: true, tools: withPeer},
-			{name: "a review with a requester", parent: "plan", isChild: true, tools: []string{"AskUserQuestion"}},
+			{name: "a child", parent: "plan", noPeer: true, tools: withPeer},
+			{name: "a review with a requester", parent: "plan", tools: []string{"AskUserQuestion"}},
 			{name: "a loop run", loopMark: true, isLoopRun: true, tools: []string{"AskUserQuestion"}},
 			{name: "another machine's keeps the question tool", environment: "vega"},
-			{name: "another machine's child", environment: "vega", parent: "plan", noPeer: true, isChild: true, tools: []string{"SendMessage", "ListAgents"}},
+			{name: "another machine's child", environment: "vega", parent: "plan", noPeer: true, tools: []string{"SendMessage", "ListAgents"}},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				e := newClaudeEnv(t)
@@ -774,7 +774,7 @@ func TestApp_startAgent(t *testing.T) {
 				require.Len(t, e.claude.StartCalls(), 1)
 				got := e.claude.StartCalls()[0].Opts
 				assert.Equal(t, tt.tools, got.DisallowedTools)
-				assert.Equal(t, sessionInstructions(&e.ws, false, tt.isChild, tt.isLoopRun), got.Instructions)
+				assert.Equal(t, sessionInstructions(&e.ws, false, tt.isLoopRun), got.Instructions)
 				assert.Equal(t, []string{"fix it"}, got.Args)
 			})
 		}
@@ -785,6 +785,8 @@ func TestApp_startAgent(t *testing.T) {
 		e.app.loopData = loop.NewDataStore(e.app.paths.State)
 		require.NoError(t, os.MkdirAll(filepath.Join(e.app.paths.State, e.ws.ID, "loop.toml"), 0o755))
 		assert.True(t, e.app.isLoopRun(&e.ws))
+		require.Len(t, e.app.warned, 1)
+		assert.Contains(t, e.app.warned[0], "reading the run mark of x: ")
 	})
 	t.Run("an untrusted start after a trust failure names the workspace directory", func(t *testing.T) {
 		e := newClaudeEnv(t)

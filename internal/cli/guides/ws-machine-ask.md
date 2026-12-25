@@ -13,6 +13,10 @@ Asks your parent, a descendant or the person a question and prints it. Without
   can make. A child asks `parent`, never `person` (`use_parent`). A scheduled
   loop run can't ask the person (`loop_run`): finish with
   `ws machine result BLOCKED --file <your question>`.
+- Put a question that quotes anything you didn't write (a branch name, a commit
+  subject, a log line, code) on stdin with `--file -` and a quoted heredoc,
+  `<<'EOF'`. Inside double quotes the shell runs backticks and `$(...)` before
+  `ws` sees the text.
 - Ask one question at a time: put it, wait for the answer, then ask the next.
 - `--wait` without a duration blocks until the question has an answer or is
   closed: run it as a background command. `--wait <DUR>` suits a short wait.
@@ -86,8 +90,11 @@ question stays stored.
 ## Examples
 
 ```console
-$ ws machine ask parent --option v1 --option v2 --wait 5m "Which endpoint, v1 or v2?"
-$ ws machine ask parent --wait "May I drop the old table?"
-$ ws machine ask person --option Yes --option Wait --wait "Merge now?"
+$ ws machine ask parent --option v1 --option v2 --wait 5m --file - <<'EOF'
+Which endpoint, v1 or v2?
+EOF
+$ ws machine ask person --option Yes --option Wait --wait --file - <<'EOF'
+Should I keep `make deploy`?
+EOF
 $ ws machine ask parent --subject "Schema" --expires 2h --file question.md
 ```

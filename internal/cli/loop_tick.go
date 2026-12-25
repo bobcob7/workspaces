@@ -380,7 +380,7 @@ func (a *App) startLoopRun(ctx context.Context, l *loop.Loop, prompt string) (lo
 	if l.RunsOn() == loop.RunnerWS {
 		return a.startLoopRunnerRun(ctx, l, prompt)
 	}
-	ws, lock, err := a.workspaces.Create(ctx, workspace.CreateOptions{Name: "loop-" + l.Name, Specs: parseSpecs(l.Specs), Hidden: l.RunsHidden()})
+	ws, lock, err := a.workspaces.Create(ctx, workspace.CreateOptions{Name: "loop-" + l.Name, Specs: parseSpecs(l.Specs), Hidden: l.RunsHidden(), Environment: a.environment})
 	if err != nil {
 		return failedRun(a.now(), err), workspace.Workspace{}, domainError(err)
 	}

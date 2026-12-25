@@ -118,6 +118,13 @@ func TestApp_newReviewStartCmd(t *testing.T) {
 }
 
 func TestApp_runReviewStart(t *testing.T) {
+	t.Run("a review on an environment is recorded with it, so its agent keeps the question tool", func(t *testing.T) {
+		e := newReviewStartEnv(t)
+		e.app.environment = "linux-server"
+		require.NoError(t, e.start(t, &reviewStartOptions{pr: 42}))
+		require.Len(t, e.store.CreateCalls(), 1)
+		assert.Equal(t, "linux-server", e.store.CreateCalls()[0].Opts.Environment)
+	})
 	t.Run("--pr reviews the pull request's head", func(t *testing.T) {
 		e := newReviewStartEnv(t)
 		require.NoError(t, e.start(t, &reviewStartOptions{pr: 42}))
@@ -437,12 +444,14 @@ func TestReviewStart_endToEnd(t *testing.T) {
 		lines := strings.Split(string(claudeOut), "\n")
 		assert.Equal(t, "--disallowedTools=AskUserQuestion", lines[5])
 		assert.Equal(t, "--append-system-prompt=Your repo is in ./n, not in the working directory. Read ./n/CLAUDE.md if it exists, and run git and build commands there.", lines[6])
-		assert.Equal(t, []string{askPersonRow, deniedRow}, lines[7:9])
-		require.Equal(t, "--agents", lines[9])
+		rows := strings.Split(askPersonRow+"\n"+deniedRow, "\n")
+		rest := 7 + len(rows)
+		assert.Equal(t, rows, lines[7:rest])
+		require.Equal(t, "--agents", lines[rest])
 		var agents map[string]map[string]any
-		require.NoError(t, json.Unmarshal([]byte(lines[10]), &agents))
+		require.NoError(t, json.Unmarshal([]byte(lines[rest+1]), &agents))
 		assert.Equal(t, "opus", agents["review-security"]["model"])
-		assert.Equal(t, "--model=sonnet", lines[11])
+		assert.Equal(t, "--model=sonnet", lines[rest+2])
 		assert.Contains(t, string(claudeOut), "## From the requester\n\nCheck cancellation.\n")
 		rec, err := record.Read(record.Path(e.paths.State, out.ID))
 		require.NoError(t, err)
