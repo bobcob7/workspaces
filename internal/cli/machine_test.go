@@ -163,7 +163,7 @@ func TestApp_newMachineSpawnCmd(t *testing.T) {
 			return workspace.Workspace{ID: "fix-login-d8efb24f"}, nil
 		}
 		e.app.newStores = func(config.Paths, config.Config) stores {
-			return stores{cache: stubCache(), workspaces: e.store, lifetime: stubLifetime()}
+			return stores{cache: stubCache(), workspaces: e.store, lifetime: stubLifetime(), loopData: e.app.loopData}
 		}
 		code := e.app.execute(t.Context(), e.app.newRootCmd(), []string{"machine", "spawn", "--name", "Fix Login", "buff-bear", "--", "fix it"})
 		require.Equal(t, exitOK, code, e.stderr.String())
@@ -336,7 +336,7 @@ func TestApp_runMachineSpawn(t *testing.T) {
 			return workspace.Workspace{ID: "fix-login-d8efb24f"}, nil
 		}
 		e.app.newStores = func(config.Paths, config.Config) stores {
-			return stores{cache: stubCache(), workspaces: e.store, lifetime: stubLifetime()}
+			return stores{cache: stubCache(), workspaces: e.store, lifetime: stubLifetime(), loopData: e.app.loopData}
 		}
 		code := e.app.execute(t.Context(), e.app.newRootCmd(), []string{"machine", "spawn", "--", "fix it"})
 		require.Equal(t, exitOK, code, e.stderr.String())
@@ -628,13 +628,13 @@ func TestApp_runMachineSpawn_peerTools(t *testing.T) {
 		e := roleSpawnEnv(t)
 		require.NoError(t, e.app.runMachineSpawn(t.Context(), spawnOptions("fix it")))
 		require.Len(t, e.claude.StartCalls(), 1)
-		assert.Equal(t, claude.PeerTools(), e.claude.StartCalls()[0].Opts.DisallowedTools)
+		assert.Equal(t, []string{"SendMessage", "ListAgents", "AskUserQuestion"}, e.claude.StartCalls()[0].Opts.DisallowedTools)
 	})
 	t.Run("a role's child has no SendMessage or ListAgents unless the role sets claude_send_message", func(t *testing.T) {
 		e := roleSpawnEnv(t)
 		require.NoError(t, e.app.runMachineSpawn(t.Context(), roleSpawnOptions()))
 		require.Len(t, e.claude.StartCalls(), 1)
-		assert.Equal(t, claude.PeerTools(), e.claude.StartCalls()[0].Opts.DisallowedTools)
+		assert.Equal(t, []string{"SendMessage", "ListAgents", "AskUserQuestion"}, e.claude.StartCalls()[0].Opts.DisallowedTools)
 	})
 	t.Run("a role that sets claude_send_message keeps SendMessage and ListAgents", func(t *testing.T) {
 		e := roleSpawnEnv(t)
@@ -643,7 +643,7 @@ func TestApp_runMachineSpawn_peerTools(t *testing.T) {
 		e.app.config = cfg
 		require.NoError(t, e.app.runMachineSpawn(t.Context(), roleSpawnOptions()))
 		require.Len(t, e.claude.StartCalls(), 1)
-		assert.Empty(t, e.claude.StartCalls()[0].Opts.DisallowedTools)
+		assert.Equal(t, []string{"AskUserQuestion"}, e.claude.StartCalls()[0].Opts.DisallowedTools)
 	})
 }
 
@@ -1215,7 +1215,7 @@ func TestApp_runMachineSpawnRunner(t *testing.T) {
 		}}
 		e.store.ContainingFunc = func(string) (workspace.Workspace, error) { return workspace.Workspace{ID: "fix-login-d8efb24f"}, nil }
 		e.app.newStores = func(config.Paths, config.Config) stores {
-			return stores{cache: stubCache(), workspaces: e.store, lifetime: stubLifetime()}
+			return stores{cache: stubCache(), workspaces: e.store, lifetime: stubLifetime(), loopData: e.app.loopData}
 		}
 		code := e.app.execute(t.Context(), e.app.newRootCmd(), []string{"machine", "spawn", "--name", "Fix Login", "buff-bear", "--", "fix it"})
 		require.Equal(t, exitOK, code, e.stderr.String())
@@ -1227,7 +1227,7 @@ func TestApp_runMachineSpawnRunner(t *testing.T) {
 		e := newClaudeEnv(t)
 		e.store.ContainingFunc = func(string) (workspace.Workspace, error) { return workspace.Workspace{ID: "plan"}, nil }
 		e.app.newStores = func(config.Paths, config.Config) stores {
-			return stores{cache: stubCache(), workspaces: e.store, lifetime: stubLifetime()}
+			return stores{cache: stubCache(), workspaces: e.store, lifetime: stubLifetime(), loopData: e.app.loopData}
 		}
 		code := e.app.execute(t.Context(), e.app.newRootCmd(), []string{"machine", "spawn", "--endpoint", "cpu", "--", "fix it"})
 		assert.Equal(t, exitUsage, code)

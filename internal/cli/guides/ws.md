@@ -42,6 +42,7 @@ sessions, so Claude Code's own commands work on them: `claude agents`,
   nothing. Identity is the workspace the daemon started for your session,
   which is a guardrail against mistakes, not a security boundary against
   other code of the same user.
+- Claude Code's `AskUserQuestion` dialog is off for agents on this machine.
 - To reach the person, a workspace with no parent uses `ws machine send
   person` for news and `ws machine ask person --wait`, as a background
   command before ending the turn, for an answer it needs: one question at a

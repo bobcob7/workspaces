@@ -123,7 +123,7 @@ func TestApp_newShellCmd(t *testing.T) {
 	t.Run("runs the shell", func(t *testing.T) {
 		e := newShellEnv(t)
 		e.app.newStores = func(config.Paths, config.Config) stores {
-			return stores{cache: stubCache(), workspaces: e.store, lifetime: stubLifetime()}
+			return stores{cache: stubCache(), workspaces: e.store, lifetime: stubLifetime(), loopData: e.app.loopData}
 		}
 		cmd := e.app.newShellCmd()
 		require.NoError(t, cmd.ParseFlags([]string{"--name", "x", "--offline"}))

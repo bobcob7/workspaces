@@ -7,12 +7,46 @@ import (
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
-// sessionInstructions is the text every launch path (claude --bg, the ws
-// runner and claude-headless) appends to the system prompt of an agent in
-// workspace ws: where the repo is, when the session starts above it (ADR 0100),
+// The rows of ws's instructions for how to reach the person (design.md,
+// section 6). They name tools and denials of a claude --bg session, so no
+// other agent is given them.
+const (
+	askPersonRow = `To ask the user something, run in the background: ws machine ask person "<question>" --option <answer> --wait, then end your turn; the command prints the answer. One question at a time. Use ws machine send person "<text>" to tell them something without waiting.`
+	askParentRow = `To ask the user something, run in the background: ws machine ask parent "<question>" --option <answer> --wait, then end your turn; the command prints the answer. One question at a time.`
+	loopRunRow   = "Nobody answers during a scheduled run. If you need an answer, end with ws machine result BLOCKED --file <your question>."
+	deniedRow    = "If Claude Code denies an action, don't retry it or work around it. Say what was denied and stop."
+)
+
+// sessionInstructions is the text appended to the system prompt of a claude
+// --bg agent in workspace ws: the layout sentence, when it has one, then how to
+// ask and what to do when denied. A workspace made for another machine, whose
+// person isn't here, gets the layout sentence alone and keeps Claude's own
+// question dialog.
+func sessionInstructions(ws *workspace.Workspace, isolated, isChild, isLoopRun bool) string {
+	layout := layoutSentence(ws, isolated)
+	if ws.Environment != "" {
+		return layout
+	}
+	ask := askPersonRow
+	switch {
+	case isChild:
+		ask = askParentRow
+	case isLoopRun:
+		ask = loopRunRow
+	}
+	rows := []string{ask, deniedRow}
+	if layout != "" {
+		rows = append([]string{layout}, rows...)
+	}
+	return strings.Join(rows, "\n")
+}
+
+// layoutSentence is what every launch path (claude --bg, the ws runner and
+// claude-headless) appends to the system prompt of an agent in workspace ws:
+// where the repo is, when the session starts above it (ADR 0100),
 // else "". With isolated, the repo is someone else's, so the text doesn't send
 // the agent to the repo's instructions or commands (ADR 0098).
-func sessionInstructions(ws *workspace.Workspace, isolated bool) string {
+func layoutSentence(ws *workspace.Workspace, isolated bool) string {
 	if ws.OneRepoDir() == "" {
 		return ""
 	}
