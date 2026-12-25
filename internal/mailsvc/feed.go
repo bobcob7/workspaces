@@ -420,6 +420,12 @@ func (f *found) fillBlocked(b *mailapi.FeedBlocked) {
 		b.Answer = f.askedAnswer.Body
 	}
 	if f.pending == nil {
+		if isSpent(f.entry) {
+			b.Allow, b.AllowRefused = false, refusedMaybeSent
+			if f.open {
+				b.Delivery, b.HeldReason = mailapi.DeliveryHeld, f.entry.Detail
+			}
+		}
 		return
 	}
 	b.Delivery, b.HeldReason = mailapi.DeliveryWaiting, f.pending.reason
@@ -440,12 +446,10 @@ func readData(e *mail.Entry, out *mailapi.FeedItem) {
 		out.Loop = d.Loop
 	case mailapi.ItemBlockedAction:
 		out.Blocked = &mailapi.FeedBlocked{
-			Tool: d.Tool, Command: blockedCommand(e, &d), CommandSHA256: d.CommandSHA256,
+			Tool: d.Tool, Command: e.Body, CommandSHA256: d.CommandSHA256,
 			Reason: d.Reason, Allow: d.Allow, AllowRefused: d.AllowRefused,
 		}
-		if commandInBody(&d) {
-			out.Body = "" // it is the command, which Blocked has whole
-		}
+		out.Body = "" // it is the command, which Blocked has whole
 	case mailapi.ItemUntrusted:
 		out.Untrusted = &mailapi.FeedUntrusted{Directory: d.Directory, Reason: d.Reason}
 	default:

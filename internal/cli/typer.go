@@ -17,6 +17,7 @@ const (
 	reasonUntrusted = "Claude Code doesn't trust the folder"
 	reasonUnread    = "Claude didn't record it"
 	reasonDialog    = "the agent isn't at its prompt"
+	reasonUnreached = "ws couldn't reach the session"
 )
 
 // notTypedError is the mailsvc.NotTyped of sessionTyper.
@@ -54,11 +55,11 @@ func (t sessionTyper) Type(ctx context.Context, id, text string) error {
 		return mailsvc.ErrNoTyping
 	}
 	if err != nil {
-		return fmt.Errorf("finding workspace %s: %w", id, err)
+		return unreached(fmt.Errorf("finding workspace %s: %w", id, err))
 	}
 	unlock, err := a.lockSend(ctx, ws.ID)
 	if err != nil {
-		return err
+		return unreached(err)
 	}
 	defer unlock()
 	found, err := t.session(ctx, ws.ID)
@@ -83,7 +84,7 @@ func (t sessionTyper) session(ctx context.Context, id string) (*claude.Session, 
 	case errors.Is(err, workspace.ErrNoSession):
 		return nil, stopped
 	case err != nil:
-		return nil, fmt.Errorf("reading the session record of %s: %w", id, err)
+		return nil, unreached(fmt.Errorf("reading the session record of %s: %w", id, err))
 	case record.Kind == workspace.SessionRunner:
 		return nil, mailsvc.ErrNoTyping
 	case record.Kind != workspace.SessionClaude:
@@ -91,7 +92,7 @@ func (t sessionTyper) session(ctx context.Context, id string) (*claude.Session, 
 	}
 	sessions, err := t.app.claude.Agents(ctx, claude.ListOptions{All: true})
 	if err != nil {
-		return nil, fmt.Errorf("listing Claude Code sessions: %w", err)
+		return nil, unreached(fmt.Errorf("listing Claude Code sessions: %w", err))
 	}
 	found := findAgent(sessions, record.ClaudeSessionID)
 	switch {
@@ -103,19 +104,31 @@ func (t sessionTyper) session(ctx context.Context, id string) (*claude.Session, 
 	return found, nil
 }
 
-// typingError gives an error of Send its reason.
+// unreached is the refusal for a failure before anything was typed.
+func unreached(cause error) error {
+	return &notTypedError{reason: reasonUnreached, retry: true, cause: cause}
+}
+
+// typingError gives an error of Send its reason. One that isn't listed, and
+// isn't from before the typing, is left as it is: the text may have arrived.
 func typingError(err error) error {
+	dialog, isDialog := errors.AsType[*claude.DialogError](err)
 	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, claude.ErrNotDelivered):
 		return &notTypedError{reason: reasonUnread, cause: err}
+	case isDialog:
+		// Pasted text stays in the box, where a person may send it.
+		return &notTypedError{reason: reasonDialog, retry: !dialog.Pasted, cause: err}
 	case errors.Is(err, claude.ErrDialogOpen):
 		return &notTypedError{reason: reasonDialog, retry: true, cause: err}
 	case errors.Is(err, claude.ErrUntrusted):
 		return &notTypedError{reason: reasonUntrusted, retry: true, cause: err}
 	case errors.Is(err, claude.ErrNoSession):
 		return &notTypedError{reason: reasonStopped, retry: true, cause: err}
+	case errors.Is(err, claude.ErrNothingTyped):
+		return unreached(err)
 	}
 	return err
 }

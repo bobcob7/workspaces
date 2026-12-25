@@ -102,8 +102,11 @@ func MergeSettings(caller, hooks map[string]any) (string, error) {
 	}
 	merged := mergeMaps(caller, ours)
 	if hooks != nil {
-		if err := checkHooks(caller); err != nil {
-			return "", err
+		// ws's own are checked too: an entry that isn't a list would be lost.
+		for _, settings := range []map[string]any{caller, {"hooks": hooks}} {
+			if err := checkHooks(settings); err != nil {
+				return "", err
+			}
 		}
 		merged["hooks"] = appendHooks(caller, hooks)
 	}
@@ -143,10 +146,7 @@ func appendHooks(caller, hooks map[string]any) map[string]any {
 	maps.Copy(out, theirs)
 	for event, entries := range hooks {
 		have, _ := out[event].([]any)
-		add, ok := entries.([]any)
-		if !ok {
-			continue
-		}
+		add, _ := entries.([]any) // checked by MergeSettings
 		out[event] = append(slices.Clone(have), add...)
 	}
 	return out

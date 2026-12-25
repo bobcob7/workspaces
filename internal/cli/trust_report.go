@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/bobcob7/workspaces/internal/claude"
 	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -24,25 +25,29 @@ const (
 // reportTrust tells the person how trusting ws's session directory went
 // (notifications design §11): a failure is an item in their feed, and the next
 // success closes it. A success with no failure before it calls nothing. It
-// never fails its caller: what goes wrong here is a warning.
-func (a *App) reportTrust(ctx context.Context, ws *workspace.Workspace, trustErr error) {
+// never fails its caller: what goes wrong here goes to warn. An interrupted
+// write, or a config another process holds, says nothing about the folder.
+func (a *App) reportTrust(ctx context.Context, ws *workspace.Workspace, trustErr error, warn func(...string)) {
+	if errors.Is(trustErr, context.Canceled) || errors.Is(trustErr, context.DeadlineExceeded) || errors.Is(trustErr, claude.ErrConfigBusy) {
+		return
+	}
 	marker := filepath.Join(a.paths.State, ws.ID, untrustedFile)
 	report := mailapi.Untrusted{Workspace: ws.ID, Resolved: true}
 	if trustErr != nil {
 		report = mailapi.Untrusted{Workspace: ws.ID, Directory: ws.TrustDir(), Reason: trustErr.Error()}
 		if err := os.WriteFile(marker, nil, 0o600); err != nil {
-			a.warnConcurrently(fmt.Sprintf("couldn't record that %s isn't trusted: %v", ws.TrustDir(), err))
+			warn(fmt.Sprintf("couldn't record that %s isn't trusted: %v", ws.TrustDir(), err))
 		}
 	} else if _, err := os.Stat(marker); errors.Is(err, fs.ErrNotExist) {
 		return
 	}
 	if err := a.sendTrustReport(ctx, &report); err != nil {
-		a.warnConcurrently(fmt.Sprintf("couldn't report whether %s is trusted: %v", ws.TrustDir(), err))
+		warn(fmt.Sprintf("couldn't report whether %s is trusted: %v", ws.TrustDir(), err))
 		return
 	}
 	if trustErr == nil {
 		if err := os.Remove(marker); err != nil {
-			a.warnConcurrently(fmt.Sprintf("couldn't remove %s: %v", marker, err))
+			warn(fmt.Sprintf("couldn't remove %s: %v", marker, err))
 		}
 	}
 }

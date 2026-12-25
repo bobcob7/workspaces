@@ -191,16 +191,25 @@ func (s *Service) openOnly(merged []mail.Entry, open bool) []mail.Entry {
 	return slices.DeleteFunc(merged, func(e mail.Entry) bool { return !isAsk(&e) || isClosed(&e, now) })
 }
 
+// queryAll is queryAll over the service's store, with its error for the caller.
+func (s *Service) queryAll(ctx context.Context, root string, query *mail.Query) ([]mail.Entry, error) {
+	all, err := queryAll(ctx, s.store, root, query)
+	if err != nil {
+		return nil, s.readError(err)
+	}
+	return all, nil
+}
+
 // queryAll is every match of q in root: the store returns at most 1000 of the
 // oldest, so it asks again after the last one it got.
-func (s *Service) queryAll(ctx context.Context, root string, query *mail.Query) ([]mail.Entry, error) {
+func queryAll(ctx context.Context, store Store, root string, query *mail.Query) ([]mail.Entry, error) {
 	q := *query
 	q.Limit = maxListLimit
 	var all []mail.Entry
 	for {
-		got, err := s.store.Query(ctx, root, q)
+		got, err := store.Query(ctx, root, q)
 		if err != nil {
-			return nil, s.readError(err)
+			return nil, err //nolint:wrapcheck // the callers say what failed.
 		}
 		all = append(all, got...)
 		if len(got) < maxListLimit {

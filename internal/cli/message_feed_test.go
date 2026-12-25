@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -198,6 +199,14 @@ func TestMessage_replyToChildQuestion(t *testing.T) {
 		q := seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a1"), To: agentParty("a"), Body: "which branch?"})
 		require.Equal(t, exitOK, runMessage(t, e, "--json", "reply", q.ID, "main"), e.stderr.String())
 		assert.Equal(t, "answer", jsonObjectOf(t, e.stdout.String())["kind"])
+	})
+	t.Run("text shows a blocked action's command and hash", func(t *testing.T) {
+		e := newMailApp(t)
+		e.outside()
+		data := jsontext.Value(`{"type":"blocked_action","command_sha256":"abc","reason":"why","allow_refused":"subagent"}`)
+		note := seed(t, e, &mail.Message{Kind: mail.KindNote, From: mail.Party{Kind: mail.PartyWS, Workspace: "a"}, To: personParty(), Body: "git push --force", Data: data})
+		require.Equal(t, exitOK, runMessage(t, e, "item", note.ID), e.stderr.String())
+		assert.Contains(t, e.stdout.String(), "\ngit push --force\nsha256: abc\nreason: why\ncan't be allowed: subagent\n")
 	})
 	t.Run("a child's question not yet 10 minutes old is no_message to the person", func(t *testing.T) {
 		e := newMailApp(t)

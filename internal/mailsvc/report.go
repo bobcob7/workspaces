@@ -20,7 +20,7 @@ const (
 	maxTrustChars     = 500
 	cutMark           = "\n[cut by ws]"
 	blockedSubject    = "Claude Code blocked this action"
-	untrustedSubject  = "Claude Code doesn't trust this folder"
+	untrustedSubject  = "ws couldn't record trust for the agent's folder"
 )
 
 // Report stores what ws found out about a workspace for the person: a loop run
@@ -81,11 +81,13 @@ func (s *Service) reportBlocked(ctx context.Context, f *sender, b *mailapi.Block
 		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "a blocked action names its tool and command")
 	}
 	defer s.lockRoot(f.root)()
+	s.changes.items.Lock()
+	defer s.changes.items.Unlock()
 	before, err := s.itemsOf(ctx, f.root, ws, mailapi.ItemBlockedAction)
 	if err != nil {
 		return mailapi.Sent{}, err
 	}
-	refused := allowRefused(b, lastApproval(before))
+	refused := allowRefused(b, before)
 	command := b.Command
 	if len(command) > maxCommandBytes {
 		command, _ = cutBytes(command, maxCommandBytes-len(cutMark))
@@ -118,22 +120,6 @@ func (s *Service) reportBlocked(ctx context.Context, f *sender, b *mailapi.Block
 	return s.sentOf(f, &entry, dup, ""), nil
 }
 
-// lastApproval is the approval typed last among a workspace's blocked actions.
-func lastApproval(items []mail.Entry) *approval {
-	var found *mail.Entry
-	for i := range items {
-		e := &items[i]
-		if e.State == mail.StateRead && e.Detail == allowedDetail && (found == nil || !e.StateAt.Before(found.StateAt)) {
-			found = e
-		}
-	}
-	if found == nil {
-		return nil
-	}
-	d, _ := blockedData(found)
-	return &approval{command: blockedCommand(found, &d)}
-}
-
 // closeOldBlocked marks read all but the newest of before, so that with the
 // one just stored at most maxOpenBlocked are open.
 func (s *Service) closeOldBlocked(ctx context.Context, root string, before []mail.Entry) {
@@ -146,23 +132,37 @@ func (s *Service) closeOldBlocked(ctx context.Context, root string, before []mai
 		if open < maxOpenBlocked {
 			continue
 		}
-		s.closeItem(ctx, root, before[i].ID)
+		_ = s.closeItem(ctx, root, &before[i]) // logged; the report is stored already
 	}
 }
 
-// closeItem marks an item ws wrote as read. A failure leaves it open, which
-// is logged: the report it came with is stored already.
-func (s *Service) closeItem(ctx context.Context, root, id string) {
-	if err := s.store.Receipt(ctx, root, mail.Receipt{ID: id, State: mail.StateRead, At: s.clock().UTC(), By: receiptBy}); err != nil {
-		s.log.ErrorContext(ctx, "closing an item failed", "id", id, "error", err)
+// closeItem marks an item ws wrote as read, keeping that its approval may have
+// been typed. A failure is logged.
+func (s *Service) closeItem(ctx context.Context, root string, e *mail.Entry) error {
+	r := mail.Receipt{ID: e.ID, State: mail.StateRead, At: s.clock().UTC(), By: receiptBy, Detail: keptDetail(e)}
+	err := s.store.Receipt(ctx, root, r)
+	if err != nil {
+		s.log.ErrorContext(ctx, "closing an item failed", "id", e.ID, "error", err)
 	}
+	return err //nolint:wrapcheck // the caller gives it its code.
+}
+
+// keptDetail is what a read receipt of e must keep of its detail.
+func keptDetail(e *mail.Entry) string {
+	if isSpent(e) {
+		return e.Detail
+	}
+	return ""
 }
 
 // resolveUntrusted closes the open items of a folder that is trusted now.
-// With none open there is nothing to do.
+// With none open there is nothing to do. A failure to close one is returned, so
+// that the caller reports it again.
 func (s *Service) resolveUntrusted(ctx context.Context, f *sender, root string, open []mail.Entry) (mailapi.Sent, error) {
 	for i := range open {
-		s.closeItem(ctx, root, open[i].ID)
+		if err := s.closeItem(ctx, root, &open[i]); err != nil {
+			return mailapi.Sent{}, s.storeError(err)
+		}
 	}
 	if len(open) == 0 {
 		return mailapi.Sent{Duplicate: true}, nil

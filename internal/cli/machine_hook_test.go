@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -112,6 +113,37 @@ func TestMachineHook_permissionDenied(t *testing.T) {
 			},
 		}, (*got)[0])
 	})
+	t.Run("a null agent_id is the main session", func(t *testing.T) {
+		e := newProgressApp(t)
+		got := reports(e, nil)
+		runHook(t, e, strings.NewReader(denied(t, map[string]any{"agent_id": jsontext.Value("null")})))
+		require.Len(t, *got, 1)
+		assert.False(t, (*got)[0].Blocked.Subagent)
+	})
+	t.Run("a large input that escapes to twice its size still fits the daemon's limit", func(t *testing.T) {
+		e := newProgressApp(t)
+		got := reports(e, nil)
+		input := map[string]any{"content": strings.Repeat(`"\`, 60<<10)}
+		runHook(t, e, strings.NewReader(denied(t, map[string]any{"tool_name": "Write", "tool_input": input})))
+		require.Len(t, *got, 1)
+		raw, err := json.Marshal((*got)[0])
+		require.NoError(t, err)
+		assert.Less(t, len(raw), 320<<10)
+		assert.Greater(t, len((*got)[0].Blocked.Command), 32<<10)
+	})
+	t.Run("the daemon is called within the hook's own limit", func(t *testing.T) {
+		e := newProgressApp(t)
+		var left time.Duration
+		e.app.dialMail = func(ctx context.Context, _ bool) (mailClient, error) {
+			deadline, ok := ctx.Deadline()
+			require.True(t, ok)
+			left = time.Until(deadline)
+			return nil, errTest
+		}
+		runHook(t, e, strings.NewReader(denied(t, nil)))
+		assert.Positive(t, left)
+		assert.LessOrEqual(t, left, hookLimit)
+	})
 	t.Run("another tool's command is its input as JSON", func(t *testing.T) {
 		e := newProgressApp(t)
 		got := reports(e, nil)
@@ -149,6 +181,7 @@ func TestMachineHook_permissionDenied(t *testing.T) {
 		"null":                              "null",
 		"no tool name":                      denied(t, map[string]any{"tool_name": nil}),
 		"no tool input":                     denied(t, map[string]any{"tool_input": nil}),
+		"a null tool input":                 denied(t, map[string]any{"tool_name": "Write", "tool_input": jsontext.Value("null")}),
 		"no command":                        denied(t, map[string]any{"tool_input": map[string]any{}}),
 		"a number as command":               denied(t, map[string]any{"tool_input": map[string]any{"command": 7}}),
 		"a number as the tool":              denied(t, map[string]any{"tool_name": 7}),

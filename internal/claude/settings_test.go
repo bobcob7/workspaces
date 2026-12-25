@@ -46,6 +46,11 @@ func TestMergeSettings(t *testing.T) {
 	})
 }
 
+func TestMergeSettings_ownHooks(t *testing.T) {
+	_, err := MergeSettings(nil, map[string]any{"PermissionDenied": []string{"ws"}})
+	require.ErrorIs(t, err, ErrSettingsArg, "an entry that isn't a []any would be dropped")
+}
+
 func TestMergeSettings_hooks(t *testing.T) {
 	ours := func() map[string]any {
 		return map[string]any{"PermissionDenied": []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": "ws"}}}}}

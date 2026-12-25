@@ -879,7 +879,7 @@ func (a *App) startAgent(ctx context.Context, ws *workspace.Workspace, args []st
 		return claude.Started{}, err
 	}
 	if trustErr != nil {
-		a.reportTrust(ctx, ws, trustErr)
+		a.reportTrust(ctx, ws, trustErr, a.warnConcurrently)
 	}
 	return started, nil
 }

@@ -183,13 +183,27 @@ func (a *App) runMessageItem(ctx context.Context, id string) error {
 		if err := a.printFeedLines([]mailapi.FeedItem{item}, nil); err != nil {
 			return err
 		}
-		_, err := fmt.Fprintln(a.stdout, plainBody(item.Body))
+		_, err := fmt.Fprintln(a.stdout, itemText(&item))
 		if err != nil {
 			return fmt.Errorf("writing the item: %w", err)
 		}
 		return nil
 	}
 	return a.writeJSON(feedItemsJSON([]mailapi.FeedItem{item})[0])
+}
+
+// itemText is what item prints under its line: its body, or for a blocked
+// action the command an allow approves, with its hash.
+func itemText(item *mailapi.FeedItem) string {
+	b := item.Blocked
+	if b == nil {
+		return plainBody(item.Body)
+	}
+	text := plainBody(b.Command) + "\nsha256: " + b.CommandSHA256 + "\nreason: " + plainBody(b.Reason)
+	if !b.Allow {
+		text += "\ncan't be allowed: " + b.AllowRefused
+	}
+	return text
 }
 
 // feedItem is the item with id. It may have been closed too long to be listed

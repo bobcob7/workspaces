@@ -417,7 +417,9 @@ func TestClient_Send(t *testing.T) {
 		t.Parallel()
 		f := newSendFixture(t)
 		f.trust(t, filepath.Dir(f.cwd))
-		require.ErrorIs(t, f.send(t, testMessage), ErrUntrusted)
+		err := f.send(t, testMessage)
+		require.ErrorIs(t, err, ErrUntrusted)
+		require.ErrorIs(t, err, ErrNothingTyped)
 		assert.NoFileExists(t, lookup(f.c.environ, "ARGS"))
 	})
 	t.Run("a message that isn't recorded is ErrNotDelivered", func(t *testing.T) {
@@ -425,7 +427,9 @@ func TestClient_Send(t *testing.T) {
 		f := newSendFixture(t)
 		f.c.sendTimings.record = 200 * time.Millisecond
 		f.pastes(t, testMessage, drawn(testMessage), "")
-		require.ErrorIs(t, f.send(t, testMessage), ErrNotDelivered)
+		err := f.send(t, testMessage)
+		require.ErrorIs(t, err, ErrNotDelivered)
+		require.NotErrorIs(t, err, ErrNothingTyped)
 	})
 	t.Run("an earlier copy of the message doesn't count", func(t *testing.T) {
 		t.Parallel()
@@ -445,6 +449,7 @@ func TestClient_Send(t *testing.T) {
 		defer cancel()
 		err := f.c.Send(ctx, f.s, testMessage)
 		require.ErrorIs(t, err, ErrAttachExited)
+		require.ErrorIs(t, err, ErrNothingTyped)
 		require.NotErrorIs(t, err, ErrDialogOpen)
 		assert.NotContains(t, err.Error(), textLeft, "nothing was pasted")
 		assert.Empty(t, f.typed(t))

@@ -20,6 +20,9 @@ type NotifyingStore struct {
 	any chan struct{}
 	// awaiting counts the blocked ask --wait calls per root and question id.
 	awaiting map[string]int
+	// items makes "read the state of an item ws wrote, then write it" one step,
+	// for the service and the typist. It is taken after a root's lock.
+	items sync.Mutex
 	// approvals are the taps on "Allow" not yet typed, by root and item id.
 	// They are only here, so a restarted daemon types none.
 	approvals map[string]*pendingApproval

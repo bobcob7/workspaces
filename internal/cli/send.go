@@ -130,7 +130,7 @@ func (a *App) typeInto(ctx context.Context, ws *workspace.Workspace, s *claude.S
 // through here; the caller holds the session's send lock. A trust that can't
 // be written is a warning, as the folder may be trusted already.
 func (a *App) typeWith(ctx context.Context, ws *workspace.Workspace, s *claude.Session, message string, warn func(...string)) error {
-	trustErr := trustKeeper{app: a}.EnsureTrust(ctx, ws)
+	trustErr := trustKeeper{app: a, warn: warn}.EnsureTrust(ctx, ws)
 	if trustErr != nil {
 		warn(fmt.Sprintf("couldn't re-trust %s for session %s: %v", ws.TrustDir(), s.ID, trustErr))
 	}

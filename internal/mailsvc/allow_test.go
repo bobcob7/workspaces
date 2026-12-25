@@ -61,6 +61,34 @@ func (f *allowFixture) allow(t *testing.T, item *mailapi.FeedItem) (mailapi.Sent
 	return f.svc.Allow(t.Context(), thePerson, mailapi.AllowRequest{ID: item.ID, SHA256: item.Blocked.CommandSHA256})
 }
 
+// spent asserts item is shown as maybe typed, and can't be allowed.
+func (f *allowFixture) spent(t *testing.T, item *mailapi.FeedItem) {
+	t.Helper()
+	got := f.item(t, item.ID)
+	assert.True(t, got.Open)
+	assert.False(t, got.Blocked.Allow)
+	assert.Equal(t, "maybe_sent", got.Blocked.AllowRefused)
+	assert.Equal(t, "held", got.Blocked.Delivery)
+	assert.Contains(t, got.Blocked.HeldReason, "it may have been typed already")
+	_, err := f.allow(t, item)
+	assertCode(t, err, mailapi.CodeUsage)
+	assert.Empty(t, f.store.pendingApprovals())
+}
+
+// dismiss marks item read, as the apps' Dismiss button does.
+func (f *allowFixture) dismiss(t *testing.T, item *mailapi.FeedItem) {
+	t.Helper()
+	_, err := f.svc.Receipt(t.Context(), thePerson, mailapi.ReceiptRequest{IDs: []string{item.ID}, State: "read", Workspace: item.Workspace})
+	require.NoError(t, err)
+}
+
+// failingReceipts is a Store that writes no receipt.
+type failingReceipts struct{ Store }
+
+func (*failingReceipts) Receipt(context.Context, string, mail.Receipt) error {
+	return errors.New("disk full")
+}
+
 // nothingSent asserts no approval waits and, however long the typist runs, nothing is typed.
 func (f *allowFixture) nothingSent(t *testing.T) {
 	t.Helper()
@@ -74,9 +102,9 @@ func TestAllowRefused(t *testing.T) {
 	ok := bash("git push --force", "")
 	exact := strings.Repeat("a", 32<<10)
 	for name, c := range map[string]struct {
-		b    *mailapi.Blocked
-		last *approval
-		want string
+		b      *mailapi.Blocked
+		before []mail.Entry
+		want   string
 	}{
 		"a plain command":             {b: ok},
 		"newlines and tabs":           {b: bash("a\n\tb \"é\" 👍", "")},
@@ -95,14 +123,34 @@ func TestAllowRefused(t *testing.T) {
 		"invalid UTF-8":               {b: bash("echo \xff", ""), want: "hidden_characters"},
 		"the reviewer couldn't run":   {b: &mailapi.Blocked{Tool: "Bash", Command: "ls", Reason: "Auto mode could not evaluate this"}, want: "no_reviewer"},
 		"no classifier":               {b: &mailapi.Blocked{Tool: "Bash", Command: "ls", Reason: "x: Classifier unavailable"}, want: "no_reviewer"},
-		"allowed before":              {b: ok, last: &approval{command: ok.Command}, want: "blocked_again"},
-		"another command than before": {b: ok, last: &approval{command: "ls"}},
+		"allowed before":              {b: ok, before: []mail.Entry{approvedItem(ok.Command)}, want: "blocked_again"},
+		"another command than before": {b: ok, before: []mail.Entry{approvedItem("ls")}},
+		"allowed before the last":     {b: ok, before: []mail.Entry{approvedItem(ok.Command), approvedItem("ls")}},
+		"allowed last":                {b: ok, before: []mail.Entry{approvedItem("ls"), approvedItem(ok.Command)}, want: "blocked_again"},
+		"may have been typed, ever":   {b: ok, before: []mail.Entry{spentItem(ok.Command), approvedItem("ls")}, want: "blocked_again"},
+		"a no-break space":            {b: bash("true\u00a0# ; rm x", ""), want: "hidden_characters"},
+		"an ideographic space":        {b: bash("a\u3000b", ""), want: "hidden_characters"},
+		"a narrow no-break space":     {b: bash("a\u202fb", ""), want: "hidden_characters"},
+		"blank braille":               {b: bash("a\u2800b", ""), want: "hidden_characters"},
+		"a variation selector":        {b: bash("a\ufe0f", ""), want: "hidden_characters"},
+		"a selector supplement":       {b: bash("a\U000e0100", ""), want: "hidden_characters"},
+		"private use":                 {b: bash("a\ue000", ""), want: "hidden_characters"},
+		"unassigned":                  {b: bash("a\u0378", ""), want: "hidden_characters"},
+		"a joiner":                    {b: bash("a\u200db", ""), want: "hidden_characters"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, c.want, allowRefused(c.b, c.last))
+			assert.Equal(t, c.want, allowRefused(c.b, c.before))
 		})
 	}
+}
+
+func approvedItem(command string) mail.Entry {
+	return mail.Entry{Body: command, State: mail.StateRead, Detail: allowedDetail}
+}
+
+func spentItem(command string) mail.Entry {
+	return mail.Entry{Body: command, State: mail.StateHeld, Detail: spentDetail("x")}
 }
 
 // Every command allowRefused accepts is typed byte for byte.
@@ -276,7 +324,7 @@ func TestTypist_approvals(t *testing.T) {
 		"text Claude didn't record": refusal{reason: "Claude didn't record it"},
 		"an unexplained failure":    errors.New("broken pipe"),
 	} {
-		t.Run(name+" may have arrived, so it is never typed again", func(t *testing.T) {
+		t.Run(name+" may have arrived, so it is never offered or typed again", func(t *testing.T) {
 			t.Parallel()
 			f := newAllowFixture(t)
 			item := f.block(t, bash("ls", ""))
@@ -284,14 +332,129 @@ func TestTypist_approvals(t *testing.T) {
 			_, err := f.allow(t, &item)
 			require.NoError(t, err)
 			f.at(t, 0)
-			f.follow(t, 5*time.Minute)
-			second, err := f.allow(t, &item)
-			require.NoError(t, err)
-			assert.True(t, second.Duplicate)
+			f.spent(t, &item)
 			f.follow(t, time.Hour)
+			f.spent(t, &item)
+			f.restart()
+			f.serve()
+			f.spent(t, &item)
 			assert.Len(t, f.typer.got(), 1)
+			again := f.block(t, bash("ls", "again"))
+			assert.Equal(t, "blocked_again", again.Blocked.AllowRefused)
 		})
 	}
+	t.Run("a daemon that dies while typing leaves the approval spent", func(t *testing.T) {
+		t.Parallel()
+		f := newAllowFixture(t)
+		item := f.block(t, bash("ls", ""))
+		_, err := f.allow(t, &item)
+		require.NoError(t, err)
+		approvals := f.store.pendingApprovals()
+		require.Len(t, approvals, 1)
+		require.True(t, f.typist.begin(t.Context(), &approvals[0]))
+		f.restart()
+		f.serve()
+		f.spent(t, &item)
+	})
+	t.Run("a typed approval whose receipt can't be written is not offered again", func(t *testing.T) {
+		t.Parallel()
+		f := newAllowFixture(t)
+		item := f.block(t, bash("ls", ""))
+		_, err := f.allow(t, &item)
+		require.NoError(t, err)
+		f.typist.store = f.store
+		f.typist.typer = funcTyper(func(context.Context, string) error {
+			f.store.Store = &failingReceipts{Store: f.disk}
+			return nil
+		})
+		f.at(t, 0)
+		f.store.Store = f.disk
+		f.spent(t, &item)
+	})
+	t.Run("nothing is typed when it can't first be recorded", func(t *testing.T) {
+		t.Parallel()
+		f := newAllowFixture(t)
+		item := f.block(t, bash("ls", ""))
+		_, err := f.allow(t, &item)
+		require.NoError(t, err)
+		f.store.Store = &failingReceipts{Store: f.disk}
+		f.at(t, 0)
+		assert.Empty(t, f.typer.got())
+		f.store.Store = f.disk
+		f.at(t, notTypedDelay)
+		assert.Len(t, f.typer.got(), 1)
+	})
+	t.Run("an item dismissed after the tap is never typed", func(t *testing.T) {
+		t.Parallel()
+		f := newAllowFixture(t)
+		item := f.block(t, bash("ls", ""))
+		f.typer.err = refusal{reason: "a dialog is open", retry: true}
+		_, err := f.allow(t, &item)
+		require.NoError(t, err)
+		f.at(t, 0)
+		f.dismiss(t, &item)
+		f.typer.err = nil
+		f.follow(t, time.Hour)
+		assert.Len(t, f.typer.got(), 1)
+		assert.Empty(t, f.store.pendingApprovals())
+		got := f.item(t, item.ID)
+		assert.False(t, got.Open)
+		assert.Equal(t, mailapi.ClosedRead, *got.Closed)
+		again := f.block(t, bash("ls", "again"))
+		assert.True(t, again.Blocked.Allow, "nothing was typed")
+	})
+	t.Run("a dismissed item that may have been typed stays remembered", func(t *testing.T) {
+		t.Parallel()
+		f := newAllowFixture(t)
+		item := f.block(t, bash("ls", ""))
+		f.typer.err = errors.New("broken pipe")
+		_, err := f.allow(t, &item)
+		require.NoError(t, err)
+		f.at(t, 0)
+		f.dismiss(t, &item)
+		assert.False(t, f.item(t, item.ID).Open)
+		again := f.block(t, bash("ls", "again"))
+		assert.Equal(t, "blocked_again", again.Blocked.AllowRefused)
+	})
+	t.Run("an approval waiting to be typed holds back the answer notices of its workspace", func(t *testing.T) {
+		t.Parallel()
+		f := newAllowFixture(t)
+		f.answer(t, "kid", personParty(), "yes")
+		item := f.block(t, bash("ls", ""))
+		f.typer.err = refusal{reason: "a dialog is open", retry: true}
+		_, err := f.allow(t, &item)
+		require.NoError(t, err)
+		f.follow(t, time.Minute)
+		for _, call := range f.typer.got() {
+			assert.NotEqual(t, answerNotice, call.text)
+		}
+	})
+	t.Run("an approval that may have arrived holds back no answer notice", func(t *testing.T) {
+		t.Parallel()
+		f := newAllowFixture(t)
+		f.answer(t, "kid", personParty(), "yes")
+		item := f.block(t, bash("ls", ""))
+		f.typer.err = errors.New("broken pipe")
+		_, err := f.allow(t, &item)
+		require.NoError(t, err)
+		f.follow(t, time.Minute)
+		assert.Contains(t, f.typer.got(), typed{"kid", answerNotice})
+	})
+	t.Run("an agent that isn't typed to gets its button back", func(t *testing.T) {
+		t.Parallel()
+		f := newAllowFixture(t)
+		item := f.block(t, bash("ls", ""))
+		f.typer.err = ErrNoTyping
+		_, err := f.allow(t, &item)
+		require.NoError(t, err)
+		f.at(t, 0)
+		assert.Empty(t, f.store.pendingApprovals())
+		got := f.item(t, item.ID)
+		assert.True(t, got.Blocked.Allow)
+		assert.Empty(t, got.Blocked.Delivery)
+		_, err = f.allow(t, &got)
+		require.NoError(t, err)
+	})
 	t.Run("an action blocked after the tap drops the approval", func(t *testing.T) {
 		t.Parallel()
 		f := newAllowFixture(t)
@@ -366,10 +529,67 @@ func TestService_Report_blocked(t *testing.T) {
 		assert.Equal(t, "Push?", got.Blocked.Question)
 		assert.Equal(t, "Yes", got.Blocked.Answer)
 	})
+	t.Run("the question is the workspace's newest one asked before the block", func(t *testing.T) {
+		t.Parallel()
+		f := newAllowFixture(t)
+		ask := func(who, body string) {
+			asked, err := f.svc.Ask(t.Context(), agent(who), mailapi.AskRequest{To: "person", Body: body})
+			require.NoError(t, err)
+			_, err = f.svc.Reply(t.Context(), thePerson, mailapi.ReplyRequest{ID: asked.ID, Body: "re " + body, Workspace: who})
+			require.NoError(t, err)
+		}
+		ask("boss", "old")
+		ask("boss", "newest before")
+		// A child can't ask the person, but its question could be in the mailbox.
+		_, err := f.store.Append(t.Context(), "boss", mail.Message{
+			Kind: mail.KindQuestion, From: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"}, To: personParty(), Body: "another agent's",
+		})
+		require.NoError(t, err)
+		sent, err := f.svc.Report(t.Context(), agent("boss"), mailapi.ReportRequest{Type: mailapi.ItemBlockedAction, Blocked: bash("git push", "")})
+		require.NoError(t, err)
+		ask("boss", "asked after")
+		got := f.item(t, sent.ID)
+		assert.Equal(t, "newest before", got.Blocked.Question)
+		assert.Equal(t, "re newest before", got.Blocked.Answer)
+	})
+	t.Run("a long question and answer are cut in the feed, and the command isn't", func(t *testing.T) {
+		t.Parallel()
+		f := newAllowFixture(t)
+		long := strings.Repeat("q", maxFeedBodyBytes+1)
+		asked, err := f.svc.Ask(t.Context(), agent("boss"), mailapi.AskRequest{To: "person", Body: long})
+		require.NoError(t, err)
+		_, err = f.svc.Reply(t.Context(), thePerson, mailapi.ReplyRequest{ID: asked.ID, Body: long, Workspace: "boss"})
+		require.NoError(t, err)
+		sent, err := f.svc.Report(t.Context(), agent("boss"), mailapi.ReportRequest{Type: mailapi.ItemBlockedAction, Blocked: bash("ls", "")})
+		require.NoError(t, err)
+		feed, err := f.svc.Feed(t.Context(), thePerson, mailapi.FeedRequest{})
+		require.NoError(t, err)
+		var got *mailapi.FeedItem
+		for i := range feed.Items {
+			if feed.Items[i].ID == sent.ID {
+				got = &feed.Items[i]
+			}
+		}
+		require.NotNil(t, got)
+		assert.Len(t, got.Blocked.Question, maxFeedBodyBytes)
+		assert.Len(t, got.Blocked.Answer, maxFeedBodyBytes)
+		assert.True(t, got.Truncated)
+		assert.Equal(t, "ls", got.Blocked.Command)
+	})
 }
 
 func TestService_Report_untrusted(t *testing.T) {
 	t.Parallel()
+	t.Run("a close that can't be written is an error, so it is reported again", func(t *testing.T) {
+		t.Parallel()
+		f := newAllowFixture(t)
+		u := mailapi.Untrusted{Workspace: "kid", Directory: "/d", Reason: "r"}
+		_, err := f.svc.Report(t.Context(), thePerson, mailapi.ReportRequest{Type: mailapi.ItemUntrusted, Untrusted: &u})
+		require.NoError(t, err)
+		f.store.Store = &failingReceipts{Store: f.disk}
+		_, err = f.svc.Report(t.Context(), thePerson, mailapi.ReportRequest{Type: mailapi.ItemUntrusted, Untrusted: &mailapi.Untrusted{Workspace: "kid", Resolved: true}})
+		assertCode(t, err, mailapi.CodeInternal)
+	})
 	report := func(f *allowFixture, c Identity, u mailapi.Untrusted) (mailapi.Sent, error) {
 		return f.svc.Report(context.Background(), c, mailapi.ReportRequest{Type: mailapi.ItemUntrusted, Untrusted: &u})
 	}
