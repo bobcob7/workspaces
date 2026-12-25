@@ -412,8 +412,11 @@ export interface FeedItem {
 
 /** The watcher's last snapshot of the feed. */
 export interface FeedState {
-  /** "offline" while the watcher waits after a failure; the items are the last known. */
-  readonly status: "loading" | "ready" | "offline";
+  /**
+   * "offline" while the watcher waits after a failure; the items are the last known. "unsupported" when
+   * this `ws` has no feed: the watcher has stopped, and there are no items.
+   */
+  readonly status: "loading" | "ready" | "offline" | "unsupported";
   readonly items: readonly FeedItem[];
 }
 

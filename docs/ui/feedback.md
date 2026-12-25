@@ -36,6 +36,7 @@ toast.
 | Already answered, or withdrawn, while open | An inline alert says what happened; the typed text is kept |
 | A link to an item that isn't in the feed | The item is read by itself and shown. When `ws` no longer has it: "This item is no longer here". Another failure: "Couldn't load the item", with `Retry` |
 | The feed's last call failed | Warning banner in the list; the last items stay |
+| This `ws` has no feed | The list says "ws needs upgrading" |
 | Claude shows a dialog | The reply box is disabled, with the reason as visible text and an `Open terminal` button |
 
 No toast for a new item: the badge and the OS notification announce it.

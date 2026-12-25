@@ -170,6 +170,17 @@ describe("InboxPane", () => {
     expect(feedRead).not.toHaveBeenCalled();
   });
 
+  it("neither loads nor reads a linked item when ws has no feed", () => {
+    const call = vi.fn(async () => feedItem());
+    const store = testStore({ api: fakeApi({ feedItem: call }) });
+    store.dispatch(fetchFeed.fulfilled({ status: "unsupported", items: [] }, "req"));
+    store.dispatch(itemOpened(ID));
+    renderWithStore(<InboxPane />, store);
+    expect(screen.getByText("The inbox needs a newer ws.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Loading the item")).not.toBeInTheDocument();
+    expect(call).not.toHaveBeenCalled();
+  });
+
   it("never marks a child's item read", () => {
     vi.useFakeTimers();
     const feedRead = vi.fn(async () => ({ marked: 1, warnings: [] }));

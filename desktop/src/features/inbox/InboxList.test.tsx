@@ -34,6 +34,13 @@ describe("InboxList", () => {
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
   });
 
+  it("says that ws needs upgrading when it has no feed", () => {
+    renderWithStore(<InboxList />, storeWith({ status: "unsupported", items: [] }));
+    expect(screen.getByRole("heading", { name: "ws needs upgrading" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Loading inbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Nothing in the inbox" })).not.toBeInTheDocument();
+  });
+
   it("warns that a later read failed, keeping the items", async () => {
     const feedGet = vi.fn(async () => Promise.reject({ code: "internal", message: "boom" }));
     const store = testStore({ api: fakeApi({ feedGet }) });

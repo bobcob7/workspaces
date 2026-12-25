@@ -135,7 +135,18 @@ export const InboxPane = (): JSX.Element => {
   const empty = useAppSelector((s) => s.inbox.items.length === 0);
   const feedError = useAppSelector((s) => s.inbox.error);
   const dispatch = useAppDispatch();
+  const unsupported = useAppSelector((s) => s.inbox.status === "unsupported");
   const icon = <InboxIcon size={20} />;
+  // The list says why, and no item can be read.
+  if (unsupported) {
+    return (
+      <div className={styles.blank}>
+        <EmptyState title="Nothing selected" icon={icon}>
+          The inbox needs a newer ws.
+        </EmptyState>
+      </div>
+    );
+  }
   switch (selection.kind) {
     case "item":
       return <ItemPane key={selection.item.id} item={selection.item} />;

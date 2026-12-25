@@ -679,7 +679,7 @@ says that a new one is there. No browser tab starts a `ws` process.
 ```ts
 export interface InboxState {
   readonly items: readonly FeedItem[];
-  readonly status: "loading" | "ready" | "offline";
+  readonly status: "loading" | "ready" | "offline" | "unsupported"; // unsupported: this ws has no feed
   readonly selected: string | null;
   readonly drafts: Readonly<Record<string, string>>; // free text, by item id
 }

@@ -104,7 +104,13 @@ export const InboxList = (): JSX.Element => {
           Couldn't load the inbox: {plainText(error)}
         </Banner>
       )}
-      {status === "loading" && items.length === 0 ? (
+      {status === "unsupported" ? (
+        <div className={styles.blank}>
+          <EmptyState title="ws needs upgrading" icon={<InboxIcon size={20} />}>
+            This version of ws has no inbox. Update ws, then restart the app.
+          </EmptyState>
+        </div>
+      ) : status === "loading" && items.length === 0 ? (
         error === null && <ListSkeleton rows={6} label="Loading inbox" />
       ) : (
         <List
