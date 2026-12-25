@@ -188,8 +188,8 @@ type mailSendOptions struct {
 func (a *App) newMachineSendCmd() *cobra.Command {
 	var opts mailSendOptions
 	cmd := &cobra.Command{
-		Use:   "send <parent|WORKSPACE> [--kind instruction|note|cancel|answer] [--subject S] [--file PATH | --file - | TEXT] [--data PATH|-] [--reply-to ID] [--idempotency-key K]",
-		Short: "Send a message to your parent or a descendant",
+		Use:   "send <parent|person|WORKSPACE> [--kind instruction|note|cancel|answer] [--subject S] [--file PATH | --file - | TEXT] [--data PATH|-] [--reply-to ID] [--idempotency-key K]",
+		Short: "Send a message to your parent, a descendant or the person",
 		Args:  mailTargetArgs(&opts.mailInputOptions),
 		RunE: runE(a.withConfig(func(cmd *cobra.Command, args []string) error {
 			return a.runMachineSend(cmd.Context(), args[0], &opts)
@@ -209,7 +209,7 @@ func (a *App) newMachineSendCmd() *cobra.Command {
 func mailTargetArgs(in *mailInputOptions) cobra.PositionalArgs {
 	return func(cmd *cobra.Command, args []string) error {
 		if len(args) < 1 || len(args) > 2 {
-			return usageErrorf("%s takes a target (parent or a workspace id) and the text, or --file; got %d arguments", commandName(cmd), len(args))
+			return usageErrorf("%s takes a target (parent, person or a workspace id) and the text, or --file; got %d arguments", commandName(cmd), len(args))
 		}
 		in.hasText = len(args) == 2
 		if in.hasText {
@@ -260,8 +260,8 @@ type mailAskOptions struct {
 func (a *App) newMachineAskCmd() *cobra.Command {
 	var opts mailAskOptions
 	cmd := &cobra.Command{
-		Use:   "ask <parent|WORKSPACE> [--subject S] [--option O]... [--expires DUR] [--wait[=DUR]] [--file PATH | --file - | TEXT] [--data PATH|-]",
-		Short: "Ask your parent or a descendant a question",
+		Use:   "ask <parent|person|WORKSPACE> [--subject S] [--option O]... [--expires DUR] [--wait[=DUR]] [--file PATH | --file - | TEXT] [--data PATH|-]",
+		Short: "Ask your parent, a descendant or the person a question",
 		Args:  mailTargetArgs(&opts.mailInputOptions),
 		RunE: runE(a.withConfig(func(cmd *cobra.Command, args []string) error {
 			return a.runMachineAsk(cmd.Context(), args[0], &opts)

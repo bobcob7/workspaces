@@ -1039,6 +1039,27 @@
     },
   };
 
+  // The Inbox's feed (feed_get, feed_item): the items of docs/ui/mockups/inbox.html, and one at the size limits.
+  const minutesAgo = (n) => new Date(Date.now() - n * 60_000).toISOString();
+  const feedItem = (id, minutes, over) => ({
+    id, workspace: "fix-login-d8efb24f", workspaceName: "fix-login", parentName: "", loop: "", type: "question", via: "person",
+    title: "", body: over.title ?? "", truncated: false, options: [], quiet: false, open: true, closed: null,
+    createdAt: minutesAgo(minutes), closedAt: null, answer: null, blocked: null, untrusted: null, ...over,
+  });
+  const answered = (text, delivery, held_reason = "") => ({
+    open: false, closed: "answered", closedAt: minutesAgo(50), answer: { text, at: minutesAgo(50), by: "person", delivery, held_reason },
+  });
+  const feedItems = () => [
+    feedItem("m-merge", 2, { title: "Merge now?", body: "The checks pass and the review approved it. Merge now?\nSee https://github.com/bobcob7/buff-bear/pull/42 for the diff.", options: ["Yes", "Wait"] }),
+    feedItem("m-child", 14, { title: "Keep the old column?", workspaceName: "api-bump-t1", parentName: "api-bump", via: "child", body: "The migration drops users.legacy_id. Keep the old column for one release?", options: ["Keep it", "Drop it"] }),
+    feedItem("m-notes", 20, { title: "Release notes are ready", type: "message", workspaceName: "docs-sweep", body: "I wrote the release notes in docs/releases/0.31.md. Nothing to answer." }),
+    feedItem("m-long", 25, { title: "Which of these plans should I take for the cache migration of every repository on this machine?", body: Array.from({ length: 40 }, (_, i) => `Step ${i + 1}: move one part of the cache and check it before the next one starts.`).join("\n"), options: Array.from({ length: 10 }, (_, i) => `Plan ${i + 1}: ${"move the cache one repository at a time and verify each clone ".repeat(2)}`.slice(0, 100)) }),
+    feedItem("m-branch", 60, { title: "Which branch?", workspaceName: "wiki-scopes", ...answered("main", "held", "Claude is showing a dialog") }),
+    feedItem("m-migrate", 65, { title: "Run the migration?", workspaceName: "loam-port", ...answered("Yes", "waiting") }),
+    feedItem("m-rebase", 120, { title: "Rebase first?", workspaceName: "deploy-docs", open: false, closed: "withdrawn", closedAt: minutesAgo(110) }),
+    feedItem("m-loop", 1500, { title: "Loop deps-bump is blocked", type: "loop_blocked", workspaceName: "loop-deps-bump-1a2b3c4d", loop: "deps-bump", open: false, closed: "read", closedAt: minutesAgo(1400) }),
+  ];
+
   const mock = {
     calls: [],
     data,
@@ -2253,6 +2274,9 @@
         inBody: 0,
       };
     },
+    feed_get: () => ({ status: "ready", items: feedItems() }),
+    feed_item: ({ id }) => feedItems().find((i) => i.id === id),
+    feed_read: ({ ids }) => ({ marked: ids.length, warnings: [] }),
     cache_fetch: ({ ids, all }) => (all || !ids || ids.length === 0 ? [buffBear, api, workspaces] : ids).map((id) => ({ id: typeof id === "string" ? id : id.id, error: null })),
   });
 

@@ -25,6 +25,7 @@ updates the matching mockup screen and its screenshots in the same PR
 | Page | Area |
 |---|---|
 | `shell.html` | App shell, rail, bottom navigation, schemes |
+| `inbox.html` | Inbox: list, question card, messages |
 | `agents.html` | Agents list |
 | `conversation.html` | Conversation tab, messages, tool rows, reply box |
 | `create.html` | New agent drawer and the other create flows |

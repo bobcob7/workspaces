@@ -1,4 +1,4 @@
-const CACHE = "ws-shell-v1";
+const CACHE = "ws-shell-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/theme-init.js"];
 const ICON = "/icons/icon-192.png";
 
@@ -40,14 +40,16 @@ const readPayload = async (event) => {
   }
 };
 
-const focusOrOpen = async (url, key) => {
+const focusOrOpen = async (url, key, item) => {
   const [client] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   if (client === undefined) {
     await self.clients.openWindow(url ?? "/");
     return;
   }
   await client.focus();
-  if (key) {
+  if (item) {
+    client.postMessage({ type: "select", item });
+  } else if (key) {
     client.postMessage({ type: "select", key });
   }
 };
@@ -77,7 +79,7 @@ self.addEventListener("push", (event) => {
       self.registration.showNotification(payload.title ?? "Workspaces", {
         body: payload.body,
         tag: payload.tag,
-        data: { url: payload.url, key: payload.key },
+        data: { url: payload.url, key: payload.key, item: payload.item },
         icon: ICON,
         badge: ICON,
       }),
@@ -87,6 +89,6 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const { url, key } = event.notification.data ?? {};
-  event.waitUntil(focusOrOpen(url, key));
+  const { url, key, item } = event.notification.data ?? {};
+  event.waitUntil(focusOrOpen(url, key, item));
 });

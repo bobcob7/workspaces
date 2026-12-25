@@ -113,6 +113,25 @@ pub struct WsRollup {
     pub retained: u64,
 }
 
+/// A session's `blocked` from `ws list`: why it waits, and the text of its dialog.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct WsBlocked {
+    /// "approval", "input", "signed_out", "failed" and others.
+    pub reason: String,
+    #[serde(default)]
+    pub detail: Option<String>,
+}
+
+/// The dialog text of a block that waits for the person: `approval` or `input`.
+/// Any other block has none.
+fn dialog_of(blocked: Option<&WsBlocked>) -> Option<String> {
+    let blocked = blocked?;
+    match blocked.reason.as_str() {
+        "approval" | "input" => blocked.detail.clone(),
+        _ => None,
+    }
+}
+
 /// A loop run's `loop_run` from `ws list` (ADR 0057).
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct WsLoopRun {
@@ -159,9 +178,6 @@ pub struct ReviewPr {
 #[derive(Debug, Deserialize)]
 pub struct WsSession {
     pub kind: String,
-    /// Why the agent can't go on by itself, from its `waitingFor`.
-    #[serde(default)]
-    pub blocked: Option<WsBlocked>,
     pub id: Option<String>,
     pub state: String,
     pub stale: Option<bool>,
@@ -171,19 +187,16 @@ pub struct WsSession {
     /// The session's model id, as `ws list` reports it.
     #[serde(default)]
     pub model: Option<String>,
+    /// Why the agent can't go on by itself, from its `waitingFor`; null when
+    /// it can.
+    #[serde(default)]
+    pub blocked: Option<WsBlocked>,
     /// A `ws` runner's progress and endpoint, null for a Claude agent.
     #[serde(default)]
     pub ws_runner: Option<WsRunner>,
     /// A claude-headless child's own details, absent for any other session.
     #[serde(default)]
     pub claude_headless: Option<ClaudeHeadless>,
-}
-
-/// A session's `blocked` from `ws list`.
-#[derive(Debug, Deserialize)]
-pub struct WsBlocked {
-    /// "approval", "input", "signed_out", "failed" and others.
-    pub reason: String,
 }
 
 /// A claude-headless child's `claude_headless` from `ws list` (ADR 0093).
@@ -324,6 +337,9 @@ pub struct Entry {
     pub created_at: Option<String>,
     pub updated_at: Option<String>,
     pub detail: Option<String>,
+    /// The dialog Claude Code shows, when the agent waits for an approval or an
+    /// input; null for any other state. A dialog blocks typing (design section 10).
+    pub dialog: Option<String>,
     pub intent: Option<String>,
     pub result: Option<String>,
     pub links: Vec<Link>,
@@ -518,6 +534,10 @@ fn workspace_entry(ws: WsWorkspace, job_for: &dyn Fn(&str) -> Option<JobState>) 
         .and_then(|s| s.claude_headless.clone())
         .filter(|_| runner == "claude-headless");
     Entry {
+        dialog: ws
+            .session
+            .as_ref()
+            .and_then(|s| dialog_of(s.blocked.as_ref())),
         key,
         kind,
         name,
@@ -614,6 +634,7 @@ fn agent_runner(kind: Kind, session: Option<&WsSession>) -> String {
 
 fn session_entry(agent: &ClaudeAgent, id: &str, job: Option<JobState>, now_ms: i64) -> Entry {
     Entry {
+        dialog: None,
         key: format!("session:{id}"),
         kind: Kind::Agent,
         name: agent.name.clone().unwrap_or_else(|| id.to_string()),
@@ -775,6 +796,27 @@ mod tests {
         assert_eq!(e.result.as_deref(), Some("shipped"));
         assert_eq!(e.links[0].kind, "pr");
         assert_eq!(e.repos[0].git_ref.as_deref(), Some("main"));
+    }
+
+    #[test]
+    fn a_dialog_is_the_text_of_an_approval_or_an_input_only() {
+        let session =
+            r#""session":{"kind":"agent","id":"e8cdf5d8","state":"idle","pid":1,"stale":false}"#;
+        let blocked = |reason: &str| {
+            let with = format!(
+                r#""session":{{"kind":"agent","id":"e8cdf5d8","state":"idle","pid":1,"stale":false,"blocked":{{"reason":"{reason}","detail":"Run rm?"}}}}"#
+            );
+            ONE_AGENT.replace(session, &with)
+        };
+        let dialog = |json: &str| {
+            merge(Some(ws_list(json)), &[], &|_| None, NOW)[0]
+                .dialog
+                .clone()
+        };
+        assert_eq!(dialog(&blocked("approval")).as_deref(), Some("Run rm?"));
+        assert_eq!(dialog(&blocked("input")).as_deref(), Some("Run rm?"));
+        assert_eq!(dialog(&blocked("other")), None);
+        assert_eq!(dialog(ONE_AGENT), None);
     }
 
     #[test]

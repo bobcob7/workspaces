@@ -33,7 +33,7 @@ const opt = (n) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : undefined);
 // ---------------------------------------------------------------------------------------------
 // Helpers for driving the app
 // ---------------------------------------------------------------------------------------------
-const SECTION_RE = { agents: /^Agents/, repos: /^Repos/, reviews: /^Reviews/, loops: /^Loops/, artifacts: /^Artifacts/, wiki: /^Wiki/, stats: /^Stats/, settings: /^Settings/ };
+const SECTION_RE = { inbox: /^Inbox/, agents: /^Agents/, repos: /^Repos/, reviews: /^Reviews/, loops: /^Loops/, artifacts: /^Artifacts/, wiki: /^Wiki/, stats: /^Stats/, settings: /^Settings/ };
 const settle = (p, ms = 500) => p.waitForTimeout(ms);
 const click = async (p, role, name, opts = {}) => { await p.getByRole(role, { name, ...opts }).first().click({ timeout: 8000 }); await settle(p, 250); };
 const clickText = async (p, text) => { await p.getByText(text, { exact: false }).first().click({ timeout: 8000 }); await settle(p, 250); };
@@ -70,6 +70,13 @@ const openMore = (p) => click(p, "button", "More actions");
 // ---------------------------------------------------------------------------------------------
 const ALL4 = ["dark-desktop", "light-desktop", "dark-phone", "light-phone"];
 const SCREENS = [
+  { id: "inbox-list", keep: ALL4, mock: "inbox.html#inbox-list", run: async (p, v) => { await section(p, v, "inbox"); } },
+  { id: "inbox-question", keep: ALL4, mock: "inbox.html#inbox-question", run: async (p, v) => { await section(p, v, "inbox"); await pick(p, /^Merge now\?/); } },
+  { id: "inbox-child-question", keep: ALL4, mock: "inbox.html#inbox-child-question", run: async (p, v) => { await section(p, v, "inbox"); await pick(p, /^Keep the old column\?/); } },
+  { id: "inbox-message", keep: ALL4, mock: "inbox.html#inbox-message", run: async (p, v) => { await section(p, v, "inbox"); await pick(p, /^Release notes are ready/); } },
+  { id: "inbox-long-question", keep: ALL4, mock: "inbox.html#inbox-question", run: async (p, v) => { await section(p, v, "inbox"); await pick(p, /^Which of these plans/); } },
+  { id: "inbox-question-held", keep: ALL4, mock: "inbox.html#inbox-question-held", run: async (p, v) => { await section(p, v, "inbox"); await pick(p, /^Which branch\?/); } },
+  { id: "inbox-question-answered", keep: ALL4, mock: "inbox.html#inbox-question-answered", run: async (p, v) => { await section(p, v, "inbox"); await pick(p, /^Run the migration\?/); } },
   { id: "agents-list", keep: ALL4, mock: "agents.html#agents-list", run: async () => {} },
   { id: "agents-detail", keep: ALL4, mock: "agents.html#agents-detail", run: async (p, v) => { await pick(p, "docs-sweep"); } },
   { id: "conversation-needs-input", keep: ALL4, mock: "conversation.html#conversation-needs-input", run: async (p) => { await pick(p, /^fix-login-d8efb24f/); } },

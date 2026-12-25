@@ -45,6 +45,10 @@ describe("layout rules", () => {
     expect(rule(read("features/loops/LoopsPane.module.css"), ".link", true)).toContain("min-height: var(--hit-target-min)");
   });
 
+  it("makes the Inbox card's agent link a full-height target on a phone", () => {
+    expect(rule(read("features/inbox/Inbox.module.css"), ".agent", true)).toContain("min-height: var(--hit-target-min)");
+  });
+
   it("keeps the page from scrolling: the list column and the pane scroll inside the body", () => {
     const app = read("App.module.css");
     expect(rule(app, ".sidebar")).toContain("overflow-y: auto");

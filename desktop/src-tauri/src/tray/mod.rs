@@ -12,7 +12,7 @@ use crate::commands::AppState;
 #[cfg(feature = "desktop")]
 use attention::Event;
 #[cfg(feature = "desktop")]
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 #[cfg(feature = "desktop")]
 use tauri_plugin_notification::NotificationExt;
 #[cfg(feature = "desktop")]
@@ -30,11 +30,23 @@ pub fn publish(app: &AppHandle, observed: &Observed) {
     publish_events(app, &observed.events);
 }
 
-/// Sends the notifications for the new items of one answer of the feed.
+/// Takes one answer of the feed: tells the window when there is something new to
+/// read, and sends the notifications for its new items.
 #[cfg(feature = "desktop")]
-pub fn publish_feed(app: &AppHandle, feed: &crate::feed::Feed, events: &[Event]) {
-    app.state::<AppState>().watcher.observe_feed(feed);
-    publish_events(app, events);
+pub fn publish_feed(app: &AppHandle, answer: &crate::feed::Answer) {
+    let state = app.state::<AppState>();
+    state.watcher.observe_feed(answer);
+    if state.feed.observe(answer) {
+        emit_feed(app);
+    }
+    publish_events(app, answer.events());
+}
+
+#[cfg(feature = "desktop")]
+fn emit_feed(app: &AppHandle) {
+    if let Err(err) = app.emit(crate::feed::EVENT, ()) {
+        eprintln!("tray: emitting the feed failed: {err}");
+    }
 }
 
 /// Sends the notifications the settings allow for `events`.

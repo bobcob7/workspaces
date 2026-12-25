@@ -288,6 +288,7 @@ mod tests {
 
     fn agent(id: &str, session: Option<&str>) -> Entry {
         Entry {
+            dialog: None,
             key: id.to_string(),
             kind: Kind::Agent,
             name: id.to_string(),

@@ -53,6 +53,13 @@ describe("App", () => {
     expect(api.environmentsList).toHaveBeenCalledTimes(1);
   });
 
+  it("shows the Inbox's list and pane when Inbox is chosen", async () => {
+    renderWithStore(<App />, testStore());
+    await userEvent.click(screen.getByRole("button", { name: "Inbox" }));
+    expect(await screen.findByRole("heading", { name: "Nothing in the inbox" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Nothing selected" })).toBeInTheDocument();
+  });
+
   it("opens on Agents with its actions", () => {
     renderWithStore(<App />, testStore());
     expect(screen.getByRole("button", { name: "Restore stopped agents" })).toBeInTheDocument();

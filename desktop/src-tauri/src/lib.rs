@@ -76,6 +76,7 @@ pub fn run() {
                 reviews: Arc::new(Checker::default()),
                 reports: reviews::report::Cache::default(),
                 watcher: Arc::new(tray::watcher::Watcher::default()),
+                feed: Arc::new(feed::FeedStore::default()),
                 stats: Arc::new(stats::Cache::default()),
             };
             let deps = Deps {
@@ -107,8 +108,8 @@ pub fn run() {
             tauri::async_runtime::spawn(feed::watch_forever(
                 app.state::<AppState>().runner.clone(),
                 seen.map(|dir| dir.join(feed::FILE_NAME)),
-                move |feed, events| {
-                    tray::publish_feed(&handle, feed, events);
+                move |answer| {
+                    tray::publish_feed(&handle, &answer);
                     true
                 },
             ));
@@ -246,6 +247,10 @@ pub fn run() {
             wiki::wiki_conversations,
             wiki::wiki_cite,
             wiki::wiki_sync,
+            feed::feed_get,
+            feed::feed_item,
+            feed::feed_answer,
+            feed::feed_read,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the app")

@@ -171,6 +171,15 @@ describe("showInPage", () => {
     url: "/?agent=fix-login",
   };
 
+  it("keeps the payload's feed item for the click", async () => {
+    stubBrowser("granted");
+    await showInPage({ ...payload, item: "m-01ARZ3NDEKTSV4RRFFQ69G5FAV" });
+    expect(registration.showNotification).toHaveBeenCalledWith(
+      "fix-login needs input",
+      expect.objectContaining({ data: { url: "/?agent=fix-login", key: "fix-login", item: "m-01ARZ3NDEKTSV4RRFFQ69G5FAV" } }),
+    );
+  });
+
   it("shows the payload under its tag when granted and not subscribed", async () => {
     stubBrowser("granted");
     await showInPage(payload);

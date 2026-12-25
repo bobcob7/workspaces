@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mockups · Inbox</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="kit.css">
+  <script src="kit.js"></script>
+  <style>
+    /* Inbox card: the body and the options scroll; the field and Send stay visible. */
+    .inbox-pane { display: flex; flex-direction: column; }
+    .inbox-fill { display: flex; flex-direction: column; width: 100%; min-height: 0; max-height: 100%; }
+    .inbox-card { display: flex; flex-direction: column; min-height: 0; }
+    .stack > .inbox-card { flex: none; }
+    .inbox-card > .card__header h2 { flex: 1 1 auto; }
+    .inbox-card__body { min-height: 0; overflow: auto; overflow-wrap: anywhere; }
+    .inbox-card__reply { display: flex; flex: none; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-top: 1px solid var(--color-border); }
+    .inbox-card__options { max-height: 25vh; overflow: auto; }
+    .inbox-card__send { display: flex; gap: var(--space-2); }
+  </style>
+</head>
+<body>
+<main class="kit-screens">
+
+  <div class="kit-intro kit-doc">
+    <h1>Inbox</h1>
+    <p>What agents ask and tell the person: the list, the question card and its answer states, messages, and the
+      empty, loading, offline and gone states. The banner on an agent is on
+      <a href="agents.html#agents-waiting">agents</a>, the disabled reply box on
+      <a href="conversation.html#conversation-dialog">conversation</a>. Rules: <a href="../navigation.md">navigation</a>,
+      <a href="../feedback.md">feedback</a>, <a href="../terminology.md">terminology</a>.</p>
+  </div>
+
+  <section class="screen" id="inbox-list">
+    <header class="screen__head">
+      <h2>Inbox: list</h2>
+      <p class="screen__audit">Audit: none (new section). design/notifications/design.md, section 12</p>
+      <ul class="screen__notes">
+        <li>Inbox is the first section of the rail (Mod+9) and the first slot of the phone's bottom bar. Its badge counts the open items that aren't quiet (a hidden workspace is listed, without a badge or popup).</li>
+        <li>Groups: Waiting for you (open), then Earlier (closed, up to 7 days). Open first, newest first.</li>
+        <li>Phone shows the list; desktop also shows the detail pane with nothing selected.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="inbox"></nav>
+        <aside class="list" aria-label="Inbox">
+          <div class="list__body" role="listbox" aria-label="Inbox items">
+<div class="list__group"><span class="group-label">Waiting for you</span><span class="count">3</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Merge now?</span><span class="row__meta">fix-login asks</span></span><span class="row__trail">2m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Keep the old column?</span><span class="row__meta">api-bump's child asks · over 10 minutes</span></span><span class="row__trail">14m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Release notes are ready</span><span class="row__meta">docs-sweep · Message</span></span><span class="row__trail">20m</span></div>
+<div class="list__group"><span class="group-label">Earlier</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Which branch?</span><span class="row__meta">wiki-scopes · Answered · Not delivered yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Run the migration?</span><span class="row__meta">loam-port · Answered · Not picked up yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="stopped"></span><span class="row__main"><span class="row__title">Rebase first?</span><span class="row__meta">deploy-docs · Withdrawn by the agent</span></span><span class="row__trail">2h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="done"></span><span class="row__main"><span class="row__title">Loop deps-bump is blocked</span><span class="row__meta">deps-bump · Read</span></span><span class="row__trail">1d</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+<div class="empty"><span class="icon" data-icon="inbox" data-size="20"></span><h2>Select an item</h2><p>Questions and messages from your agents show here.</p></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="inbox"></nav>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="inbox-empty">
+    <header class="screen__head">
+      <h2>Inbox: nothing yet</h2>
+      <p class="screen__audit">Audit: none (new section). design/notifications/design.md, section 12</p>
+      <ul class="screen__notes">
+        <li>No badge. No action: only agents add items.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="inbox" data-inbox="0"></nav>
+        <aside class="list" aria-label="Inbox">
+          <div class="list__body" role="listbox" aria-label="Inbox items">
+<div class="empty"><span class="icon" data-icon="inbox" data-size="20"></span><h2>Nothing in the inbox</h2><p>When an agent asks or tells you something, it shows here.</p></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+<div class="empty"><span class="icon" data-icon="inbox" data-size="20"></span><h2>Nothing selected</h2><p>Select an item when one arrives.</p></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="inbox" data-inbox="0"></nav>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="inbox-offline">
+    <header class="screen__head">
+      <h2>Inbox: offline, and loading</h2>
+      <p class="screen__audit">Audit: none (new section). design/notifications/design.md, section 12</p>
+      <ul class="screen__notes">
+        <li>Offline: the feed's last call failed. The last items stay, under a banner that can't be dismissed; the app tries again after 30 s.</li>
+        <li>Loading: skeleton rows until the first snapshot (shown here below the offline list).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="inbox"></nav>
+        <aside class="list" aria-label="Inbox">
+          <div class="list__body" role="listbox" aria-label="Inbox items">
+<div class="banner banner--warning" role="status"><span class="icon" data-icon="warning"></span><span class="banner__text">The inbox is offline. These items may be out of date. Retrying.</span></div>
+<div class="list__group"><span class="group-label">Waiting for you</span><span class="count">3</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Merge now?</span><span class="row__meta">fix-login asks</span></span><span class="row__trail">2m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Keep the old column?</span><span class="row__meta">api-bump's child asks · over 10 minutes</span></span><span class="row__trail">14m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Release notes are ready</span><span class="row__meta">docs-sweep · Message</span></span><span class="row__trail">20m</span></div>
+<div class="list__group"><span class="group-label">Earlier</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Which branch?</span><span class="row__meta">wiki-scopes · Answered · Not delivered yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Run the migration?</span><span class="row__meta">loam-port · Answered · Not picked up yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="stopped"></span><span class="row__main"><span class="row__title">Rebase first?</span><span class="row__meta">deploy-docs · Withdrawn by the agent</span></span><span class="row__trail">2h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="done"></span><span class="row__main"><span class="row__title">Loop deps-bump is blocked</span><span class="row__meta">deps-bump · Read</span></span><span class="row__trail">1d</span></div>
+<p class="muted" style="padding: var(--space-4) var(--space-3) 0">First load, before anything has arrived</p>
+<div class="skeleton" role="status" aria-label="Loading inbox"><div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block grow"></span></div><div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block grow"></span></div><div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block grow"></span></div></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+<div class="empty"><span class="icon" data-icon="inbox" data-size="20"></span><h2>Select an item</h2><p>Questions and messages from your agents show here.</p></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="inbox"></nav>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="inbox-question">
+    <header class="screen__head">
+      <h2>Question card</h2>
+      <p class="screen__audit">Audit: none (new section). design/notifications/design.md, section 12</p>
+      <ul class="screen__notes">
+        <li>Agent name (a link to the agent), age, the whole body as plain text with http and https links, one button per option, a text field and Send.</li>
+        <li>An option sends at once. A long body or list of options scrolls inside the card; the field and Send stay visible on a phone.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="inbox"></nav>
+        <aside class="list" aria-label="Inbox">
+          <div class="list__body" role="listbox" aria-label="Inbox items">
+<div class="list__group"><span class="group-label">Waiting for you</span><span class="count">3</span></div>
+<div class="row" role="option" aria-selected="true"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Merge now?</span><span class="row__meta">fix-login asks</span></span><span class="row__trail">2m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Keep the old column?</span><span class="row__meta">api-bump's child asks · over 10 minutes</span></span><span class="row__trail">14m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Release notes are ready</span><span class="row__meta">docs-sweep · Message</span></span><span class="row__trail">20m</span></div>
+<div class="list__group"><span class="group-label">Earlier</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Which branch?</span><span class="row__meta">wiki-scopes · Answered · Not delivered yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Run the migration?</span><span class="row__meta">loam-port · Answered · Not picked up yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="stopped"></span><span class="row__main"><span class="row__title">Rebase first?</span><span class="row__meta">deploy-docs · Withdrawn by the agent</span></span><span class="row__trail">2h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="done"></span><span class="row__main"><span class="row__title">Loop deps-bump is blocked</span><span class="row__meta">deps-bump · Read</span></span><span class="row__trail">1d</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+<header class="pane-header"><button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button><div class="pane-header__title"><h1 tabindex="-1">Merge now?</h1></div></header><div class="pane-body inbox-pane"><div class="readable inbox-fill"><article class="card inbox-card">
+              <div class="card__header"><h2><a href="agents.html#agents-waiting">fix-login</a></h2><span class="meta">asked 2m ago</span></div>
+              <div class="card__body inbox-card__body"><p>The tests pass and the branch is one commit ahead of main. Merging deploys to staging at once.</p><p>The change: <a href="https://github.com/example/app/pull/42">https://github.com/example/app/pull/42</a></p><p>Two things to know before you choose:</p><ul><li>The session table gets a new column. The migration takes about a minute.</li><li>Users who are signed in stay signed in.</li></ul><p>Check 1: the login, refresh and logout tests pass on this commit.</p><p>Check 2: the login, refresh and logout tests pass on this commit.</p><p>Check 3: the login, refresh and logout tests pass on this commit.</p><p>Check 4: the login, refresh and logout tests pass on this commit.</p><p>Check 5: the login, refresh and logout tests pass on this commit.</p><p>Check 6: the login, refresh and logout tests pass on this commit.</p><p>Check 7: the login, refresh and logout tests pass on this commit.</p><p>Check 8: the login, refresh and logout tests pass on this commit.</p><p>Check 9: the login, refresh and logout tests pass on this commit.</p><p>Check 10: the login, refresh and logout tests pass on this commit.</p><p>Check 11: the login, refresh and logout tests pass on this commit.</p><p>Check 12: the login, refresh and logout tests pass on this commit.</p><p>Check 13: the login, refresh and logout tests pass on this commit.</p><p>Check 14: the login, refresh and logout tests pass on this commit.</p><p>Check 15: the login, refresh and logout tests pass on this commit.</p><p>Check 16: the login, refresh and logout tests pass on this commit.</p><p>Check 17: the login, refresh and logout tests pass on this commit.</p><p>Check 18: the login, refresh and logout tests pass on this commit.</p><p>Check 19: the login, refresh and logout tests pass on this commit.</p><p>Check 20: the login, refresh and logout tests pass on this commit.</p><p>Check 21: the login, refresh and logout tests pass on this commit.</p><p>Check 22: the login, refresh and logout tests pass on this commit.</p><p>Check 23: the login, refresh and logout tests pass on this commit.</p><p>Check 24: the login, refresh and logout tests pass on this commit.</p><p>&lt;b&gt;Markup in a body&lt;/b&gt; shows as text.</p></div>
+              <div class="inbox-card__reply">
+                <div class="row-gap inbox-card__options" role="group" aria-label="Options"><button type="button" class="btn btn--outlined btn--md">Yes, merge</button><button type="button" class="btn btn--outlined btn--md">Wait</button><button type="button" class="btn btn--outlined btn--md">Merge without deploying</button><button type="button" class="btn btn--outlined btn--md">Rebase first</button><button type="button" class="btn btn--outlined btn--md">Show me the diff</button></div>
+                <form class="inbox-card__send"><input class="input grow" type="text" aria-label="Your answer" placeholder="Type an answer" value=""><button type="button" class="btn btn--primary btn--md">Send</button></form>
+              </div>
+            </article></div></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="inbox"></nav>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="inbox-question-answered">
+    <header class="screen__head">
+      <h2>Question: sending and answered</h2>
+      <p class="screen__audit">Audit: none (new section). design/notifications/design.md, section 12</p>
+      <ul class="screen__notes">
+        <li>While sending, the options, the field and Send are all disabled.</li>
+        <li>Then the card shows the answer and its delivery: Not picked up yet (waiting or notified), Not delivered yet (held), or nothing once the agent has read it.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="inbox"></nav>
+        <aside class="list" aria-label="Inbox">
+          <div class="list__body" role="listbox" aria-label="Inbox items">
+<div class="list__group"><span class="group-label">Waiting for you</span><span class="count">3</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Merge now?</span><span class="row__meta">fix-login asks</span></span><span class="row__trail">2m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Keep the old column?</span><span class="row__meta">api-bump's child asks · over 10 minutes</span></span><span class="row__trail">14m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Release notes are ready</span><span class="row__meta">docs-sweep · Message</span></span><span class="row__trail">20m</span></div>
+<div class="list__group"><span class="group-label">Earlier</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Which branch?</span><span class="row__meta">wiki-scopes · Answered · Not delivered yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="true"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Run the migration?</span><span class="row__meta">loam-port · Answered · Not picked up yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="stopped"></span><span class="row__main"><span class="row__title">Rebase first?</span><span class="row__meta">deploy-docs · Withdrawn by the agent</span></span><span class="row__trail">2h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="done"></span><span class="row__main"><span class="row__title">Loop deps-bump is blocked</span><span class="row__meta">deps-bump · Read</span></span><span class="row__trail">1d</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+<header class="pane-header"><button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button><div class="pane-header__title"><h1 tabindex="-1">Run the migration?</h1></div></header><div class="pane-body "><div class="stack stack--loose readable"><p class="muted">Sending</p><article class="card inbox-card">
+              <div class="card__header"><h2><a href="agents.html#agents-waiting">loam-port</a></h2><span class="meta">asked 1h ago</span></div>
+              <div class="card__body inbox-card__body"><p>Run the migration on staging?</p></div>
+              <div class="inbox-card__reply">
+                <div class="row-gap inbox-card__options" role="group" aria-label="Options"><button type="button" class="btn btn--outlined btn--md" disabled>Yes</button><button type="button" class="btn btn--outlined btn--md" disabled>No</button></div>
+                <form class="inbox-card__send"><input class="input grow" type="text" aria-label="Your answer" placeholder="Type an answer" value="Yes, after 17:00" disabled><button type="button" class="btn btn--primary btn--md is-loading" disabled><span class="spinner spinner--16" aria-hidden="true"></span>Send</button></form>
+              </div>
+            </article><p class="muted">Answered, the agent doesn't have it yet</p><article class="card inbox-card">
+              <div class="card__header"><h2><a href="agents.html#agents-waiting">loam-port</a></h2><span class="meta">asked 1h ago</span></div>
+              <div class="card__body inbox-card__body"><p>Run the migration on staging?</p></div>
+              <div class="inbox-card__reply" role="status"><div class="row-gap"><span class="muted">You answered</span><strong>Yes, after 17:00</strong><span class="tag">Not picked up yet</span></div></div>
+            </article><p class="muted">Answered and read</p><article class="card inbox-card">
+              <div class="card__header"><h2><a href="agents.html#agents-waiting">loam-port</a></h2><span class="meta">asked 1h ago</span></div>
+              <div class="card__body inbox-card__body"><p>Run the migration on staging?</p></div>
+              <div class="inbox-card__reply" role="status"><div class="row-gap"><span class="muted">You answered</span><strong>Yes, after 17:00</strong></div></div>
+            </article></div></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="inbox"></nav>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="inbox-question-held">
+    <header class="screen__head">
+      <h2>Question: answer not delivered yet</h2>
+      <p class="screen__audit">Audit: none (new section). design/notifications/design.md, section 12</p>
+      <ul class="screen__notes">
+        <li>ws never types into a dialog: the answer is held, the card says why, and Open session selects the agent's terminal.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="inbox"></nav>
+        <aside class="list" aria-label="Inbox">
+          <div class="list__body" role="listbox" aria-label="Inbox items">
+<div class="list__group"><span class="group-label">Waiting for you</span><span class="count">3</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Merge now?</span><span class="row__meta">fix-login asks</span></span><span class="row__trail">2m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Keep the old column?</span><span class="row__meta">api-bump's child asks · over 10 minutes</span></span><span class="row__trail">14m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Release notes are ready</span><span class="row__meta">docs-sweep · Message</span></span><span class="row__trail">20m</span></div>
+<div class="list__group"><span class="group-label">Earlier</span></div>
+<div class="row" role="option" aria-selected="true"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Which branch?</span><span class="row__meta">wiki-scopes · Answered · Not delivered yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Run the migration?</span><span class="row__meta">loam-port · Answered · Not picked up yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="stopped"></span><span class="row__main"><span class="row__title">Rebase first?</span><span class="row__meta">deploy-docs · Withdrawn by the agent</span></span><span class="row__trail">2h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="done"></span><span class="row__main"><span class="row__title">Loop deps-bump is blocked</span><span class="row__meta">deps-bump · Read</span></span><span class="row__trail">1d</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+<header class="pane-header"><button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button><div class="pane-header__title"><h1 tabindex="-1">Which branch?</h1></div></header><div class="pane-body inbox-pane"><div class="readable inbox-fill"><article class="card inbox-card">
+              <div class="card__header"><h2><a href="agents.html#agents-waiting">wiki-scopes</a></h2><span class="meta">asked 1h ago</span></div>
+              <div class="card__body inbox-card__body"><p>Which branch should the scopes work go on?</p></div>
+              <div class="inbox-card__reply" role="status"><div class="row-gap"><span class="muted">You answered</span><strong>feat/wiki</strong><span class="tag tag--warning">Not delivered yet</span></div><p class="disabled-reason"><span class="icon" data-icon="info"></span>Claude is showing a permission prompt, so nothing was typed. ws tries again.</p><div class="row-gap"><button type="button" class="btn btn--outlined">Open session</button></div></div>
+            </article></div></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="inbox"></nav>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="inbox-child-question">
+    <header class="screen__head">
+      <h2>Question from a child, past 10 minutes</h2>
+      <p class="screen__audit">Audit: none (new section). design/notifications/design.md, section 12</p>
+      <ul class="screen__notes">
+        <li>A child asks its parent. After 10 minutes with no answer the person may answer too; the card names the child's agent.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="inbox"></nav>
+        <aside class="list" aria-label="Inbox">
+          <div class="list__body" role="listbox" aria-label="Inbox items">
+<div class="list__group"><span class="group-label">Waiting for you</span><span class="count">3</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Merge now?</span><span class="row__meta">fix-login asks</span></span><span class="row__trail">2m</span></div>
+<div class="row" role="option" aria-selected="true"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Keep the old column?</span><span class="row__meta">api-bump's child asks · over 10 minutes</span></span><span class="row__trail">14m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Release notes are ready</span><span class="row__meta">docs-sweep · Message</span></span><span class="row__trail">20m</span></div>
+<div class="list__group"><span class="group-label">Earlier</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Which branch?</span><span class="row__meta">wiki-scopes · Answered · Not delivered yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Run the migration?</span><span class="row__meta">loam-port · Answered · Not picked up yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="stopped"></span><span class="row__main"><span class="row__title">Rebase first?</span><span class="row__meta">deploy-docs · Withdrawn by the agent</span></span><span class="row__trail">2h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="done"></span><span class="row__main"><span class="row__title">Loop deps-bump is blocked</span><span class="row__meta">deps-bump · Read</span></span><span class="row__trail">1d</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+<header class="pane-header"><button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button><div class="pane-header__title"><h1 tabindex="-1">Keep the old column?</h1></div></header><div class="pane-body inbox-pane"><div class="readable inbox-fill"><article class="card inbox-card">
+              <div class="card__header"><h2><a href="agents.html#agents-waiting">api-bump's child</a></h2><span class="meta">asked 14m ago</span></div>
+              <div class="card__body inbox-card__body"><p>Should the old <span class="code">user_id</span> column stay for one release?</p><p class="meta">api-bump hasn't answered in 10 minutes.</p></div>
+              <div class="inbox-card__reply">
+                <div class="row-gap inbox-card__options" role="group" aria-label="Options"><button type="button" class="btn btn--outlined btn--md">Keep it</button><button type="button" class="btn btn--outlined btn--md">Drop it</button></div>
+                <form class="inbox-card__send"><input class="input grow" type="text" aria-label="Your answer" placeholder="Type an answer" value=""><button type="button" class="btn btn--primary btn--md">Send</button></form>
+              </div>
+            </article></div></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="inbox"></nav>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="inbox-message">
+    <header class="screen__head">
+      <h2>Message, loop run and approval request</h2>
+      <p class="screen__audit">Audit: none (new section). design/notifications/design.md, section 12</p>
+      <ul class="screen__notes">
+        <li>A message is marked read once it has been shown for 1 s; it has no reply field.</li>
+        <li>A blocked loop run is read the same way. An approval request only has Open agent.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="inbox"></nav>
+        <aside class="list" aria-label="Inbox">
+          <div class="list__body" role="listbox" aria-label="Inbox items">
+<div class="list__group"><span class="group-label">Waiting for you</span><span class="count">3</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Merge now?</span><span class="row__meta">fix-login asks</span></span><span class="row__trail">2m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Keep the old column?</span><span class="row__meta">api-bump's child asks · over 10 minutes</span></span><span class="row__trail">14m</span></div>
+<div class="row" role="option" aria-selected="true"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Release notes are ready</span><span class="row__meta">docs-sweep · Message</span></span><span class="row__trail">20m</span></div>
+<div class="list__group"><span class="group-label">Earlier</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Which branch?</span><span class="row__meta">wiki-scopes · Answered · Not delivered yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Run the migration?</span><span class="row__meta">loam-port · Answered · Not picked up yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="stopped"></span><span class="row__main"><span class="row__title">Rebase first?</span><span class="row__meta">deploy-docs · Withdrawn by the agent</span></span><span class="row__trail">2h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="done"></span><span class="row__main"><span class="row__title">Loop deps-bump is blocked</span><span class="row__meta">deps-bump · Read</span></span><span class="row__trail">1d</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+<header class="pane-header"><button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button><div class="pane-header__title"><h1 tabindex="-1">Release notes are ready</h1></div></header><div class="pane-body "><div class="stack stack--loose readable"><article class="card inbox-card">
+              <div class="card__header"><h2><a href="agents.html#agents-waiting">docs-sweep</a></h2><span class="tag">Message</span><span class="meta">20m ago</span></div>
+              <div class="card__body inbox-card__body"><p>The release notes are in <span class="code">docs/releases.md</span>. See <a href="https://example.com/notes">https://example.com/notes</a>.</p></div>
+
+            </article><p class="muted">Loop run</p><article class="card inbox-card">
+              <div class="card__header"><h2><a href="agents.html#agents-waiting">deps-bump</a></h2><span class="tag tag--warning">Loop blocked</span><span class="meta">1d ago</span></div>
+              <div class="card__body inbox-card__body"><p>Loop deps-bump is blocked: it needs a token for the registry.</p></div>
+
+            </article><p class="muted">Approval request</p><article class="card inbox-card">
+              <div class="card__header"><h2><a href="agents.html#agents-waiting">mail-fix</a></h2><span class="meta">5m ago</span></div>
+              <div class="card__body inbox-card__body"><p>mail-fix asks for approval.</p></div>
+              <div class="inbox-card__reply"><div class="row-gap"><button type="button" class="btn btn--primary btn--md">Open agent</button></div></div>
+            </article></div></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="inbox"></nav>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="inbox-gone">
+    <header class="screen__head">
+      <h2>Item gone, or closed while you were typing</h2>
+      <p class="screen__audit">Audit: none (new section). design/notifications/design.md, section 12</p>
+      <ul class="screen__notes">
+        <li>A link to an id that isn't in the feed reads that item by itself. Only when ws no longer has it does the pane say it is gone; another failure offers Retry.</li>
+        <li>A question that closes while it is open (withdrawn, or answered elsewhere) says what happened and keeps the typed text.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="inbox"></nav>
+        <aside class="list" aria-label="Inbox">
+          <div class="list__body" role="listbox" aria-label="Inbox items">
+<div class="list__group"><span class="group-label">Waiting for you</span><span class="count">3</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Merge now?</span><span class="row__meta">fix-login asks</span></span><span class="row__trail">2m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Keep the old column?</span><span class="row__meta">api-bump's child asks · over 10 minutes</span></span><span class="row__trail">14m</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Release notes are ready</span><span class="row__meta">docs-sweep · Message</span></span><span class="row__trail">20m</span></div>
+<div class="list__group"><span class="group-label">Earlier</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Which branch?</span><span class="row__meta">wiki-scopes · Answered · Not delivered yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Run the migration?</span><span class="row__meta">loam-port · Answered · Not picked up yet</span></span><span class="row__trail">1h</span></div>
+<div class="row" role="option" aria-selected="true"><span class="dot" data-status="stopped"></span><span class="row__main"><span class="row__title">Rebase first?</span><span class="row__meta">deploy-docs · Withdrawn by the agent</span></span><span class="row__trail">2h</span></div>
+<div class="row" role="option" aria-selected="false"><span class="dot" data-status="done"></span><span class="row__main"><span class="row__title">Loop deps-bump is blocked</span><span class="row__meta">deps-bump · Read</span></span><span class="row__trail">1d</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+<header class="pane-header"><button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button><div class="pane-header__title"><h1 tabindex="-1">Rebase first?</h1></div></header><div class="pane-body "><div class="stack stack--loose readable"><p class="muted">Link to an item that isn't in the feed</p><div class="empty"><span class="icon" data-icon="inbox" data-size="20"></span><h2>This item is no longer here</h2><p>It may have been removed with its workspace.</p></div><p class="muted">Withdrawn while open</p><article class="card inbox-card">
+              <div class="card__header"><h2><a href="agents.html#agents-waiting">deploy-docs</a></h2><span class="meta">asked 2h ago</span></div>
+              <div class="card__body inbox-card__body"><p>Rebase on main first?</p></div>
+              <div class="alert alert--warning" role="status"><span class="icon" data-icon="warning"></span><span>Withdrawn by the agent. Your text wasn't sent.</span></div><div class="inbox-card__reply">
+
+                <form class="inbox-card__send"><input class="input grow" type="text" aria-label="Your answer" placeholder="Type an answer" value="Yes, rebase and push" disabled><button type="button" class="btn btn--primary btn--md" disabled>Send</button></form>
+              </div>
+            </article><p class="muted">Already answered</p><article class="card inbox-card">
+              <div class="card__header"><h2><a href="agents.html#agents-waiting">fix-login</a></h2><span class="meta">asked 5m ago</span></div>
+              <div class="card__body inbox-card__body"><p>Merge now?</p></div>
+              <div class="alert alert--info" role="status"><span class="icon" data-icon="info"></span><span>This question was already answered: Wait. Your text wasn't sent.</span></div><div class="inbox-card__reply">
+
+                <form class="inbox-card__send"><input class="input grow" type="text" aria-label="Your answer" placeholder="Type an answer" value="Yes, merge" disabled><button type="button" class="btn btn--primary btn--md" disabled>Send</button></form>
+              </div>
+            </article></div></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="inbox"></nav>
+      </div>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>

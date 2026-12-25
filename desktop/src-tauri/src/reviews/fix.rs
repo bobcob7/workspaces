@@ -436,6 +436,7 @@ mod tests {
 
     fn agent(id: &str, status: Status, session: Option<&str>) -> Entry {
         Entry {
+            dialog: None,
             key: id.to_string(),
             kind: crate::model::Kind::Agent,
             name: id.to_string(),

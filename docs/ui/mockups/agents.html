@@ -1726,6 +1726,57 @@
     </div>
   </section>
 
+  <section class="screen" id="agents-waiting">
+    <header class="screen__head">
+      <h2>Agent detail: waiting for your answer</h2>
+      <p class="screen__audit">Audit: none (new). design/notifications/design.md, section 12</p>
+      <ul class="screen__notes">
+        <li>A banner above the terminal and the conversation: Waiting for answer, the question's title on one line, and Answer, which opens the item in the Inbox. It can't be dismissed.</li>
+        <li>With several questions it counts them and Answer opens the oldest. Only questions raise this banner. A blocked action says Claude Code blocked an action, with Review (not built yet). The other two forms are drawn in the body below.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Show list (Ctrl+B)" aria-pressed="false"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New agent…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents"></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="-1"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><span class="dot" data-status="working"></span><h1>fix-login</h1><span class="status desk-only">Working</span></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn btn--primary">Attach</button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+            </div>
+          </header>
+          <div class="tabs" role="tablist" aria-label="View" style="padding: 0 var(--space-3); flex-shrink: 0">
+            <button type="button" class="tab" role="tab" aria-selected="true"><span class="icon" data-icon="chat"></span>Conversation</button>
+            <button type="button" class="tab" role="tab" aria-selected="false"><span class="icon" data-icon="terminal"></span>Terminal</button>
+          </div>
+<div class="banner banner--warning" role="status"><span class="icon" data-icon="warning"></span><span class="banner__text truncate">Waiting for answer: Merge now?</span><button type="button" class="btn btn--primary">Answer</button></div>
+          <div class="pane-body">
+            <div class="readable prose">
+<div class="msg msg--user" role="group" aria-label="You">Fix the login redirect loop.</div><div class="msg"><p>I asked you whether to merge, and I'm waiting.</p></div><p class="meta">With several questions</p><div class="banner banner--warning" role="status"><span class="icon" data-icon="warning"></span><span class="banner__text truncate">Waiting for answer (3): Merge now?</span><button type="button" class="btn btn--primary">Answer</button></div><p class="meta">A blocked action</p><div class="banner banner--warning" role="status"><span class="icon" data-icon="warning"></span><span class="banner__text truncate">Claude Code blocked an action</span><button type="button" class="btn btn--primary">Review</button></div>
+            </div>
+          </div>
+          <form class="composer">
+            <button type="button" class="icon-btn" aria-label="Attach a file"><span class="icon" data-icon="attach"></span></button>
+            <textarea class="textarea grow" aria-label="Message" placeholder="Message the agent"></textarea>
+            <button type="button" class="btn btn--primary btn--md">Send</button>
+          </form>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
 </main>
 </body>
 </html>

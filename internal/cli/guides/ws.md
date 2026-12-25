@@ -42,6 +42,12 @@ sessions, so Claude Code's own commands work on them: `claude agents`,
   nothing. Identity is the workspace the daemon started for your session,
   which is a guardrail against mistakes, not a security boundary against
   other code of the same user.
+- To reach the person, a workspace with no parent uses `ws machine send
+  person` for news and `ws machine ask person --wait`, as a background
+  command before ending the turn, for an answer it needs: one question at a
+  time. The answer is the person's words. A child asks its parent; a loop
+  run records `BLOCKED`. If an action is denied, don't retry or work around
+  it; say so (`ws llm machine ask`).
 - If a `ws machine` command can't do what you need, stop and tell a
   person what you wanted to run, rather than reaching for another `ws`
   command. Above all never run `ws restart`: it interrupts every
@@ -253,8 +259,8 @@ For agents:
   - `ws llm machine review`: start and wait for reviews of pull request URLs, for your own work
   - `ws llm machine review start`: start an isolated review of a pull request URL, owned by your workspace
   - `ws llm machine review wait`: wait for a review you asked for, then print its report
-  - `ws llm machine send`: send a message to your parent or a descendant
-  - `ws llm machine ask`: ask your parent or a descendant a question
+  - `ws llm machine send`: send a message to your parent, a descendant or the person
+  - `ws llm machine ask`: ask your parent, a descendant or the person a question
   - `ws llm machine reply`: answer a question, or decide an approval request, sent to you
   - `ws llm machine inbox`: read the messages sent to you
   - `ws llm machine withdraw`: withdraw a question you asked

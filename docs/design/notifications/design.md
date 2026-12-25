@@ -682,7 +682,7 @@ says that a new one is there. No browser tab starts a `ws` process.
 ```ts
 export interface InboxState {
   readonly items: readonly FeedItem[];
-  readonly status: "loading" | "ready" | "offline";
+  readonly status: "loading" | "ready" | "offline" | "unsupported"; // unsupported: this ws has no feed
   readonly selected: string | null;
   readonly drafts: Readonly<Record<string, string>>; // free text, by item id
 }
@@ -705,11 +705,13 @@ export interface InboxState {
 **Banner** in `EntryPane`, above the terminal and the conversation: "Waiting for
 answer", the title on one line, and **Answer**, which opens the item. With
 several: "Waiting for answer (3)", and Answer opens the oldest. It can't be
-dismissed. A blocked action uses "Claude Code blocked an action" and **Review**.
+dismissed. Only an open question raises it: a message or another item doesn't.
+A blocked action uses "Claude Code blocked an action" and **Review**.
 
 **Links.** `?item=<id>` on load, and `{type: "select", item}` from the service
-worker, dispatch `itemOpened(id)`. An id that isn't in the feed shows "This item
-is no longer here" rather than an empty pane. An old service worker sends only
+worker, dispatch `itemOpened(id)`. An id that isn't in the feed is read by
+itself; if `ws` no longer has it the pane says "This item is no longer here",
+and another failure offers Retry. It is never an empty pane. An old service worker sends only
 `key`, which still opens the agent.
 
 **Navigation.** Rail: Inbox first, Mod+9. Phone: Inbox takes the first slot of

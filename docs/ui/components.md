@@ -320,7 +320,7 @@ RunCard, stats `.card`, environment `.card`, loops `Card`, review `.card`
 
 ## BottomNav
 
-The phone form of `Rail`: five slots (Agents, Reviews, Loops, Wiki, More),
+The phone form of `Rail`: five slots (Inbox, Agents, Reviews, Loops, More),
 icon + 11px label + `CountBadge`, `--bottom-nav-height` + safe area, "More"
 opens a `BottomSheet` ([layout](layout.md#phone-720px-and-below)). Built in
 `features/rail/` next to `Rail`, sharing its icons, labels and badges.

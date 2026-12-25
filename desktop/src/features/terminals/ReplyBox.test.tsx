@@ -1,6 +1,7 @@
-import { lastNotice } from "../ui/uiSlice";
-import { screen, within } from "@testing-library/react";
+import { lastNotice, agentViewChosen } from "../ui/uiSlice";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState, type JSX } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { fakeApi, fakeHost, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
@@ -329,5 +330,51 @@ describe("ReplyBox citations", () => {
     await type("see @artifact:art-1a2b3c4d");
     expect(await screen.findByRole("alert")).toHaveTextContent("closed");
     expect(api.artifactCite).not.toHaveBeenCalled();
+  });
+});
+
+describe("ReplyBox while Claude shows a dialog", () => {
+  const reason = "Claude is showing a dialog. Answer it in the terminal.";
+
+  it("is disabled, says why, and offers Open terminal", () => {
+    renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} blockedReason={reason} />, testStore());
+    expect(screen.getByRole("textbox", { name: "Message" })).toBeDisabled();
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open terminal" })).toBeEnabled();
+  });
+
+  it("switches the agent to its terminal on Open terminal", async () => {
+    const store = testStore();
+    store.dispatch(agentViewChosen("conversation"));
+    renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} blockedReason={reason} />, store);
+    await userEvent.click(screen.getByRole("button", { name: "Open terminal" }));
+    expect(store.getState().ui.agentView).toBe("terminal");
+  });
+
+  it("keeps typed text, and sends none of it, across being blocked and unblocked", async () => {
+    const Toggle = (): JSX.Element => {
+      const [blocked, setBlocked] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setBlocked((value) => !value)}>
+            Toggle dialog
+          </button>
+          <ReplyBox terminalKey="attach:a" disabled={false} blockedReason={blocked ? reason : undefined} />
+        </>
+      );
+    };
+    const terminals = fakeHost();
+    renderWithStore(<Toggle />, testStore({ terminals }));
+    const box = screen.getByRole("textbox", { name: "Message" });
+    await userEvent.type(box, "draft");
+    await userEvent.click(screen.getByRole("button", { name: "Toggle dialog" }));
+    expect(box).toBeDisabled();
+    // With text in the box, only the dialog keeps it from being sent.
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    fireEvent.submit(box.closest("form") as HTMLFormElement);
+    expect(terminals.send).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Toggle dialog" }));
+    expect(box).toBeEnabled();
+    expect(box).toHaveValue("draft");
   });
 });

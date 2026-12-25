@@ -1,6 +1,6 @@
 # UI mockups: living documentation
 
-Static HTML mockups of every screen of the UI (159 screens in 15 pages), plus a curated set of rendered
+Static HTML mockups of every screen of the UI (171 screens in 16 pages), plus a curated set of rendered
 screenshots. They are living documentation of the UI, not a design: they are kept current with the app.
 
 ## Keeping them current
@@ -49,8 +49,8 @@ PW_DIR=/tmp/pw node docs/ui/mockups/shoot.mjs --all      # every screen, into im
 
 ### Which screenshots are committed
 
-The committed set (74 PNGs in `img/`) is the first screen of each page in dark/light × desktop/phone, eleven more
-screens that the design READMEs link (`EXTRA` in `shoot.mjs`), and the shell in the contrast and graphite schemes.
+The committed set (84 PNGs in `img/`) is the first screen of each page in dark/light × desktop/phone, seventeen more
+shots that the design READMEs link (`EXTRA` in `shoot.mjs`), and the shell in the contrast and graphite schemes.
 A change to a page regenerates that page's committed shots (`shoot.mjs <page>.html`); a change to `kit.css` or
 `kit.js` regenerates all of them. `--check` fails if one is missing, but it cannot tell that a shot is out of date,
 so re-shoot in the same PR. Beyond that, `--all` writes every screen
@@ -79,6 +79,7 @@ HTML or the kit changed.
 | `agents-select-not-shown`<br>Agents: selected agents that are not shown |  | <a href="img/agents-select-not-shown-dark-phone.png"><img src="img/agents-select-not-shown-dark-phone.png" width="240" alt="agents-select-not-shown dark phone"></a> |  |  |
 | `agents-bulk-remove-kept`<br>Agents: remove with children kept | <a href="img/agents-bulk-remove-kept-dark-desktop.png"><img src="img/agents-bulk-remove-kept-dark-desktop.png" width="240" alt="agents-bulk-remove-kept dark desktop"></a> |  |  |  |
 | `agents-bulk-resume-order`<br>Agents: resuming children first |  |  |  | <a href="img/agents-bulk-resume-order-light-phone.png"><img src="img/agents-bulk-resume-order-light-phone.png" width="240" alt="agents-bulk-resume-order light phone"></a> |
+| `agents-waiting`<br>Agent detail: waiting for your answer |  | <a href="img/agents-waiting-dark-phone.png"><img src="img/agents-waiting-dark-phone.png" width="240" alt="agents-waiting dark phone"></a> | <a href="img/agents-waiting-light-desktop.png"><img src="img/agents-waiting-light-desktop.png" width="240" alt="agents-waiting light desktop"></a> |  |
 
 ### [artifacts](artifacts.html)
 
@@ -93,6 +94,7 @@ HTML or the kit changed.
 |---|---|---|---|---|
 | `conversation-view`<br>Conversation tab: messages, disclosures, tool rows, strips and reply box | <a href="img/conversation-view-dark-desktop.png"><img src="img/conversation-view-dark-desktop.png" width="240" alt="conversation-view dark desktop"></a> | <a href="img/conversation-view-dark-phone.png"><img src="img/conversation-view-dark-phone.png" width="240" alt="conversation-view dark phone"></a> | <a href="img/conversation-view-light-desktop.png"><img src="img/conversation-view-light-desktop.png" width="240" alt="conversation-view light desktop"></a> | <a href="img/conversation-view-light-phone.png"><img src="img/conversation-view-light-phone.png" width="240" alt="conversation-view light phone"></a> |
 | `conversation-needs-input`<br>Conversation: agent needs input |  | <a href="img/conversation-needs-input-dark-phone.png"><img src="img/conversation-needs-input-dark-phone.png" width="240" alt="conversation-needs-input dark phone"></a> |  |  |
+| `conversation-dialog`<br>Conversation: reply box disabled by a dialog | <a href="img/conversation-dialog-dark-desktop.png"><img src="img/conversation-dialog-dark-desktop.png" width="240" alt="conversation-dialog dark desktop"></a> |  |  |  |
 
 ### [create](create.html)
 
@@ -105,6 +107,14 @@ HTML or the kit changed.
 | Screen | Dark desktop | Dark phone | Light desktop | Light phone |
 |---|---|---|---|---|
 | `dialogs-confirm`<br>ConfirmDialog anatomy | <a href="img/dialogs-confirm-dark-desktop.png"><img src="img/dialogs-confirm-dark-desktop.png" width="240" alt="dialogs-confirm dark desktop"></a> | <a href="img/dialogs-confirm-dark-phone.png"><img src="img/dialogs-confirm-dark-phone.png" width="240" alt="dialogs-confirm dark phone"></a> | <a href="img/dialogs-confirm-light-desktop.png"><img src="img/dialogs-confirm-light-desktop.png" width="240" alt="dialogs-confirm light desktop"></a> | <a href="img/dialogs-confirm-light-phone.png"><img src="img/dialogs-confirm-light-phone.png" width="240" alt="dialogs-confirm light phone"></a> |
+
+### [inbox](inbox.html)
+
+| Screen | Dark desktop | Dark phone | Light desktop | Light phone |
+|---|---|---|---|---|
+| `inbox-list`<br>Inbox: list | <a href="img/inbox-list-dark-desktop.png"><img src="img/inbox-list-dark-desktop.png" width="240" alt="inbox-list dark desktop"></a> | <a href="img/inbox-list-dark-phone.png"><img src="img/inbox-list-dark-phone.png" width="240" alt="inbox-list dark phone"></a> | <a href="img/inbox-list-light-desktop.png"><img src="img/inbox-list-light-desktop.png" width="240" alt="inbox-list light desktop"></a> | <a href="img/inbox-list-light-phone.png"><img src="img/inbox-list-light-phone.png" width="240" alt="inbox-list light phone"></a> |
+| `inbox-question`<br>Question card |  | <a href="img/inbox-question-dark-phone.png"><img src="img/inbox-question-dark-phone.png" width="240" alt="inbox-question dark phone"></a> | <a href="img/inbox-question-light-desktop.png"><img src="img/inbox-question-light-desktop.png" width="240" alt="inbox-question light desktop"></a> |  |
+| `inbox-question-held`<br>Question: answer not delivered yet | <a href="img/inbox-question-held-dark-desktop.png"><img src="img/inbox-question-held-dark-desktop.png" width="240" alt="inbox-question-held dark desktop"></a> |  |  |  |
 
 ### [loops](loops.html)
 

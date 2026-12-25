@@ -99,6 +99,8 @@ export interface Entry {
   readonly rollup: EntryRollup | null;
   /** Messages that wait for an answer to or from the person (design §7.3). */
   readonly openMessages: number;
+  /** The text of the approval or input dialog Claude Code shows; null without one. */
+  readonly dialog: string | null;
 }
 
 /** A workspace's step record: what it is doing and how far it has got. */
@@ -346,6 +348,95 @@ export interface MailSent {
   readonly kind: string;
   readonly state: string;
   readonly duplicate: boolean;
+}
+
+/** What kind of thing a feed item is (design section 8). A newer `ws` may send others. */
+export type FeedItemType = "question" | "approval" | "message" | "loop_blocked" | "blocked_action" | "untrusted";
+
+/** A question item's answer. The nested objects of an item keep the names `ws` prints. */
+export interface FeedAnswer {
+  readonly text: string;
+  readonly at: string;
+  /** "person", or the workspace that answered. */
+  readonly by: string;
+  readonly delivery: string;
+  readonly held_reason: string;
+}
+
+/** An action Claude Code blocked. */
+export interface FeedBlocked {
+  readonly tool: string;
+  readonly command: string;
+  readonly reason: string;
+  readonly allow: boolean;
+  readonly allow_refused: string;
+  readonly delivery: string;
+  readonly held_reason: string;
+  readonly question: string;
+  readonly answer: string;
+}
+
+export interface FeedUntrusted {
+  readonly directory: string;
+  readonly reason: string;
+}
+
+/** One thing the person is told or asked. */
+export interface FeedItem {
+  readonly id: string;
+  /** The workspace's id. */
+  readonly workspace: string;
+  readonly workspaceName: string;
+  /** The name of the workspace's parent, for `via` "child"; "" otherwise. */
+  readonly parentName: string;
+  /** The loop's name, for `loop_blocked`; "" otherwise. */
+  readonly loop: string;
+  readonly type: FeedItemType;
+  /** "person", or "child" for a child's question that reached the person. */
+  readonly via: string;
+  readonly title: string;
+  readonly body: string;
+  /** The body or the answer's text is cut, or left out; `feedItem` has the item whole. */
+  readonly truncated: boolean;
+  readonly options: readonly string[];
+  readonly quiet: boolean;
+  readonly open: boolean;
+  /** How the item closed; null while it is open. */
+  readonly closed: string | null;
+  readonly createdAt: string;
+  readonly closedAt: string | null;
+  readonly answer: FeedAnswer | null;
+  readonly blocked: FeedBlocked | null;
+  readonly untrusted: FeedUntrusted | null;
+}
+
+/** The watcher's last snapshot of the feed. */
+export interface FeedState {
+  /**
+   * "offline" while the watcher waits after a failure; the items are the last known. "unsupported" when
+   * this `ws` has no feed: the watcher has stopped, and there are no items.
+   */
+  readonly status: "loading" | "ready" | "offline" | "unsupported";
+  readonly items: readonly FeedItem[];
+}
+
+/** What `feed_answer` answers: what `ws message reply --json` prints. */
+export interface FeedSent {
+  readonly id: string;
+  readonly seq: number;
+  readonly thread: string;
+  readonly kind: string;
+  readonly to: MailParty;
+  readonly state: string;
+  readonly duplicate: boolean;
+  readonly answer: unknown;
+  readonly warnings: readonly string[];
+}
+
+/** What `feed_read` answers: what `ws message read --json` prints. */
+export interface FeedMarked {
+  readonly marked: number;
+  readonly warnings: readonly string[];
 }
 
 /** What resume_agent did: restored is false when the agent was already running. */
@@ -1926,32 +2017,53 @@ const call = async <T>(command: string, args?: Record<string, unknown>): Promise
   }
 };
 
-const selectedKey = (data: unknown): string | null => {
+/** A feed item's id as `ws` makes it (internal/mail/id.go); anything else in a link is ignored. */
+const feedItemId = /^m-[0-9A-Z]{26}$/;
+
+const asItemId = (value: unknown): string | null => (typeof value === "string" && feedItemId.test(value) ? value : null);
+
+/** Passes a service worker's choice to the handler for it; a message with an item opens the item, not the agent. */
+const followSelect = (data: unknown, onKey: (key: string) => void, onItem: (id: string) => void): void => {
   if (typeof data !== "object" || data === null) {
-    return null;
+    return;
   }
-  const message = data as { readonly type?: unknown; readonly key?: unknown };
-  return message.type === "select" && typeof message.key === "string" ? message.key : null;
+  const message = data as { readonly type?: unknown; readonly key?: unknown; readonly item?: unknown };
+  if (message.type !== "select") {
+    return;
+  }
+  if (message.item !== undefined) {
+    const item = asItemId(message.item);
+    if (item !== null) {
+      onItem(item);
+    }
+    return;
+  }
+  if (typeof message.key === "string") {
+    onKey(message.key);
+  }
 };
 
-/** Agent choices in web mode: a ?agent= link on load (once) and notification clicks from the service worker. */
-const webTraySelect = (handler: (key: string) => void): (() => void) => {
+/** Choices in web mode: an ?agent= or ?item= link on load (once) and notification clicks from the service worker. */
+const webTraySelect = (handler: (key: string) => void, onItem: (id: string) => void): (() => void) => {
   const url = new URL(location.href);
   const agent = url.searchParams.get("agent");
-  if (agent !== null) {
+  const item = url.searchParams.get("item");
+  if (agent !== null || item !== null) {
     url.searchParams.delete("agent");
+    url.searchParams.delete("item");
     history.replaceState(null, "", url);
+  }
+  if (agent !== null) {
     handler(agent);
+  }
+  const id = asItemId(item);
+  if (id !== null) {
+    onItem(id);
   }
   if (navigator.serviceWorker === undefined) {
     return () => undefined;
   }
-  const onMessage = (event: MessageEvent<unknown>): void => {
-    const key = selectedKey(event.data);
-    if (key !== null) {
-      handler(key);
-    }
-  };
+  const onMessage = (event: MessageEvent<unknown>): void => followSelect(event.data, handler, onItem);
   navigator.serviceWorker.addEventListener("message", onMessage);
   return () => navigator.serviceWorker.removeEventListener("message", onMessage);
 };
@@ -2027,6 +2139,25 @@ export const api = {
   },
   mailReply: async (id: string, text: string, allow: boolean | undefined): Promise<MailSent> =>
     call<MailSent>("mail_reply", { id, text, allow: allow ?? null }),
+  feedGet: async (): Promise<FeedState> => call<FeedState>("feed_get"),
+  feedItem: async (id: string): Promise<FeedItem> => call<FeedItem>("feed_item", { id }),
+  feedAnswer: async (id: string, text: string): Promise<FeedSent> => call<FeedSent>("feed_answer", { id, text }),
+  feedRead: async (ids: readonly string[]): Promise<FeedMarked> => call<FeedMarked>("feed_read", { ids }),
+  /**
+   * Calls handler each time the watcher has a new snapshot or status, and in the web app each time the socket
+   * connects, since a `feed` event sent while it was down never arrives. Resolves to an unsubscribe.
+   */
+  onFeed: async (handler: () => void): Promise<() => void> => {
+    const stopFeed = await transport().listen<unknown>("feed", () => handler());
+    if (!isWeb()) {
+      return stopFeed;
+    }
+    const stopConnected = await transport().listen<unknown>("connected", () => handler());
+    return () => {
+      stopFeed();
+      stopConnected();
+    };
+  },
   openExternal: async (target: string): Promise<void> => {
     if (!isWeb()) {
       return call<void>("open_external", { target });
@@ -2183,10 +2314,13 @@ export const api = {
   askSend: async (workspaceId: string, text: string): Promise<AskSent> => call<AskSent>("ask_send", { workspaceId, text }),
   askTimingsRecord: async (workspaceId: string, marks: Readonly<Partial<Record<AskMark, number>>>): Promise<AskTimings> =>
     call<AskTimings>("ask_timings_record", { workspaceId, marks }),
-  /** Calls handler with the agent's key each time the tray menu selects one; resolves to an unsubscribe. */
-  onTraySelect: async (handler: (key: string) => void): Promise<() => void> => {
+  /**
+   * Calls handler with the agent's key each time the tray menu selects one, and onItem with a feed item's
+   * id each time a link or a notification of the web app opens one; resolves to an unsubscribe.
+   */
+  onTraySelect: async (handler: (key: string) => void, onItem: (id: string) => void): Promise<() => void> => {
     if (isWeb()) {
-      return webTraySelect(handler);
+      return webTraySelect(handler, onItem);
     }
     return transport().listen<{ readonly key: string }>("tray-select", (payload) => handler(payload.key));
   },

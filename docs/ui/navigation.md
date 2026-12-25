@@ -5,14 +5,15 @@ A3, A10–A20, A76.
 
 ## Sections
 
-The eight sections of ADR 0031 stay, in this order: Agents, Repos, Reviews,
-Loops, Artifacts, Wiki, Stats, Settings (Settings pinned to the bottom of
-the rail). Each section is a list column plus a detail pane plus top-bar
-actions (`SectionView` in App.tsx).
+There are nine sections, in this order: Inbox, then the eight of ADR 0031:
+Agents, Repos, Reviews, Loops, Artifacts, Wiki, Stats, Settings (Settings
+pinned to the bottom of the rail). Each section is a list column plus a
+detail pane plus top-bar actions (`SectionView` in App.tsx). Inbox has no
+top-bar actions: only agents add items.
 
 | Surface | Wide / compact | Phone |
 |---|---|---|
-| Section switcher | Rail, 72px, icon + label, count badge (Agents: needs input; Reviews: to review) | Bottom navigation: Agents, Reviews, Loops, Wiki, More ([layout](layout.md#phone-720px-and-below)) |
+| Section switcher | Rail, 72px, icon + label, count badge (Inbox: open items that aren't quiet; Agents: needs input; Reviews: to review) | Bottom navigation: Inbox, Agents, Reviews, Loops, More ([layout](layout.md#phone-720px-and-below)) |
 | Current section | `aria-current="page"` on the rail item, accent bar | Highlighted slot |
 | Section actions | Top bar, right | List screen: top bar. Detail screen: pane header `⋯` |
 | Item actions | Pane header | Pane header (primary) + `⋯` |
@@ -58,6 +59,8 @@ on wide screens until the limit; the rest are in `⋯`.
 
 | Pane | Primary | Visible secondary | Overflow (`⋯`) |
 |---|---|---|---|
+| Inbox question | `Send` | the question's options; `Open session` while the answer is held | — |
+| Inbox approval request | `Open agent` | — | — |
 | Agent | `Attach` / `Resume` | `Open ▾` (Open in Editor, Open folder, Open terminal), `Stop` | `Detach`, `Rename…`, `Hide` / `Unhide`, `Stop runner`, divider, `Remove…` |
 | Shell (orphan) | — | — | `Close` |
 | Repo | `New agent…` | `New shell…`, `Fetch` | `Copy cache path`, divider, `Remove…` |
@@ -84,7 +87,8 @@ the help use the platform's symbol (`Kbd` component).
 
 | Keys | Action | Where | Status |
 |---|---|---|---|
-| Mod+1 … Mod+8 | Go to section 1–8 in rail order | Anywhere | Existing; **fix**: today ⌘ only (Rail.tsx:105), so Ctrl does nothing on Windows and Linux |
+| Mod+1 … Mod+8 | Go to Agents … Settings, in rail order | Anywhere | Existing; **fix**: today ⌘ only (Rail.tsx:105), so Ctrl does nothing on Windows and Linux |
+| Mod+9 | Go to Inbox | Anywhere | **New** |
 | Mod+B | Show or hide the list column | Wide and compact; not in inputs or the terminal | Existing |
 | ↑ / ↓ | Previous / next item; selection follows | Any list or tree with focus | Existing in Reviews and Repos lists; **extended** to every list for consistency |
 | Home / End | First / last item | Lists and trees | **New** (part of the listbox and tree patterns) |
@@ -104,8 +108,8 @@ Rules:
 
 1. One hook, `useShortcut(keys, handler, options)` in `desktop/src/ui/shortcuts.ts`, registers every global shortcut, so the `?` panel lists them from one table.
 2. Single-key shortcuts (`c`, `f`, `s`, digits, `/`, `?`) are ignored when focus is in an `input`, `textarea`, `select`, `[contenteditable]`, `.xterm` or an open menu, and when Ctrl, Alt or Meta is held.
-3. Mod shortcuts work in inputs, but never in `.xterm` except Mod+1–8 and Mod+B.
-4. In a browser tab, the browser may keep Mod+1–8 for its own tabs. The rail tooltip still shows them; the installed app (PWA) and the desktop app get them. See [open questions](../design/ui-ux/README.md#open-questions).
+3. Mod shortcuts work in inputs, but never in `.xterm` except Mod+1–9 and Mod+B.
+4. In a browser tab, the browser may keep Mod+1–9 for its own tabs. The rail tooltip still shows them; the installed app (PWA) and the desktop app get them. See [open questions](../design/ui-ux/README.md#open-questions).
 5. Every shortcut has a visible alternative (button, menu item). Shortcuts are never the only way.
 6. The shortcuts panel is a right `Drawer` (non-modal), reachable from `?` and from Settings › About › "Keyboard shortcuts".
 

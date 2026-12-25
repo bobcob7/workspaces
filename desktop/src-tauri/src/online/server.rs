@@ -209,6 +209,7 @@ impl ChannelSink for Conn {
 /// Turns each listing into notifications for the sockets and the subscriptions.
 pub struct Notifier {
     watcher: Arc<Watcher>,
+    feed: Arc<feed::FeedStore>,
     store: Arc<Store>,
     pusher: Arc<Pusher>,
     hub: Arc<Hub>,
@@ -242,9 +243,16 @@ impl Notifier {
 
     /// Watches the feed and sends its new items.
     async fn watch_feed(self: Arc<Self>, seen_file: PathBuf) {
-        feed::watch_forever(self.runner.clone(), Some(seen_file), |feed, events| {
-            self.watcher.observe_feed(feed);
-            self.notify(events);
+        feed::watch_forever(self.runner.clone(), Some(seen_file), |answer| {
+            self.watcher.observe_feed(&answer);
+            let changed = self.feed.observe(&answer);
+            self.notify(answer.events());
+            if changed {
+                self.hub.broadcast(&ServerMsg::Event {
+                    event: feed::EVENT.into(),
+                    payload: Value::Object(serde_json::Map::new()),
+                });
+            }
             true
         })
         .await;
@@ -338,10 +346,12 @@ fn build_with(config: Config, runner: Runner) -> Result<Arc<Online>, String> {
         reviews: Arc::new(Checker::default()),
         reports: report::Cache::default(),
         watcher: Arc::new(Watcher::default()),
+        feed: Arc::new(feed::FeedStore::default()),
         stats: Arc::new(crate::stats::Cache::default()),
     };
     let notifier = Arc::new(Notifier {
         watcher: Arc::clone(&state.watcher),
+        feed: Arc::clone(&state.feed),
         store,
         pusher: Arc::new(Pusher::new(
             VapidKeys::load_or_create(&data_dir.join("vapid.json"))
@@ -834,6 +844,7 @@ async fn push_test(State(online): State<Arc<Online>>) -> Json<Value> {
         body: "Notifications are working.".into(),
         tag: "test".into(),
         key: None,
+        item: None,
         url: "/".into(),
     };
     let (sent, failed) = online.pusher.send_all(&payload).await;
@@ -973,6 +984,7 @@ mod tests {
         let (_ws, runner) = crate::test_support::scripted_ws(&[question]);
         let notifier = Arc::new(Notifier {
             watcher: Arc::clone(&online.notifier.watcher),
+            feed: Arc::clone(&online.notifier.feed),
             store: Arc::clone(&online.notifier.store),
             pusher: Arc::clone(&online.pusher),
             hub: Arc::clone(&online.hub),
@@ -997,9 +1009,18 @@ mod tests {
         assert_eq!(payload["title"], "Fix login's child asks");
         assert_eq!(payload["body"], "Merge now?");
         assert_eq!(payload["tag"], "item:m-01JFA2C7XK3M9V0T8R4Q6W2B1D");
-        assert_eq!(payload["url"], "/?agent=w1");
-        let again = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await;
-        assert!(again.is_err(), "one push: {again:?}");
+        assert_eq!(payload["item"], "m-01JFA2C7XK3M9V0T8R4Q6W2B1D");
+        assert_eq!(payload["url"], "/?item=m-01JFA2C7XK3M9V0T8R4Q6W2B1D");
+        // The feed's change event reaches the app; it is no second push.
+        let mut told = false;
+        while let Ok(Some(msg)) = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await {
+            let ServerMsg::Event { event, .. } = &msg else {
+                continue;
+            };
+            assert_ne!(event, "notify", "one push: {msg:?}");
+            told |= event == "feed";
+        }
+        assert!(told, "the app is told the feed changed");
         watching.abort();
     }
 

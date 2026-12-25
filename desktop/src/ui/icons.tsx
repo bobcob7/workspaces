@@ -57,6 +57,13 @@ export const ArrowReturnIcon = makeIcon(
     <path d="M20 4v7a4 4 0 0 1-4 4H4" />
   </>,
 );
+export const InboxIcon = makeIcon(
+  "InboxIcon",
+  <>
+    <path d="M4 13 6.5 5h11L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1Z" />
+    <path d="M4 13h4.5a3.5 3.5 0 0 0 7 0H20" />
+  </>,
+);
 export const PlusIcon = makeIcon("PlusIcon", <><path d="M5 12h14" /><path d="M12 5v14" /></>);
 export const SearchIcon = makeIcon("SearchIcon", <><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></>);
 export const FilterIcon = makeIcon(

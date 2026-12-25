@@ -26,7 +26,7 @@ export const ShortcutsPanel = (): JSX.Element => {
   return (
     <Drawer open={open} title="Keyboard shortcuts" onClose={() => setOpen(false)} modal={false}>
       <p className={styles.note}>
-        In a browser tab, the browser may keep Ctrl+1–8 for its own tabs; the desktop app and the installed web app get them.
+        In a browser tab, the browser may keep Ctrl+1–9 for its own tabs; the desktop app and the installed web app get them.
       </p>
       {groups.map((group) => {
         const rows = shortcutTable.filter((row) => row.group === group);

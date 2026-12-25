@@ -1182,6 +1182,7 @@ mod tests {
             pr: None,
         };
         Entry {
+            dialog: None,
             review: Some(record),
             environment: environment.to_string(),
             ..crate::tray::attention::testing::entry(id, Status::Working)
@@ -1550,6 +1551,7 @@ esac"#
             "2026-10-24T10:00:00Z",
         );
         checker.set_entries(vec![Entry {
+            dialog: None,
             workspace_id: Some("review-buff-bear-42-3f2a9c1-d8efb24f".to_string()),
             ..listed
         }]);

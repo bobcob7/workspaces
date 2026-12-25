@@ -10,7 +10,7 @@ use crate::pty::TermSpec;
 use crate::reviews;
 use crate::runner::AppError;
 use crate::{
-    artifacts, cache, environments, loops, mail, roles, runner_service, secrets, stats, wiki,
+    artifacts, cache, environments, feed, loops, mail, roles, runner_service, secrets, stats, wiki,
     ws_config,
 };
 use serde::Serialize;
@@ -212,6 +212,10 @@ pub const COMMANDS: &[&str] = &[
     "wiki_conversations",
     "wiki_cite",
     "wiki_sync",
+    "feed_get",
+    "feed_item",
+    "feed_answer",
+    "feed_read",
 ];
 
 /// Runs `command` with Tauri-style camelCase `args` (`Value::Null` = `{}`).
@@ -1052,6 +1056,19 @@ pub async fn dispatch(
             result(wiki::wiki_cite(State::new(&ctx.state), workspace, refs).await)
         }
         "wiki_sync" => result(wiki::wiki_sync(State::new(&ctx.state)).await),
+        "feed_get" => result(feed::feed_get(State::new(&ctx.state)).await),
+        "feed_item" => {
+            let id = args!(args, { id: String });
+            result(feed::feed_item(State::new(&ctx.state), id).await)
+        }
+        "feed_answer" => {
+            let (id, text) = args!(args, { id: String, text: String });
+            result(feed::feed_answer(State::new(&ctx.state), id, text).await)
+        }
+        "feed_read" => {
+            let ids = args!(args, { ids: Vec<String> });
+            result(feed::feed_read(State::new(&ctx.state), ids).await)
+        }
         _ => Err(DispatchError::UnknownCommand(command.to_string())),
     }
 }
@@ -1173,6 +1190,7 @@ mod tests {
             reviews: Arc::new(Checker::default()),
             reports: report::Cache::default(),
             watcher: Arc::new(Watcher::default()),
+            feed: Arc::new(crate::feed::FeedStore::default()),
             stats: Arc::new(stats::Cache::default()),
         };
         let ctx = Ctx {
@@ -1234,6 +1252,56 @@ mod tests {
         let err = dispatch(&ctx, "nope", Value::Null, None).await.unwrap_err();
         assert_eq!(err, DispatchError::UnknownCommand("nope".to_string()));
         assert_eq!(err.status(), 404);
+    }
+
+    #[tokio::test]
+    async fn the_feed_commands_pass_their_arguments_to_ws() {
+        const ID: &str = "m-01ARZ3NDEKTSV4RRFFQ69G5FAV";
+        let log = tempfile::tempdir().unwrap();
+        let calls = log.path().join("calls");
+        let input = log.path().join("input");
+        let ws = format!(
+            r#"echo "$*" >> '{}'
+case "$3" in
+reply) cat > '{}'; echo '{{}}';;
+item) echo '{{"id":"{ID}"}}';;
+read) echo '{{}}';;
+*) echo '{{"version":"a","items":[]}}';;
+esac"#,
+            calls.display(),
+            input.display()
+        );
+        let (_dir, ctx) = ctx_with(
+            &format!("PATH=/bin:/usr/bin\n{ws}"),
+            "exit 1",
+            Box::new(|_| {}),
+        );
+        let run = |command: &'static str, args: Value| dispatch(&ctx, command, args, None);
+        let got = run("feed_item", serde_json::json!({"id": ID}))
+            .await
+            .unwrap();
+        assert_eq!(got["id"], ID);
+        run("feed_answer", serde_json::json!({"id": ID, "text": "main"}))
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&input).unwrap(), "main");
+        run("feed_read", serde_json::json!({"ids": [ID]}))
+            .await
+            .unwrap();
+        let got = run("feed_get", Value::Null).await.unwrap();
+        assert_eq!(got, serde_json::json!({"status": "ready", "items": []}));
+        let calls = std::fs::read_to_string(&calls).unwrap();
+        let feed = "message feed --json --wait=25s";
+        assert_eq!(
+            calls.lines().collect::<Vec<_>>(),
+            [
+                format!("message --json item {ID}"),
+                format!("message --json reply {ID} --file -"),
+                feed.to_string(),
+                format!("message --json read {ID}"),
+                feed.to_string(),
+            ]
+        );
     }
 
     #[tokio::test]
