@@ -50,6 +50,9 @@ type StartOptions struct {
 	// own appended text, when Args have any, for claude to read. It must be
 	// absolute and last as long as the session, which respawns with it.
 	InstructionsFile string
+	// Hooks, if set, is the "hooks" object merged into --settings: each
+	// event's entries are added after the caller's own.
+	Hooks map[string]any
 }
 
 // PeerTools are Claude Code's own cross-session tools (ADR 0096 decision 5).
@@ -76,7 +79,7 @@ type Started struct {
 // accepted the session. A directory Claude Code doesn't trust fails with
 // ErrUntrusted, and a --settings in opts.Args that isn't one inline JSON
 // object fails with ErrSettingsArg without running claude; a valid one is
-// merged with ws's own. With opts.Instructions set, an appended system prompt
+// merged with ws's own and opts.Hooks (see MergeSettings). With opts.Instructions set, an appended system prompt
 // in opts.Args is joined to it (see appendInstructions); one that can't be
 // read fails with ErrInstructionsArg.
 //
@@ -90,7 +93,7 @@ func (c *Client) Start(ctx context.Context, opts StartOptions) (Started, error) 
 	if err != nil {
 		return Started{}, err
 	}
-	settings, err := MergeSettings(caller)
+	settings, err := MergeSettings(caller, opts.Hooks)
 	if err != nil {
 		return Started{}, err
 	}
@@ -133,11 +136,14 @@ func (c *Client) Start(ctx context.Context, opts StartOptions) (Started, error) 
 
 // CheckArgs fails with ErrSettingsArg when args, the options passed on to
 // `claude --bg`, include a --settings that isn't one inline JSON object
-// (ADR 0024), or an --append-system-prompt with no value. It reads no file:
+// (ADR 0024) or whose hooks ws can't add its own to, or an --append-system-prompt with no value. It reads no file:
 // Start does, from the session's directory.
 func CheckArgs(args []string) error {
-	_, rest, err := SplitSettings(args)
+	caller, rest, err := SplitSettings(args)
 	if err != nil {
+		return err
+	}
+	if err = checkHooks(caller); err != nil {
 		return err
 	}
 	_, _, err = splitInstructions(rest, func(string) ([]byte, error) { return nil, nil })

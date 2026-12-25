@@ -75,6 +75,18 @@ func TestClient_Start(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotContains(t, args(), "--disallowedTools")
 	})
+	t.Run("adds ws's hooks to the caller's settings", func(t *testing.T) {
+		environ, args := argsFile(t)
+		c := New(discardLogger(), fakeClaude(t, recordArgs+"; printf '%s' '"+backgroundedOutput+"'"), environ)
+		_, err := c.Start(t.Context(), StartOptions{
+			Dir: t.TempDir(), Name: "x", Args: []string{"--settings", `{"a":1}`, "fix it"},
+			Hooks: map[string]any{"PermissionDenied": []any{"ours"}},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []string{
+			"--bg", "-n", "x", "--settings", `{"a":1,"hooks":{"PermissionDenied":["ours"]},"worktree":{"bgIsolation":"none"}}`, "fix it",
+		}, args())
+	})
 	t.Run("merges the caller's inline --settings", func(t *testing.T) {
 		t.Parallel()
 		environ, args := argsFile(t)
