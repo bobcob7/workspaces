@@ -174,6 +174,43 @@ const enter = "\r"
 
 func paste(message string) string { return pasteStart + message + pasteEnd }
 
+// longLine is a line long enough for the box to show a placeholder.
+var longLine = strings.TrimSpace(strings.Repeat("a long single line of words ", 40))
+
+// pastedRecordings is, for each recording of a placeholder, a message with
+// as many line breaks as the one that was pasted.
+var pastedRecordings = map[string]string{
+	"pasted-one-line":                    longLine,
+	"pasted-one-line-reattached":         longLine,
+	"pasted-second":                      longLine,
+	"pasted-one-line-newline":            longLine + "\n",
+	"pasted-one-line-newline-reattached": longLine + "\n",
+	"pasted-two-lines":                   longLine + "\n" + longLine,
+	"pasted-many-lines":                  strings.TrimSpace(strings.Repeat("one of many lines\n", 200)),
+}
+
+func TestStandsFor(t *testing.T) {
+	for _, tc := range []struct {
+		box, message string
+		want         bool
+	}{
+		{"[Pasted text #1]", "a", true},
+		{"[Pasted text #12]", "a", true},
+		{"[Pasted text #1 +1 line]", "a\n", true},
+		{"[Pasted text #1 +1 line]", "a\nb", true},
+		{"[Pasted text #1 +3 lines]", "a\nb\nc\nd", true},
+		{"[Pasted text #1]", "a\nb", false},
+		{"[Pasted text #1 +1 line]", "a", false},
+		{"[Pasted text #1 +1 lines]", "a\nb", false},
+		{"[Pasted text #1 +2 line]", "a\nb\nc", false},
+		{"[Pasted text #1 +2 lines]", "a\nb", false},
+		{"[Pasted text #1] a", "a", false},
+		{"[Pasted text]", "a", false},
+	} {
+		assert.Equal(t, tc.want, standsFor(tc.box, tc.message), "%q for %q", tc.box, tc.message)
+	}
+}
+
 func TestClient_Send(t *testing.T) {
 	t.Parallel()
 	for _, status := range []string{statusIdle, statusBusy} {
@@ -233,18 +270,33 @@ func TestClient_Send(t *testing.T) {
 		require.ErrorIs(t, f.send(t, testMessage), ErrDialogOpen)
 		assert.Empty(t, f.typed(t))
 	})
-	t.Run("a long paste shown as a placeholder gets Enter", func(t *testing.T) {
-		t.Parallel()
-		for _, box := range []string{"[Pasted text #1]", "[Pasted text #2 +40 lines]"} {
+	for name, message := range pastedRecordings {
+		t.Run("the recorded "+name+" screen after its paste gets Enter", func(t *testing.T) {
+			t.Parallel()
 			f := newSendFixture(t)
-			f.pastes(t, testMessage, drawn(box), testMessage)
-			require.NoError(t, f.send(t, testMessage), box)
-			assert.Equal(t, paste(testMessage)+enter, f.typed(t), box)
-		}
-	})
+			screen, err := os.ReadFile(recording(t, name))
+			require.NoError(t, err)
+			// The record holds the message inside Claude Code's wrapper.
+			f.pastes(t, message, string(screen), "\n\n<pasted_content id=\"9df5\">\n"+message+"\n</pasted_content id=\"9df5\">\n")
+			require.NoError(t, f.send(t, message))
+			assert.Equal(t, paste(message)+enter, f.typed(t))
+		})
+		t.Run("a "+name+" screen left in the box gets no second paste", func(t *testing.T) {
+			t.Parallel()
+			f := newSendFixture(t)
+			f.c.sendTimings.prompt = 600 * time.Millisecond
+			f.c.environ = append(f.c.environ, "SCREEN="+recording(t, name))
+			requireDialog(t, f.send(t, message), waitingText)
+			assert.Empty(t, f.typed(t))
+		})
+	}
 	t.Run("a box that doesn't hold the message gets no Enter", func(t *testing.T) {
 		t.Parallel()
-		for _, box := range []string{"something else", "x [Pasted text #1]", "[Pasted text #1][Pasted text #2]", ""} {
+		for _, box := range []string{
+			"something else", "x [Pasted text #1]", "[Pasted text #1][Pasted text #2]", "",
+			// Counts that aren't testMessage's, which has no line break.
+			"[Pasted text #1 +1 line]", "[Pasted text #2 +40 lines]", "[Pasted text #1 +0 lines]",
+		} {
 			f := newSendFixture(t)
 			f.c.sendTimings.paste = 200 * time.Millisecond
 			f.pastes(t, testMessage, drawn(box), testMessage)
@@ -268,6 +320,9 @@ func TestClient_Send(t *testing.T) {
 			assert.Empty(t, f.typed(t))
 			assert.NotEmpty(t, f.args(), "claude attach didn't run")
 		})
+		if _, ok := pastedRecordings[name]; ok {
+			continue // What a paste leaves: tested with its own message above.
+		}
 		t.Run("a "+name+" screen after the paste gets no Enter", func(t *testing.T) {
 			t.Parallel()
 			f := newSendFixture(t)
