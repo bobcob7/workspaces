@@ -33,6 +33,28 @@ type Tree interface {
 	// Granter is the workspace elsewhere that started the tree rooted at root
 	// (the controller's side of a remote tree); ok is false when nothing did.
 	Granter(root string) (workspace, environment string, ok bool)
+	// LoopRun is whether id is the root workspace of a scheduled loop run.
+	LoopRun(id string) bool
+	// Snapshot is the tree as it is now, listed once. It is the only way to
+	// list, so that a failed listing is never taken for an empty one.
+	Snapshot() (TreeView, error)
+}
+
+// TreeView is a Tree at one moment: every answer comes from the same listing,
+// so asking costs no further reads. It is for one goroutine.
+type TreeView interface {
+	// Roots are the workspaces of this machine that nothing on it started.
+	Roots() []string
+	// Relation is Tree.Relation.
+	Relation(from, to string) (relation string, ok bool)
+	// Describe is what is shown of workspace id; ok is false for an unknown one.
+	Describe(id string) (WorkspaceInfo, bool)
+}
+
+// WorkspaceInfo is what a Tree knows of a workspace for showing it.
+type WorkspaceInfo struct {
+	Name, Parent string
+	Hidden       bool
 }
 
 // Notifier tells the delivery side that mail for workspace was stored or a
@@ -51,4 +73,25 @@ type Interrupter interface {
 // pending, and a request a deny rule settles was never asked.
 type Approver interface {
 	Approve(ctx context.Context, workspace string, d session.Decision) error
+}
+
+// relations is what askedAncestor needs: a Tree or a TreeView.
+type relations interface {
+	Relation(from, to string) (relation string, ok bool)
+}
+
+// Typer types text into the agent session of a workspace (notifications design
+// §9).
+type Typer interface {
+	Type(ctx context.Context, workspace, text string) error
+}
+
+// NotTyped is a Typer's refusal that it can explain. With Retry true nothing
+// was typed. With Retry false it is claude.ErrNotDelivered: the text was pasted
+// and entered but Claude didn't record it, so it may have arrived, and another
+// try, which counts towards the limit, may type it twice.
+type NotTyped interface {
+	error
+	Reason() string // one line for a person
+	Retry() bool
 }

@@ -60,6 +60,7 @@ func (a *App) newMachineCmd() *cobra.Command {
 		a.newMachineAskCmd(),
 		a.newMachineReplyCmd(),
 		a.newMachineInboxCmd(),
+		a.newMachineWithdrawCmd(),
 	)
 	return cmd
 }

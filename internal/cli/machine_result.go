@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
@@ -216,7 +217,7 @@ func (a *App) runMachineResult(verdict, file, dataSource string) error {
 	if info == nil {
 		return fmt.Errorf("reading back %s's result: none recorded", caller)
 	}
-	a.sendResultMessage(machine.Ancestors(list, caller), caller, info)
+	a.announceResult(machine.Ancestors(list, caller), caller, info, v, report)
 	return a.writeJSON(machineResultJSON{ID: caller, Root: root, Role: optional(rec.Role()), Result: *info, Warnings: a.warnings()})
 }
 
@@ -440,6 +441,57 @@ func (a *App) checkBlocked(caller, root, file string) error {
 		return newError(codeResultInvalid, errors.New("BLOCKED needs --file with your question"))
 	}
 	return nil
+}
+
+// announceResult sends the result message to the parent, and a BLOCKED result
+// also tells the person its question (notifications design §7).
+func (a *App) announceResult(ancestors []string, caller string, info *machineResultInfoJSON, verdict string, question []byte) {
+	a.sendResultMessage(ancestors, caller, info)
+	if verdict == machine.VerdictBlocked {
+		a.reportBlockedLoop(caller, question)
+	}
+}
+
+// reportBlockedLoop tells the person that loop run caller ended BLOCKED, with
+// its question as the body (notifications design §7). The result is recorded already, so a
+// daemon that can't be reached is one warning, and the exit status doesn't change.
+func (a *App) reportBlockedLoop(caller string, question []byte) {
+	if a.dialMail == nil {
+		return
+	}
+	mark, _, err := a.loopData.ReadRunMark(caller)
+	if err != nil {
+		a.warned = append(a.warned, fmt.Sprintf("couldn't report that %s is blocked: %v", caller, err))
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), resultMessageTimeout)
+	defer cancel()
+	client, err := a.dialMail(ctx, false)
+	if err == nil {
+		_, err = client.MailReport(ctx, mailapi.ReportRequest{
+			Caller: mailapi.Caller{Kind: mailapi.KindAgent, Workspace: caller},
+			Type:   mailapi.ItemLoopBlocked,
+			Title:  fmt.Sprintf("Loop %s is blocked", mark.Loop),
+			Body:   reportBody(question),
+			Loop:   mark.Loop,
+		})
+	}
+	if err != nil {
+		a.warned = append(a.warned, fmt.Sprintf("couldn't report that loop %s is blocked: %v", mark.Loop, err))
+	}
+}
+
+// reportBody is question as a message body: cut to the body limit, on a
+// character boundary.
+func reportBody(question []byte) string {
+	if len(question) <= mail.MaxBodyBytes {
+		return string(question)
+	}
+	n := mail.MaxBodyBytes
+	for n > 0 && !utf8.RuneStart(question[n]) {
+		n--
+	}
+	return string(question[:n])
 }
 
 // readReport reads --file: "" is no report (nil, nil); "-" is a.stdin;

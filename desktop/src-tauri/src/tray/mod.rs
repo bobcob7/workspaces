@@ -30,6 +30,13 @@ pub fn publish(app: &AppHandle, observed: &Observed) {
     publish_events(app, &observed.events);
 }
 
+/// Sends the notifications for the new items of one answer of the feed.
+#[cfg(feature = "desktop")]
+pub fn publish_feed(app: &AppHandle, feed: &crate::feed::Feed, events: &[Event]) {
+    app.state::<AppState>().watcher.observe_feed(feed);
+    publish_events(app, events);
+}
+
 /// Sends the notifications the settings allow for `events`.
 #[cfg(feature = "desktop")]
 pub fn publish_events(app: &AppHandle, events: &[Event]) {

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -103,7 +104,25 @@ func serve(ctx context.Context, p Paths, origin string, sup RunnerSupervisor, en
 	s.startEnvironments(ctx)
 	defer s.closeEnvironments()
 	s.touch()
+	defer s.startBackground(ctx)()
 	return s.run(ctx, ln)
+}
+
+// WithPending keeps a daemon from exiting idle while pending reports true.
+func WithPending(pending func() bool) ServeOption {
+	return func(s *server) { s.pending = pending }
+}
+
+// WithIdleLimit replaces the 15 minutes a transient daemon waits idle, for a
+// test of what keeps it from exiting.
+func WithIdleLimit(limit time.Duration) ServeOption {
+	return func(s *server) { s.opts.idle = limit }
+}
+
+// WithBackground runs run once this daemon holds the lock and listens. Its
+// context ends when serving does, and Serve waits for it to return.
+func WithBackground(run func(context.Context)) ServeOption {
+	return func(s *server) { s.background = append(s.background, run) }
 }
 
 type server struct {
@@ -131,9 +150,26 @@ type server struct {
 	mailInFlight atomic.Int64
 	// mailPeers bounds the mail requests in flight per peer pid (design §4.10).
 	mailPeers *pidLimiter
+	// pending, when set, reports work that keeps the daemon from exiting idle.
+	pending func() bool
+	// background runs beside the server, from listening until it stops.
+	background []func(context.Context)
 	// envStartErr is why the environments didn't start, or nil; the daemon
 	// keeps running and reports it as a warning.
 	envStartErr error
+}
+
+// startBackground starts the background work; call stop to end it and wait.
+func (s *server) startBackground(ctx context.Context) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	for _, run := range s.background {
+		wg.Go(func() { run(ctx) })
+	}
+	return func() {
+		cancel()
+		wg.Wait()
+	}
 }
 
 // startEnvironments starts the environments. A failure is logged and kept
@@ -225,6 +261,9 @@ func (s *server) tick() time.Duration {
 
 func (s *server) idleExit(ctx context.Context) bool {
 	if !s.actsTransient() || !s.sup.Idle() || s.envs.Status().Listening || s.terminals.Load() > 0 || s.mailInFlight.Load() > 0 {
+		return false
+	}
+	if s.pending != nil && s.pending() {
 		return false
 	}
 	if time.Since(time.Unix(0, s.lastRequest.Load())) < s.opts.idle {

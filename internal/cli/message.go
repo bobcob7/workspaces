@@ -34,7 +34,8 @@ func (a *App) newMessageCmd() *cobra.Command {
 			"and answer a question or decide an approval request sent to you.\n\n" +
 			"Agents can't use this: inside an agent's workspace every subcommand is refused with person_only.",
 	}
-	cmd.AddCommand(a.newMessageSendCmd(), a.newMessageListCmd(), a.newMessageReplyCmd(), a.newMessageWatchCmd())
+	cmd.AddCommand(a.newMessageSendCmd(), a.newMessageListCmd(), a.newMessageReplyCmd(), a.newMessageWatchCmd(),
+		a.newMessageFeedCmd(), a.newMessageItemCmd(), a.newMessageReadCmd())
 	return cmd
 }
 
@@ -443,12 +444,12 @@ func (a *App) runMessageReply(ctx context.Context, id string, opts *messageReply
 	if opts.allow && opts.deny {
 		return usageErrorf("--allow and --deny can't both be given")
 	}
-	q, err := a.personMessage(ctx, id)
+	q, err := a.replyTarget(ctx, id)
 	if err != nil {
 		return err
 	}
 	decide := opts.allow || opts.deny
-	body, err := a.readMailBody(&opts.mailInputOptions, !decide && q.Kind == mail.KindQuestion)
+	body, err := a.readMailBody(&opts.mailInputOptions, !decide && q.question)
 	if err != nil {
 		return err
 	}
@@ -456,7 +457,7 @@ func (a *App) runMessageReply(ctx context.Context, id string, opts *messageReply
 	if err != nil {
 		return newError(codeInternal, err)
 	}
-	req := mailapi.ReplyRequest{Caller: personCaller(), Workspace: q.From.Workspace, ID: q.ID, Body: body.text, IdempotencyKey: key}
+	req := mailapi.ReplyRequest{Caller: personCaller(), Workspace: q.workspace, ID: q.id, Body: body.text, IdempotencyKey: key}
 	if decide {
 		req.Allow = &opts.allow
 	}
@@ -465,6 +466,31 @@ func (a *App) runMessageReply(ctx context.Context, id string, opts *messageReply
 		return err
 	}
 	return a.printPersonSent(&sent)
+}
+
+// replyPlace is where a reply to a message goes: the message's id, the workspace
+// that holds it, and whether it is a question, which takes text.
+type replyPlace struct {
+	id, workspace string
+	question      bool
+}
+
+// replyTarget finds message id in the feed first, so a reply to a child's
+// question past 10 minutes works too. An id that isn't in the feed is looked
+// for among the messages to the person, as before.
+func (a *App) replyTarget(ctx context.Context, id string) (replyPlace, error) {
+	item, err := a.feedItem(ctx, id)
+	switch {
+	case err == nil:
+		return replyPlace{id: item.ID, workspace: item.Workspace, question: item.Type == mailapi.ItemQuestion}, nil
+	case !hasErrorCode(err, codeNoMessage):
+		return replyPlace{}, err
+	}
+	q, err := a.personMessage(ctx, id)
+	if err != nil {
+		return replyPlace{}, err
+	}
+	return replyPlace{id: q.ID, workspace: q.From.Workspace, question: q.Kind == mail.KindQuestion}, nil
 }
 
 // personMessage is message id when it is addressed to the person. Any other

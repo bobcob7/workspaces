@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/workspace"
@@ -383,4 +384,42 @@ func TestMailclient_dialAutostartGate(t *testing.T) {
 			requireNoMailStore(t, e.app.paths.State)
 		})
 	}
+}
+
+// TestMailclient_feedCall is the feed's read through callMail: a read is never
+// sent again, and a refusal keeps its code.
+func TestMailclient_feedCall(t *testing.T) {
+	t.Run("a feed read that loses the daemon is daemon_unavailable after one call", func(t *testing.T) {
+		e := newMailApp(t)
+		var calls int
+		e.app.dialMail = func(context.Context, bool) (mailClient, error) {
+			return &mailClientMock{MailFeedFunc: func(context.Context, mailapi.FeedRequest) (mailapi.Feed, error) {
+				calls++
+				return mailapi.Feed{}, errDropped
+			}}, nil
+		}
+		_, err := callMail(t.Context(), e.app, mailCall{}, func(c mailClient) (mailapi.Feed, error) {
+			return c.MailFeed(t.Context(), mailapi.FeedRequest{Caller: personCaller(), WaitMS: 25000})
+		})
+		ce, ok := errors.AsType[*cliError](err)
+		require.True(t, ok, "%v", err)
+		assert.Equal(t, codeDaemonUnavailable, ce.code)
+		assert.Equal(t, 1, calls)
+	})
+	t.Run("a refusal of the daemon keeps its code and is not retried", func(t *testing.T) {
+		e := newMailApp(t)
+		var calls int
+		e.app.dialMail = func(context.Context, bool) (mailClient, error) {
+			return &mailClientMock{MailItemFunc: func(context.Context, mailapi.ItemRequest) (mailapi.FeedItem, error) {
+				calls++
+				return mailapi.FeedItem{}, &daemon.RemoteError{Code: mailapi.CodePersonOnly, Message: "only a person may read the feed"}
+			}}, nil
+		}
+		_, err := callMail(t.Context(), e.app, mailCall{}, func(c mailClient) (mailapi.FeedItem, error) {
+			return c.MailItem(t.Context(), mailapi.ItemRequest{Caller: personCaller(), ID: "m-1"})
+		})
+		require.Error(t, err)
+		assert.Equal(t, 1, calls)
+		assert.Contains(t, err.Error(), "only a person may read the feed")
+	})
 }

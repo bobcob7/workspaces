@@ -5,12 +5,18 @@ ws message send <WORKSPACE> [--kind instruction|note|cancel|question] [--file <p
 ws message list [<WORKSPACE>] [--open]
 ws message watch <WORKSPACE> [--after-seq N] [--wait DUR]
 ws message reply <MESSAGE-ID> [--file <path> | --file - | <TEXT>] [--allow | --deny]
+ws message feed [--wait DUR] [--version V]
+ws message item <MESSAGE-ID>
+ws message read <MESSAGE-ID>...
 ```
 
 The person's side of the mailbox: write to a workspace on this machine,
 list the messages you sent and received, watch a workspace's messages as
 they arrive (`watch`, see `ws llm message watch`), and answer a question or decide
-an approval request sent to you. A person, or the desktop app, uses it.
+an approval request sent to you, or a child's
+question that has waited 10 minutes. `feed` lists what the person is told or asked,
+`item` shows one of its items with the whole body, and `read` marks items as
+read. A person, or the desktop app, uses it.
 Agents don't: an agent writes with `ws machine send`, `ask`, `reply` and
 `inbox`.
 
@@ -23,6 +29,8 @@ Agents don't: an agent writes with `ws machine send`, `ask`, `reply` and
   shows only the questions and approval requests to you that nobody has
   answered.
 - To answer a question or decide an approval request, use `reply`.
+- To see what the person is told or asked, use `feed`; `--wait` blocks until
+  it changes. `item` shows one item in full, and `read` marks items as read.
 
 ## Refused for agents
 
@@ -37,8 +45,8 @@ runs arbitrary Bash (`auto`, accept-edits, bypass, ask) does not have it.
 | Situation | Error code | Exit |
 | --- | --- | --- |
 | Inside an agent's workspace, or `WS_AGENT_WORKSPACE` set | `person_only` | 4 |
-| No such workspace, or no such message | `workspace_not_found`, `no_message` | 3 |
-| Bad arguments, or a `--kind` a person doesn't send | `usage` | 2 |
+| No such workspace, or no such message (`item` and `read` look in the feed) | `workspace_not_found`, `no_message` | 3 |
+| Bad arguments, a `--kind` a person doesn't send, `feed --wait` over `30s`, or `read` with more than 100 ids | `usage` | 2 |
 | A message that takes no answer, or is already answered | `not_a_question`, `already_answered` | 4 |
 | The ws daemon is not running: nothing was stored. Ask the person to start it (the desktop app does), then retry; with `details.idempotency_key` the message may have been stored: run `ws message list` | `daemon_unavailable` | 1 |
 

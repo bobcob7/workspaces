@@ -14,7 +14,7 @@ func (s *Service) Ask(ctx context.Context, c Identity, r mailapi.AskRequest) (ma
 	if err != nil {
 		return mailapi.Sent{}, err
 	}
-	tgt, err := s.resolve(ctx, &f, r.To)
+	tgt, err := s.resolveAsk(ctx, &f, r.To)
 	if err != nil {
 		return mailapi.Sent{}, err
 	}

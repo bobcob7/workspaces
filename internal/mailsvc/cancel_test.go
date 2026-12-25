@@ -3,7 +3,10 @@ package mailsvc
 import (
 	"context"
 	"errors"
+	"runtime"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -123,4 +126,38 @@ func TestServiceCancel(t *testing.T) {
 		assertCode(t, err, mailapi.CodeMailboxFull)
 		assert.Empty(t, f.notify.NotifyCalls())
 	})
+}
+
+// TestService_Cancel_races runs a cancel against the reply to a queued question
+// it drops: a reply that was accepted must not end up cancelled.
+func TestService_Cancel_races(t *testing.T) {
+	t.Parallel()
+	for range 200 {
+		f := newFixture(t)
+		q := f.mem.add(mail.Message{
+			Kind: mail.KindQuestion, From: mail.Party{Kind: mail.PartyAgent, Workspace: "boss"},
+			To: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"}, Body: "v1 or v2?",
+		}, mail.StateQueued)
+		// Yield between the read and the write, so an unlocked pair overlaps.
+		f.store.QueryFunc = func(ctx context.Context, root string, query mail.Query) ([]mail.Entry, error) {
+			got, err := f.mem.query(ctx, root, query)
+			runtime.Gosched()
+			time.Sleep(10 * time.Microsecond)
+			return got, err
+		}
+		var wg sync.WaitGroup
+		var cancelErr, replyErr error
+		wg.Go(func() {
+			_, cancelErr = f.svc.Cancel(t.Context(), agent("boss"), mailapi.CancelRequest{To: "kid"})
+		})
+		wg.Go(func() {
+			_, replyErr = f.svc.Reply(t.Context(), agent("kid"), mailapi.ReplyRequest{ID: q.ID, Body: "v2"})
+		})
+		wg.Wait()
+		require.NoError(t, cancelErr)
+		got, err := f.mem.query(t.Context(), "", mail.Query{ID: q.ID})
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		require.Equal(t, replyErr == nil, got[0].State == mail.StateAnswered, "reply: %v, state %s", replyErr, got[0].State)
+	}
 }

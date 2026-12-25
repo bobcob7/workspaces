@@ -189,6 +189,8 @@ func (s *server) mailRoutes(mux *http.ServeMux) {
 			return svc.Watch(ctx, id, r)
 		},
 	}.handler(s))
+	s.mailFeedRoutes(mux)
+	s.mailReportRoute(mux)
 	mux.HandleFunc("POST /v1/mail/remote", mailRoute[mailapi.RemoteRequest, mailapi.RemoteResult]{
 		limit: mailMessageBodyBytes,
 		// A remote append has no claim: it is resolved as the person, so a
@@ -198,6 +200,44 @@ func (s *server) mailRoutes(mux *http.ServeMux) {
 			// A remote append has no caller: the environment agent's own
 			// connection is the person's, never bound to a session.
 			return svc.AppendRemote(ctx, mailsvc.Identity{}, r)
+		},
+	}.handler(s))
+}
+
+// mailReportRoute registers the route that records what ws found out about the
+// caller for the person, such as a loop run's block (design §7).
+func (s *server) mailReportRoute(mux *http.ServeMux) {
+	mux.HandleFunc("POST /v1/mail/report", mailRoute[mailapi.ReportRequest, mailapi.Sent]{
+		limit:  mailMessageBodyBytes,
+		caller: func(r *mailapi.ReportRequest) mailapi.Caller { return r.Caller },
+		call: func(ctx context.Context, svc MailService, id mailsvc.Identity, r mailapi.ReportRequest) (mailapi.Sent, error) {
+			return svc.Report(ctx, id, r)
+		},
+	}.handler(s))
+}
+
+// mailFeedRoutes registers the person's feed and its item and withdraw
+// routes on mux (design §8).
+func (s *server) mailFeedRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /v1/mail/feed", mailRoute[mailapi.FeedRequest, mailapi.Feed]{
+		limit:  mailSmallBodyBytes,
+		caller: func(r *mailapi.FeedRequest) mailapi.Caller { return r.Caller },
+		call: func(ctx context.Context, svc MailService, id mailsvc.Identity, r mailapi.FeedRequest) (mailapi.Feed, error) {
+			return svc.Feed(ctx, id, r)
+		},
+	}.handler(s))
+	mux.HandleFunc("POST /v1/mail/item", mailRoute[mailapi.ItemRequest, mailapi.FeedItem]{
+		limit:  mailSmallBodyBytes,
+		caller: func(r *mailapi.ItemRequest) mailapi.Caller { return r.Caller },
+		call: func(ctx context.Context, svc MailService, id mailsvc.Identity, r mailapi.ItemRequest) (mailapi.FeedItem, error) {
+			return svc.Item(ctx, id, r)
+		},
+	}.handler(s))
+	mux.HandleFunc("POST /v1/mail/withdraw", mailRoute[mailapi.WithdrawRequest, mailapi.Sent]{
+		limit:  mailSmallBodyBytes,
+		caller: func(r *mailapi.WithdrawRequest) mailapi.Caller { return r.Caller },
+		call: func(ctx context.Context, svc MailService, id mailsvc.Identity, r mailapi.WithdrawRequest) (mailapi.Sent, error) {
+			return svc.Withdraw(ctx, id, r)
 		},
 	}.handler(s))
 }

@@ -31,6 +31,7 @@ ws machine publish [--repo <REPO>] [--force] <NAME>
 ws machine send <parent|WORKSPACE> [--kind instruction|note|cancel|answer] [--subject <S>] [--file <PATH> | --file - | <TEXT>] [--data <PATH>|-] [--reply-to <ID>] [--idempotency-key <K>]
 ws machine ask <parent|WORKSPACE> [--subject <S>] [--option <O>]... [--expires <DUR>] [--wait <DUR>] [--file <PATH> | --file - | <TEXT>] [--data <PATH>|-]
 ws machine reply <MESSAGE-ID> [--file <PATH> | --file - | <TEXT>] [--data <PATH>|-] [--allow | --deny] [--idempotency-key <K>]
+ws machine withdraw <ID>
 ws machine inbox [--from <WS>] [--child <WS>] [--kind <K>]... [--open] [--all] [--id <ID>] [--thread <ID>] [--since-seq <N>] [--limit <N>] [--wait <DUR>] [--no-mark-read]
 ws machine progress set [--name <name>] [--total <n>] [--done <n>] [--note <text>]
 ws machine progress step [--by <n>] [--note <text>]
@@ -604,7 +605,8 @@ $ ws machine memory set --expect-rev 3 seen "#412 #415 #418"
 Messages between your workspace and its parent, ancestors and descendants (agent-comms design §4, §8.1; the guides `ws llm machine send`, `ask`, `reply` and `inbox` have every flag and error). The mailbox is one log per tree; `ws` writes `from` itself, and a sibling, a cousin or another tree is `not_in_tree`.
 
 - `send <parent|WORKSPACE> TEXT`: an `instruction` down, a `note` up (`--kind` also `cancel` and `answer`). Returns the stored message with `state: "queued"`.
-- `ask <parent|WORKSPACE> TEXT`: a `question`; `--wait DUR` (at most `9m30s`) blocks for the answer, and prints `answer: null, timed_out: true` when it does not come. At most 5 questions may be open.
+- `ask <parent|WORKSPACE> TEXT`: a `question`; `--wait DUR` (at most `9m30s`) blocks for the answer, and prints `answer: null, timed_out: true` when it does not come. `--wait` without a duration blocks until there is an answer, or the question is closed (`closed`: `withdrawn` or `expired`); if the daemon goes away it is started again and tried for up to 10 minutes. At most 5 questions may be open.
+- `withdraw <ID>`: withdraws an open question you asked, so that it takes no answer (`already_answered` if it has one; `not_a_question` if there is nothing to withdraw).
 - `reply <ID> TEXT`: answers a question sent to you, once (`already_answered`); `--allow`/`--deny` decide an `approval_request`.
 - `inbox`: your unread messages, marked read; `--open`, `--all`, `--child <descendant>`, `--since-seq`, `--wait DUR` (at most `60m`).
 
@@ -880,7 +882,7 @@ without the publish-specific ones.
 | `spawn --runner ws`: the endpoint isn't in `config.toml` | `endpoint_unknown` | 3 |
 | `spawn --runner ws`: the endpoint is unreachable, or the model has no tools | `endpoint_unreachable`, `model_without_tools` | 1 |
 | `spawn --runner ws`: the model isn't served by the endpoint | `model_not_served` | 3 |
-| `send`, `ask`, `reply`, `inbox`: the ws daemon, which owns the mail, is not running: nothing was stored (`inbox` read nothing). Ask the person to start it, then retry; with `details.idempotency_key` the message may have been stored: run `ws machine inbox --all` | `daemon_unavailable` | 1 |
+| `send`, `ask`, `reply`, `inbox`, `withdraw`: the ws daemon, which owns the mail, is not running: nothing was stored (`inbox` read nothing). Ask the person to start it, then retry; with `details.idempotency_key` the message may have been stored: run `ws machine inbox --all` | `daemon_unavailable` | 1 |
 | `spawn --runner ws`: no daemon answers, or the runner didn't write its status within 10 s | `daemon_unavailable`, `runner_failed` | 1 |
 | Workspace not found; for `wait`, also not a gone child with a result; a removed remote child whose copy lacks the caller as an ancestor (deliberately not `not_descendant`, which a live one gets, so another tree's removed child isn't confirmed) | `workspace_not_found` | 3 |
 | `rm` or `wait` of a workspace that isn't the caller's descendant | `not_descendant` | 4 |

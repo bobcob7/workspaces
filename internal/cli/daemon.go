@@ -84,7 +84,14 @@ func (a *App) runDaemonRun(ctx context.Context, origin string) error {
 	sessions := claudehost.NewManager(a.headlessFactory(&cfg, store, log), 0)
 	sup := daemon.NewSupervisor(cfg, proc.Reader{}, daemon.OSStarter{}, sessions, log)
 	svc := a.mailService(store, sup, sessions, log)
-	err = daemon.Serve(daemon.WithVersion(ctx, a.version), paths, origin, sup, a.daemonEnvironments(log, &localMail{workspaces: a.workspaces, service: svc, store: store, now: a.now}), log, daemon.WithMail(svc))
+	// The typist starts only once this daemon holds the lock, so a second
+	// daemon never types.
+	typist := mailsvc.NewTypist(store, a.daemonTree(log), sessionTyper{app: a}, time.Now, log)
+	options := []daemon.ServeOption{daemon.WithMail(svc), daemon.WithPending(typist.Pending), daemon.WithBackground(typist.Run)}
+	if a.daemonIdle > 0 {
+		options = append(options, daemon.WithIdleLimit(a.daemonIdle))
+	}
+	err = daemon.Serve(daemon.WithVersion(ctx, a.version), paths, origin, sup, a.daemonEnvironments(log, &localMail{workspaces: a.workspaces, service: svc, store: store, now: a.now}), log, options...)
 	// A daemon that ends by a signal or the idle limit ends its headless
 	// sessions too; a stop request has already done it, and this is then a no-op.
 	sessions.Shutdown(context.WithoutCancel(ctx))
@@ -135,7 +142,13 @@ func (a *App) headlessFactory(cfg *daemon.SupervisorConfig, store mail.Store, lo
 // from the records; delivery woken and a cancel's interrupt through the
 // supervisor, a parent's decision handed to the session in process.
 func (a *App) mailService(store *mailsvc.NotifyingStore, sup *daemon.Supervisor, sessions *claudehost.Manager, log *slog.Logger) *mailsvc.Service {
-	tree := mailTree{
+	return mailsvc.New(store, a.daemonTree(log), sup, time.Now,
+		mailsvc.WithInterrupter(sup), mailsvc.WithApprover(sessions), mailsvc.WithLogger(log))
+}
+
+// daemonTree is the workspace tree the daemon's mail service and typist ask.
+func (a *App) daemonTree(log *slog.Logger) mailTree {
+	return mailTree{
 		workspaces: a.workspaces, state: a.paths.State, log: log,
 		self: func() envscope.Ref {
 			if ref, err := a.selfRef(); err == nil {
@@ -144,8 +157,6 @@ func (a *App) mailService(store *mailsvc.NotifyingStore, sup *daemon.Supervisor,
 			return localRef()
 		},
 	}
-	return mailsvc.New(store, tree, sup, time.Now,
-		mailsvc.WithInterrupter(sup), mailsvc.WithApprover(sessions), mailsvc.WithLogger(log))
 }
 
 // supervisorConfig is the daemon's supervisor settings for this config

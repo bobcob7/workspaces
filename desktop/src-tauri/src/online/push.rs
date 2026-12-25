@@ -256,12 +256,20 @@ fn event_payload(event: &Event, notice: Notice) -> PushPayload {
         Attention::Blocked | Attention::RunNeedsAttention => "loop",
         _ => "needsInput",
     };
+    let tag = match &event.item {
+        Some(item) => format!("item:{item}"),
+        None => format!("{kind}:{}", event.key),
+    };
     PushPayload {
         title: notice.title,
         body: notice.body,
-        tag: format!("{kind}:{}", event.key),
-        key: Some(event.key.clone()),
-        url: format!("/?agent={}", percent_encode(&event.key)),
+        tag,
+        key: Some(event.key.clone()).filter(|key| !key.is_empty()),
+        url: if event.key.is_empty() {
+            "/".to_string()
+        } else {
+            format!("/?agent={}", percent_encode(&event.key))
+        },
     }
 }
 
@@ -414,6 +422,7 @@ mod tests {
             name: key.to_string(),
             snippet: String::new(),
             attention,
+            item: None,
         }
     }
 

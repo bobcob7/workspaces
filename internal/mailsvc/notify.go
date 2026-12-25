@@ -16,6 +16,8 @@ type NotifyingStore struct {
 
 	mu    sync.Mutex
 	waits map[string]chan struct{}
+	// any is closed at the next write to any root; nil when nobody asked.
+	any chan struct{}
 	// awaiting counts the blocked ask --wait calls per root and question id.
 	awaiting map[string]int
 }
@@ -41,13 +43,28 @@ func (n *NotifyingStore) Changed(root string) <-chan struct{} {
 	return ch
 }
 
-// broadcast wakes everyone waiting on root.
+// ChangedAny is Changed for every root: the channel is closed at the next
+// successful write to any mailbox.
+func (n *NotifyingStore) ChangedAny() <-chan struct{} {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.any == nil {
+		n.any = make(chan struct{})
+	}
+	return n.any
+}
+
+// broadcast wakes everyone waiting on root, or on any root.
 func (n *NotifyingStore) broadcast(root string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if ch, ok := n.waits[root]; ok {
 		close(ch)
 		delete(n.waits, root)
+	}
+	if n.any != nil {
+		close(n.any)
+		n.any = nil
 	}
 }
 

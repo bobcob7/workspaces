@@ -2249,14 +2249,23 @@ var _ MailService = &MailServiceMock{}
 //			CountFunc: func(ctx context.Context, c mailsvc.Identity, r mailapi.InboxRequest) (mailapi.Counts, error) {
 //				panic("mock out the Count method")
 //			},
+//			FeedFunc: func(ctx context.Context, c mailsvc.Identity, r mailapi.FeedRequest) (mailapi.Feed, error) {
+//				panic("mock out the Feed method")
+//			},
 //			InboxFunc: func(ctx context.Context, c mailsvc.Identity, r mailapi.InboxRequest) (mailapi.Inbox, error) {
 //				panic("mock out the Inbox method")
+//			},
+//			ItemFunc: func(ctx context.Context, c mailsvc.Identity, r mailapi.ItemRequest) (mailapi.FeedItem, error) {
+//				panic("mock out the Item method")
 //			},
 //			ReceiptFunc: func(ctx context.Context, c mailsvc.Identity, r mailapi.ReceiptRequest) (int, error) {
 //				panic("mock out the Receipt method")
 //			},
 //			ReplyFunc: func(ctx context.Context, c mailsvc.Identity, r mailapi.ReplyRequest) (mailapi.Sent, error) {
 //				panic("mock out the Reply method")
+//			},
+//			ReportFunc: func(ctx context.Context, c mailsvc.Identity, r mailapi.ReportRequest) (mailapi.Sent, error) {
+//				panic("mock out the Report method")
 //			},
 //			SendFunc: func(ctx context.Context, c mailsvc.Identity, r mailapi.SendRequest) (mailapi.Sent, error) {
 //				panic("mock out the Send method")
@@ -2266,6 +2275,9 @@ var _ MailService = &MailServiceMock{}
 //			},
 //			WatchFunc: func(ctx context.Context, c mailsvc.Identity, r mailapi.WatchRequest) (mailapi.Watched, error) {
 //				panic("mock out the Watch method")
+//			},
+//			WithdrawFunc: func(ctx context.Context, c mailsvc.Identity, r mailapi.WithdrawRequest) (mailapi.Sent, error) {
+//				panic("mock out the Withdraw method")
 //			},
 //		}
 //
@@ -2286,14 +2298,23 @@ type MailServiceMock struct {
 	// CountFunc mocks the Count method.
 	CountFunc func(ctx context.Context, c mailsvc.Identity, r mailapi.InboxRequest) (mailapi.Counts, error)
 
+	// FeedFunc mocks the Feed method.
+	FeedFunc func(ctx context.Context, c mailsvc.Identity, r mailapi.FeedRequest) (mailapi.Feed, error)
+
 	// InboxFunc mocks the Inbox method.
 	InboxFunc func(ctx context.Context, c mailsvc.Identity, r mailapi.InboxRequest) (mailapi.Inbox, error)
+
+	// ItemFunc mocks the Item method.
+	ItemFunc func(ctx context.Context, c mailsvc.Identity, r mailapi.ItemRequest) (mailapi.FeedItem, error)
 
 	// ReceiptFunc mocks the Receipt method.
 	ReceiptFunc func(ctx context.Context, c mailsvc.Identity, r mailapi.ReceiptRequest) (int, error)
 
 	// ReplyFunc mocks the Reply method.
 	ReplyFunc func(ctx context.Context, c mailsvc.Identity, r mailapi.ReplyRequest) (mailapi.Sent, error)
+
+	// ReportFunc mocks the Report method.
+	ReportFunc func(ctx context.Context, c mailsvc.Identity, r mailapi.ReportRequest) (mailapi.Sent, error)
 
 	// SendFunc mocks the Send method.
 	SendFunc func(ctx context.Context, c mailsvc.Identity, r mailapi.SendRequest) (mailapi.Sent, error)
@@ -2303,6 +2324,9 @@ type MailServiceMock struct {
 
 	// WatchFunc mocks the Watch method.
 	WatchFunc func(ctx context.Context, c mailsvc.Identity, r mailapi.WatchRequest) (mailapi.Watched, error)
+
+	// WithdrawFunc mocks the Withdraw method.
+	WithdrawFunc func(ctx context.Context, c mailsvc.Identity, r mailapi.WithdrawRequest) (mailapi.Sent, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -2342,6 +2366,15 @@ type MailServiceMock struct {
 			// R is the r argument value.
 			R mailapi.InboxRequest
 		}
+		// Feed holds details about calls to the Feed method.
+		Feed []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// C is the c argument value.
+			C mailsvc.Identity
+			// R is the r argument value.
+			R mailapi.FeedRequest
+		}
 		// Inbox holds details about calls to the Inbox method.
 		Inbox []struct {
 			// Ctx is the ctx argument value.
@@ -2350,6 +2383,15 @@ type MailServiceMock struct {
 			C mailsvc.Identity
 			// R is the r argument value.
 			R mailapi.InboxRequest
+		}
+		// Item holds details about calls to the Item method.
+		Item []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// C is the c argument value.
+			C mailsvc.Identity
+			// R is the r argument value.
+			R mailapi.ItemRequest
 		}
 		// Receipt holds details about calls to the Receipt method.
 		Receipt []struct {
@@ -2368,6 +2410,15 @@ type MailServiceMock struct {
 			C mailsvc.Identity
 			// R is the r argument value.
 			R mailapi.ReplyRequest
+		}
+		// Report holds details about calls to the Report method.
+		Report []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// C is the c argument value.
+			C mailsvc.Identity
+			// R is the r argument value.
+			R mailapi.ReportRequest
 		}
 		// Send holds details about calls to the Send method.
 		Send []struct {
@@ -2396,17 +2447,30 @@ type MailServiceMock struct {
 			// R is the r argument value.
 			R mailapi.WatchRequest
 		}
+		// Withdraw holds details about calls to the Withdraw method.
+		Withdraw []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// C is the c argument value.
+			C mailsvc.Identity
+			// R is the r argument value.
+			R mailapi.WithdrawRequest
+		}
 	}
 	lockAppendRemote sync.RWMutex
 	lockAsk          sync.RWMutex
 	lockCancel       sync.RWMutex
 	lockCount        sync.RWMutex
+	lockFeed         sync.RWMutex
 	lockInbox        sync.RWMutex
+	lockItem         sync.RWMutex
 	lockReceipt      sync.RWMutex
 	lockReply        sync.RWMutex
+	lockReport       sync.RWMutex
 	lockSend         sync.RWMutex
 	lockWait         sync.RWMutex
 	lockWatch        sync.RWMutex
+	lockWithdraw     sync.RWMutex
 }
 
 // AppendRemote calls AppendRemoteFunc.
@@ -2569,6 +2633,46 @@ func (mock *MailServiceMock) CountCalls() []struct {
 	return calls
 }
 
+// Feed calls FeedFunc.
+func (mock *MailServiceMock) Feed(ctx context.Context, c mailsvc.Identity, r mailapi.FeedRequest) (mailapi.Feed, error) {
+	if mock.FeedFunc == nil {
+		panic("MailServiceMock.FeedFunc: method is nil but MailService.Feed was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		C   mailsvc.Identity
+		R   mailapi.FeedRequest
+	}{
+		Ctx: ctx,
+		C:   c,
+		R:   r,
+	}
+	mock.lockFeed.Lock()
+	mock.calls.Feed = append(mock.calls.Feed, callInfo)
+	mock.lockFeed.Unlock()
+	return mock.FeedFunc(ctx, c, r)
+}
+
+// FeedCalls gets all the calls that were made to Feed.
+// Check the length with:
+//
+//	len(mockedMailService.FeedCalls())
+func (mock *MailServiceMock) FeedCalls() []struct {
+	Ctx context.Context
+	C   mailsvc.Identity
+	R   mailapi.FeedRequest
+} {
+	var calls []struct {
+		Ctx context.Context
+		C   mailsvc.Identity
+		R   mailapi.FeedRequest
+	}
+	mock.lockFeed.RLock()
+	calls = mock.calls.Feed
+	mock.lockFeed.RUnlock()
+	return calls
+}
+
 // Inbox calls InboxFunc.
 func (mock *MailServiceMock) Inbox(ctx context.Context, c mailsvc.Identity, r mailapi.InboxRequest) (mailapi.Inbox, error) {
 	if mock.InboxFunc == nil {
@@ -2606,6 +2710,46 @@ func (mock *MailServiceMock) InboxCalls() []struct {
 	mock.lockInbox.RLock()
 	calls = mock.calls.Inbox
 	mock.lockInbox.RUnlock()
+	return calls
+}
+
+// Item calls ItemFunc.
+func (mock *MailServiceMock) Item(ctx context.Context, c mailsvc.Identity, r mailapi.ItemRequest) (mailapi.FeedItem, error) {
+	if mock.ItemFunc == nil {
+		panic("MailServiceMock.ItemFunc: method is nil but MailService.Item was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		C   mailsvc.Identity
+		R   mailapi.ItemRequest
+	}{
+		Ctx: ctx,
+		C:   c,
+		R:   r,
+	}
+	mock.lockItem.Lock()
+	mock.calls.Item = append(mock.calls.Item, callInfo)
+	mock.lockItem.Unlock()
+	return mock.ItemFunc(ctx, c, r)
+}
+
+// ItemCalls gets all the calls that were made to Item.
+// Check the length with:
+//
+//	len(mockedMailService.ItemCalls())
+func (mock *MailServiceMock) ItemCalls() []struct {
+	Ctx context.Context
+	C   mailsvc.Identity
+	R   mailapi.ItemRequest
+} {
+	var calls []struct {
+		Ctx context.Context
+		C   mailsvc.Identity
+		R   mailapi.ItemRequest
+	}
+	mock.lockItem.RLock()
+	calls = mock.calls.Item
+	mock.lockItem.RUnlock()
 	return calls
 }
 
@@ -2686,6 +2830,46 @@ func (mock *MailServiceMock) ReplyCalls() []struct {
 	mock.lockReply.RLock()
 	calls = mock.calls.Reply
 	mock.lockReply.RUnlock()
+	return calls
+}
+
+// Report calls ReportFunc.
+func (mock *MailServiceMock) Report(ctx context.Context, c mailsvc.Identity, r mailapi.ReportRequest) (mailapi.Sent, error) {
+	if mock.ReportFunc == nil {
+		panic("MailServiceMock.ReportFunc: method is nil but MailService.Report was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		C   mailsvc.Identity
+		R   mailapi.ReportRequest
+	}{
+		Ctx: ctx,
+		C:   c,
+		R:   r,
+	}
+	mock.lockReport.Lock()
+	mock.calls.Report = append(mock.calls.Report, callInfo)
+	mock.lockReport.Unlock()
+	return mock.ReportFunc(ctx, c, r)
+}
+
+// ReportCalls gets all the calls that were made to Report.
+// Check the length with:
+//
+//	len(mockedMailService.ReportCalls())
+func (mock *MailServiceMock) ReportCalls() []struct {
+	Ctx context.Context
+	C   mailsvc.Identity
+	R   mailapi.ReportRequest
+} {
+	var calls []struct {
+		Ctx context.Context
+		C   mailsvc.Identity
+		R   mailapi.ReportRequest
+	}
+	mock.lockReport.RLock()
+	calls = mock.calls.Report
+	mock.lockReport.RUnlock()
 	return calls
 }
 
@@ -2806,5 +2990,45 @@ func (mock *MailServiceMock) WatchCalls() []struct {
 	mock.lockWatch.RLock()
 	calls = mock.calls.Watch
 	mock.lockWatch.RUnlock()
+	return calls
+}
+
+// Withdraw calls WithdrawFunc.
+func (mock *MailServiceMock) Withdraw(ctx context.Context, c mailsvc.Identity, r mailapi.WithdrawRequest) (mailapi.Sent, error) {
+	if mock.WithdrawFunc == nil {
+		panic("MailServiceMock.WithdrawFunc: method is nil but MailService.Withdraw was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		C   mailsvc.Identity
+		R   mailapi.WithdrawRequest
+	}{
+		Ctx: ctx,
+		C:   c,
+		R:   r,
+	}
+	mock.lockWithdraw.Lock()
+	mock.calls.Withdraw = append(mock.calls.Withdraw, callInfo)
+	mock.lockWithdraw.Unlock()
+	return mock.WithdrawFunc(ctx, c, r)
+}
+
+// WithdrawCalls gets all the calls that were made to Withdraw.
+// Check the length with:
+//
+//	len(mockedMailService.WithdrawCalls())
+func (mock *MailServiceMock) WithdrawCalls() []struct {
+	Ctx context.Context
+	C   mailsvc.Identity
+	R   mailapi.WithdrawRequest
+} {
+	var calls []struct {
+		Ctx context.Context
+		C   mailsvc.Identity
+		R   mailapi.WithdrawRequest
+	}
+	mock.lockWithdraw.RLock()
+	calls = mock.calls.Withdraw
+	mock.lockWithdraw.RUnlock()
 	return calls
 }

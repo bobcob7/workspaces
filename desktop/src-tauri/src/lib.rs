@@ -14,6 +14,7 @@ mod commands;
 mod daemon_host;
 mod env;
 mod environments;
+mod feed;
 mod host;
 mod ipc;
 mod jobs;
@@ -101,6 +102,16 @@ pub fn run() {
             app.manage(state);
             tray::menu::create(app.handle())?;
             tauri::async_runtime::spawn(tray::watcher::watch_forever(app.handle().clone()));
+            let seen = app.path().app_data_dir().ok();
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(feed::watch_forever(
+                app.state::<AppState>().runner.clone(),
+                seen.map(|dir| dir.join(feed::FILE_NAME)),
+                move |feed, events| {
+                    tray::publish_feed(&handle, feed, events);
+                    true
+                },
+            ));
             Ok(())
         })
         .on_window_event(|window, event| {

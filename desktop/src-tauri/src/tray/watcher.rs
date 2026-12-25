@@ -7,6 +7,7 @@ use super::attention::{
 use super::view::TrayView;
 #[cfg(feature = "desktop")]
 use crate::commands::AppState;
+use crate::feed::{self, Feed};
 use crate::mail::MailBatch;
 use crate::model::Entry;
 use crate::reviews::store::NotificationSettings;
@@ -51,6 +52,8 @@ struct Inner {
     last_entries: Vec<Entry>,
     last_observed_ms: Option<i64>,
     last_view: Option<TrayView>,
+    /// The workspaces with an open question in the last feed.
+    asking: BTreeSet<String>,
 }
 
 impl Watcher {
@@ -66,12 +69,25 @@ impl Watcher {
         }
         let (loop_snapshot, loop_events) =
             attention::loop_step(&inner.loop_snapshot, entries, now_ms);
+        // The question has its own alert, so these would be a second one. A
+        // prompt or dialog is something else to act on.
+        events.retain(|event| {
+            !matches!(event.attention, Attention::NeedsInput | Attention::Done)
+                || !inner.asking.contains(&event.key)
+                || entries.iter().any(|e| e.key == event.key && e.prompting)
+        });
         inner.snapshot = snapshot;
         inner.loop_snapshot = loop_snapshot;
         inner.last_observed_ms = Some(now_ms);
         inner.last_entries = entries.to_vec();
         events.extend(loop_events);
         Observed { candidates, events }
+    }
+
+    /// Takes an answer of the feed: remembers who is asking.
+    pub fn observe_feed(&self, feed: &Feed) {
+        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        inner.asking = feed::asking(feed);
     }
 
     /// The events for a batch of `ws message watch` (design §7.3): the batch
@@ -129,9 +145,9 @@ impl Watcher {
     }
 }
 
-/// The events the settings allow: NeedsInput, and loop runs that are Blocked
-/// or RunNeedsAttention, when `enabled && needs_input`; Done when
-/// `enabled && done`; in order.
+/// The events the settings allow, when `enabled`: Done and a message to the
+/// person under `done` (design decision 10), everything else but Busy under
+/// `needs_input`; in order.
 pub fn wanted(events: &[Event], settings: &NotificationSettings) -> Vec<Event> {
     if !settings.enabled {
         return Vec::new();
@@ -139,10 +155,16 @@ pub fn wanted(events: &[Event], settings: &NotificationSettings) -> Vec<Event> {
     events
         .iter()
         .filter(|event| match event.attention {
-            Attention::NeedsInput | Attention::Blocked | Attention::RunNeedsAttention => {
-                settings.needs_input
-            }
-            Attention::Done => settings.done,
+            Attention::NeedsInput
+            | Attention::Blocked
+            | Attention::RunNeedsAttention
+            | Attention::Asks
+            | Attention::ChildAsks
+            | Attention::LoopItem
+            | Attention::ActionBlocked
+            | Attention::Untrusted
+            | Attention::FeedUnreadable => settings.needs_input,
+            Attention::Done | Attention::Told => settings.done,
             Attention::Busy => false,
         })
         .cloned()
@@ -182,18 +204,26 @@ pub async fn watch_forever(app: AppHandle) {
 #[cfg(feature = "desktop")]
 const WATCH_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// Starts one `mail_watch` loop for each tracked workspace that has none, and
+/// The (workspace, environment) pairs that need a watch of their own: those on
+/// other machines. The feed covers this one.
+#[cfg(any(feature = "desktop", test))]
+fn mail_targets(entries: &[Entry]) -> Vec<(String, String)> {
+    entries
+        .iter()
+        .filter_map(|entry| {
+            let workspace = entry.workspace_id.clone()?;
+            let environment = crate::pty::remote_env(Some(entry.environment.as_str()))?;
+            Some((workspace, environment.to_string()))
+        })
+        .collect()
+}
+
+/// Starts one `mail_watch` loop for each tracked remote workspace that has none, and
 /// feeds each batch to the attention step. A loop that fails (the daemon is
 /// down) is released and started again by a later listing.
 #[cfg(feature = "desktop")]
 fn spawn_mail_watches(app: &AppHandle, state: &AppState, entries: &[Entry]) {
-    for entry in entries {
-        let Some(workspace) = entry.workspace_id.clone() else {
-            continue;
-        };
-        let environment = crate::pty::remote_env(Some(entry.environment.as_str()))
-            .unwrap_or_default()
-            .to_string();
+    for (workspace, environment) in mail_targets(entries) {
         if !state.watcher.claim_watch(&workspace, &environment) {
             continue;
         }
@@ -269,6 +299,7 @@ mod tests {
             name: key.to_string(),
             snippet: String::new(),
             attention,
+            item: None,
         }
     }
 
@@ -588,6 +619,46 @@ mod tests {
     }
 
     #[test]
+    fn local_workspaces_get_no_mail_watch_of_their_own() {
+        let mut entries: Vec<Entry> = (0..10)
+            .map(|i| entry(&format!("w{i}"), Status::Working))
+            .collect();
+        assert!(mail_targets(&entries).is_empty());
+        entries.push(remote(Status::Working, true, false));
+        assert_eq!(
+            mail_targets(&entries),
+            [("env:linux-server:a".to_string(), "linux-server".to_string())]
+        );
+    }
+
+    #[test]
+    fn an_open_question_drops_the_listings_needs_input_and_done() {
+        for status in [Status::NeedsInput, Status::Done] {
+            let watcher = Watcher::default();
+            let question = crate::feed::FeedItem {
+                workspace: "a".to_string(),
+                kind: "question".to_string(),
+                open: true,
+                ..Default::default()
+            };
+            let feed = Feed {
+                version: String::new(),
+                items: vec![question],
+            };
+            watcher.observe_feed(&feed);
+            let now = [entry("a", status), entry("b", status)];
+            watcher.observe(
+                &[entry("a", Status::Working), entry("b", Status::Working)],
+                0,
+            );
+            watcher.observe(&now, 4_000);
+            let events = watcher.observe(&now, 8_000).events;
+            assert_eq!(events.len(), 1, "{events:?}");
+            assert_eq!(events[0].key, "b");
+        }
+    }
+
+    #[test]
     fn claim_watch_is_granted_once_per_workspace_and_environment() {
         let watcher = Watcher::default();
         assert!(watcher.claim_watch("w1", ""));
@@ -625,6 +696,61 @@ mod tests {
             vec![event("a", Attention::NeedsInput)]
         );
         assert!(wanted(&events, &settings(false, true, true)).is_empty());
+    }
+
+    #[test]
+    fn wanted_puts_each_feed_event_under_its_setting() {
+        let under_needs_input = [
+            Attention::Asks,
+            Attention::ChildAsks,
+            Attention::LoopItem,
+            Attention::ActionBlocked,
+            Attention::Untrusted,
+            Attention::FeedUnreadable,
+        ];
+        let cases = under_needs_input
+            .map(|a| (a, true))
+            .into_iter()
+            .chain([(Attention::Told, false)]);
+        for (attention, needs_input) in cases {
+            let events = [event("a", attention)];
+            let got = |s| !wanted(&events, &s).is_empty();
+            assert_eq!(
+                got(settings(true, true, false)),
+                needs_input,
+                "{attention:?}"
+            );
+            assert_eq!(
+                got(settings(true, false, true)),
+                !needs_input,
+                "{attention:?}"
+            );
+            assert!(!got(settings(false, true, true)), "{attention:?}");
+        }
+    }
+
+    #[test]
+    fn a_prompt_alerts_while_a_question_is_open_and_a_quiet_one_hides_nothing() {
+        for (quiet, prompting) in [(false, true), (true, false)] {
+            let watcher = Watcher::default();
+            let question = crate::feed::FeedItem {
+                workspace: "a".to_string(),
+                kind: "question".to_string(),
+                open: true,
+                quiet,
+                ..Default::default()
+            };
+            watcher.observe_feed(&Feed {
+                version: String::new(),
+                items: vec![question],
+            });
+            let mut waiting = entry("a", Status::NeedsInput);
+            waiting.prompting = prompting;
+            watcher.observe(&[entry("a", Status::Working)], 0);
+            watcher.observe(std::slice::from_ref(&waiting), 4_000);
+            let events = watcher.observe(&[waiting], 8_000).events;
+            assert_eq!(events, vec![event("a", Attention::NeedsInput)], "{quiet}");
+        }
     }
 
     #[test]

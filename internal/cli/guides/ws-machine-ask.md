@@ -1,7 +1,7 @@
 # ws machine ask
 
 ```
-ws machine ask <parent|WORKSPACE> [--subject <S>] [--option <O>]... [--expires <DUR>] [--wait <DUR>] [--file <path> | --file - | <TEXT>] [--data <path> | --data -] [--idempotency-key <K>]
+ws machine ask <parent|WORKSPACE> [--subject <S>] [--option <O>]... [--expires <DUR>] [--wait[=<DUR>]] [--file <path> | --file - | <TEXT>] [--data <path> | --data -] [--idempotency-key <K>]
 ```
 
 Asks your parent or a descendant a question and prints it. Without
@@ -10,8 +10,11 @@ Asks your parent or a descendant a question and prints it. Without
 ## When to use it
 
 - When you are blocked on a decision only your parent (or a child) can make.
-  Prefer `--wait` for a short wait; for a long one, carry on and read
-  `ws machine inbox --open` later.
+  `--wait` without a duration blocks until the question has an answer or is
+  closed: run it as a background command. `--wait <DUR>` suits a short wait.
+  To carry on instead, leave `--wait` out and read `ws machine inbox` later.
+- Withdraw a question you no longer need answered with
+  `ws machine withdraw <ID>`.
 - You may have at most 5 open questions at a time (`too_many_open`).
 
 ## Flags
@@ -21,6 +24,7 @@ Asks your parent or a descendant a question and prints it. Without
 | `--subject <S>` | One line, up to 200 characters |
 | `--option <O>` | An answer you expect; repeatable, up to 10 of up to 100 characters. Free text is still accepted |
 | `--expires <DUR>` | The question expires after this long and no longer counts as open. Default: never |
+| `--wait` | Block until the question has an answer, or is withdrawn or expires. Run it as a background command |
 | `--wait <DUR>` | Block until an answer arrives or `DUR` passes, at most `9m30s` (the Bash tool's ceiling). Default: return at once |
 | `--file <path>` | Read the text from a file; `--file -` reads stdin |
 | `--data <path>` | Attach JSON up to 64 KiB; `-` reads stdin |
@@ -42,6 +46,12 @@ With `--wait`, `answer` is the answering message (the shape of an `inbox`
 item), or `null` with `"timed_out": true` when `DUR` passed first; a
 timeout exits 0. Without `--wait` `answer` is `null`.
 
+A question that takes no answer any more ends the wait with `"closed"`:
+`"withdrawn"` or `"expired"`, and exit 0. Ctrl-C ends the wait, and the
+question stays open. Without a duration, a daemon that goes away is started
+again and tried for up to 10 minutes before `daemon_unavailable`; the
+question stays stored.
+
 ## Exit codes
 
 | Situation | Error code | Exit |
@@ -61,5 +71,6 @@ timeout exits 0. Without `--wait` `answer` is `null`.
 
 ```console
 $ ws machine ask parent --option v1 --option v2 --wait 5m "Which endpoint, v1 or v2?"
+$ ws machine ask parent --wait "May I drop the old table?"
 $ ws machine ask parent --subject "Schema" --expires 2h --file question.md
 ```

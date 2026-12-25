@@ -23,6 +23,19 @@ type fakeTree struct {
 	parents  map[string]string // child -> parent; roots are absent values ""
 	envs     map[string]string
 	granters map[string][2]string // root -> {workspace, environment}
+	loops    map[string]bool
+	hidden   map[string]bool
+	// snapshots counts Snapshot calls; snapshotErr, when set, fails them.
+	snapshots   int
+	snapshotErr error
+}
+
+func (f *fakeTree) Snapshot() (TreeView, error) {
+	f.snapshots++
+	if f.snapshotErr != nil {
+		return nil, f.snapshotErr
+	}
+	return f, nil
 }
 
 // newTree: boss > kid > grand; boss > kid2 > cousin; other (another tree).
@@ -63,6 +76,24 @@ func (f *fakeTree) Relation(from, to string) (string, bool) {
 	return "", false
 }
 
+func (f *fakeTree) Roots() []string {
+	var out []string
+	for id, parent := range f.parents {
+		if parent == "" && f.envs[id] == "" {
+			out = append(out, id)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (f *fakeTree) LoopRun(id string) bool { return f.loops[id] }
+
+func (f *fakeTree) Describe(id string) (WorkspaceInfo, bool) {
+	parent, ok := f.parents[id]
+	return WorkspaceInfo{Name: id, Parent: parent, Hidden: f.hidden[id]}, ok
+}
+
 func (f *fakeTree) Environment(id string) string { return f.envs[id] }
 
 func (f *fakeTree) Granter(root string) (string, string, bool) {
@@ -84,6 +115,8 @@ type memStore struct {
 	queryRoots  []string
 	// appendErr, when set, is what Append returns instead of storing.
 	appendErr error
+	// now, when set, is the time of an Append; else testNow.
+	now func() time.Time
 }
 
 func (s *memStore) append(_ context.Context, root string, m mail.Message) (mail.Message, error) { //nolint:gocritic // hugeParam: the signature of mail.Store.
@@ -108,6 +141,9 @@ func (s *memStore) append(_ context.Context, root string, m mail.Message) (mail.
 		m.Thread = m.ID
 	}
 	m.V, m.CreatedAt = mail.Version, testNow
+	if s.now != nil {
+		m.CreatedAt = s.now()
+	}
 	s.appends = append(s.appends, m)
 	s.appendRoots = append(s.appendRoots, root)
 	if root != "" {
@@ -119,7 +155,7 @@ func (s *memStore) append(_ context.Context, root string, m mail.Message) (mail.
 	if m.ReplyTo != "" && (m.Kind == mail.KindAnswer || m.Kind == mail.KindDecision) {
 		for i := range s.entries {
 			if s.entries[i].ID == m.ReplyTo && s.entries[i].State != mail.StateAnswered {
-				s.entries[i].State, s.entries[i].Answer = mail.StateAnswered, m.ID
+				s.entries[i].State, s.entries[i].Answer, s.entries[i].StateAt = mail.StateAnswered, m.ID, m.CreatedAt
 			}
 		}
 	}
@@ -132,7 +168,7 @@ func (s *memStore) receipt(_ context.Context, _ string, r mail.Receipt) error { 
 	defer s.mu.Unlock()
 	for i := range s.entries {
 		if s.entries[i].ID == r.ID {
-			s.entries[i].State = r.State
+			s.entries[i].State, s.entries[i].StateAt, s.entries[i].Detail = r.State, r.At, r.Detail
 			return nil
 		}
 	}

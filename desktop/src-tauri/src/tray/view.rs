@@ -128,6 +128,35 @@ fn notice(event: &Event) -> Notice {
             title: format!("{} needs attention", event.name),
             body: or_default(&event.snippet, "A loop run stopped without a verdict"),
         },
+        Attention::Asks => Notice {
+            title: format!("{} asks", event.name),
+            body: or_default(&event.snippet, "Waiting for your answer"),
+        },
+        Attention::ChildAsks => Notice {
+            title: format!("{}'s child asks", event.name),
+            body: or_default(&event.snippet, "Waiting for your answer"),
+        },
+        Attention::Told => Notice {
+            title: event.name.clone(),
+            body: or_default(&event.snippet, "Sent you a message"),
+        },
+        Attention::LoopItem => Notice {
+            title: format!("Loop {} is blocked", event.name),
+            body: or_default(&event.snippet, "A loop run is waiting for your answer"),
+        },
+        // Fixed bodies: the item may hold a secret, and a lock screen shows this.
+        Attention::ActionBlocked => Notice {
+            title: format!("{}: action blocked", event.name),
+            body: "Claude Code blocked an action.".to_string(),
+        },
+        Attention::Untrusted => Notice {
+            title: format!("{}: folder not trusted", event.name),
+            body: "Open the app to see why.".to_string(),
+        },
+        Attention::FeedUnreadable => Notice {
+            title: "Inbox alerts are off".to_string(),
+            body: "The app can't read the feed from ws. Update ws or the app.".to_string(),
+        },
         Attention::NeedsInput | Attention::Busy => Notice {
             title: format!("{} needs input", event.name),
             body: or_default(&event.snippet, "Waiting for your answer"),
@@ -177,7 +206,39 @@ mod tests {
             name: name.to_string(),
             snippet: snippet.to_string(),
             attention,
+            item: None,
         }
+    }
+
+    #[test]
+    fn notices_word_each_feed_item() {
+        let text = |attention| {
+            let n = notices(&[event("Fix login", attention, "secret")]).remove(0);
+            (n.title, n.body)
+        };
+        let pair = |title: &str, body: &str| (title.to_string(), body.to_string());
+        assert_eq!(text(Attention::Asks), pair("Fix login asks", "secret"));
+        assert_eq!(
+            text(Attention::ChildAsks),
+            pair("Fix login's child asks", "secret")
+        );
+        assert_eq!(text(Attention::Told), pair("Fix login", "secret"));
+        assert_eq!(text(Attention::FeedUnreadable).0, "Inbox alerts are off");
+        assert_eq!(
+            text(Attention::LoopItem),
+            pair("Loop Fix login is blocked", "secret")
+        );
+        assert_eq!(
+            text(Attention::ActionBlocked),
+            pair(
+                "Fix login: action blocked",
+                "Claude Code blocked an action."
+            )
+        );
+        assert_eq!(
+            text(Attention::Untrusted),
+            pair("Fix login: folder not trusted", "Open the app to see why.")
+        );
     }
 
     #[test]

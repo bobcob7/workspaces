@@ -1,0 +1,16 @@
+package mailapi
+
+// WSData is the data of a message ws wrote to the person (notifications design
+// §7). Every writer marshals it and the feed reads it, so the JSON names are
+// written once. Type is one of ItemLoopBlocked, ItemBlockedAction and
+// ItemUntrusted, and says which other members are set.
+type WSData struct {
+	Type         string `json:"type"`
+	Loop         string `json:"loop,omitzero"`
+	Tool         string `json:"tool,omitzero"`
+	Command      string `json:"command,omitzero"`
+	Reason       string `json:"reason,omitzero"`
+	Allow        bool   `json:"allow,omitzero"`
+	AllowRefused string `json:"allow_refused,omitzero"`
+	Directory    string `json:"directory,omitzero"`
+}

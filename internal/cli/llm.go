@@ -90,7 +90,7 @@ func guideTopicsBeforeReview() []string {
 // messageGuideTopics are the guides of ws message, which follow the env ones
 // and come before the review ones.
 func messageGuideTopics() []string {
-	return []string{"message", "message send", "message list", "message watch", "message reply", "send"}
+	return []string{"message", "message send", "message list", "message watch", "message reply", "message feed", "message item", "message read", "send"}
 }
 
 // guideTopicsFromReview are the review, machine, and llm guides, in ws llm
@@ -136,7 +136,7 @@ func guideTopicsFromReview() []string {
 		"machine send",
 		"machine ask",
 		"machine reply",
-		"machine inbox",
+		"machine inbox", "machine withdraw",
 		"machine progress",
 		"machine progress set",
 		"machine progress step",

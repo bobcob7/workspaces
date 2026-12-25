@@ -159,6 +159,9 @@ pub struct ReviewPr {
 #[derive(Debug, Deserialize)]
 pub struct WsSession {
     pub kind: String,
+    /// Why the agent can't go on by itself, from its `waitingFor`.
+    #[serde(default)]
+    pub blocked: Option<WsBlocked>,
     pub id: Option<String>,
     pub state: String,
     pub stale: Option<bool>,
@@ -174,6 +177,13 @@ pub struct WsSession {
     /// A claude-headless child's own details, absent for any other session.
     #[serde(default)]
     pub claude_headless: Option<ClaudeHeadless>,
+}
+
+/// A session's `blocked` from `ws list`.
+#[derive(Debug, Deserialize)]
+pub struct WsBlocked {
+    /// "approval", "input", "signed_out", "failed" and others.
+    pub reason: String,
 }
 
 /// A claude-headless child's `claude_headless` from `ws list` (ADR 0093).
@@ -349,6 +359,10 @@ pub struct Entry {
     pub scope_parent: Option<ScopeParent>,
     /// The environments the entry may start children on, when wider (ADR 0082).
     pub scope: Option<Vec<ScopeEnv>>,
+    /// A Claude agent is at a permission prompt or another dialog, or is
+    /// signed out: something to act on apart from its questions.
+    #[serde(skip)]
+    pub prompting: bool,
 }
 
 /// A cross-environment child's parent: where it was started from (ADR 0082).
@@ -492,6 +506,12 @@ fn workspace_entry(ws: WsWorkspace, job_for: &dyn Fn(&str) -> Option<JobState>) 
         .as_ref()
         .and_then(|s| s.ws_runner.clone())
         .filter(|_| runner == "ws");
+    let prompting = runner == "claude"
+        && ws
+            .session
+            .as_ref()
+            .and_then(|s| s.blocked.as_ref())
+            .is_some_and(|b| matches!(b.reason.as_str(), "approval" | "input" | "signed_out"));
     let claude_headless = ws
         .session
         .as_ref()
@@ -528,6 +548,7 @@ fn workspace_entry(ws: WsWorkspace, job_for: &dyn Fn(&str) -> Option<JobState>) 
         snapshot_stale,
         scope_parent: scope_parent_of(ws.scope_parent),
         scope: scope_of(ws.scope),
+        prompting,
     }
 }
 
@@ -623,6 +644,7 @@ fn session_entry(agent: &ClaudeAgent, id: &str, job: Option<JobState>, now_ms: i
         snapshot_stale: false,
         scope_parent: None,
         scope: None,
+        prompting: false,
     }
 }
 

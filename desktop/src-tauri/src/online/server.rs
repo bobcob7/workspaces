@@ -7,6 +7,7 @@ use super::push::{self, Pusher, Subscriptions, VapidKeys};
 use super::wire::{ClientMsg, FrameClass, PushPayload, ServerMsg};
 use crate::commands::{self, AppState};
 use crate::daemon_host;
+use crate::feed;
 use crate::loops;
 use crate::model::Entry;
 use crate::pty::{TermEvent, Terminals};
@@ -14,6 +15,7 @@ use crate::reviews::checker::{Checker, Deps};
 use crate::reviews::report;
 use crate::reviews::store::{self, Store};
 use crate::runner::{AppError, Runner};
+use crate::tray::attention::Event;
 use crate::tray::watcher::{wanted, Watcher, WATCH_INTERVAL};
 use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -218,7 +220,13 @@ pub struct Notifier {
 impl Notifier {
     fn observe(&self, entries: &[Entry]) {
         let observed = self.watcher.observe(entries, commands::now_ms());
-        let events = wanted(&observed.events, &self.store.get().settings.notifications);
+        self.notify(&observed.events);
+    }
+
+    /// Sends what the settings allow of `events` to the sockets and the
+    /// subscriptions.
+    fn notify(&self, events: &[Event]) {
+        let events = wanted(events, &self.store.get().settings.notifications);
         for payload in push::payloads(&events) {
             let value = serde_json::to_value(&payload).unwrap_or(Value::Null);
             self.hub.broadcast(&ServerMsg::Event {
@@ -230,6 +238,16 @@ impl Notifier {
                 pusher.send_all(&payload).await;
             });
         }
+    }
+
+    /// Watches the feed and sends its new items.
+    async fn watch_feed(self: Arc<Self>, seen_file: PathBuf) {
+        feed::watch_forever(self.runner.clone(), Some(seen_file), |feed, events| {
+            self.watcher.observe_feed(feed);
+            self.notify(events);
+            true
+        })
+        .await;
     }
 
     async fn run(self: Arc<Self>) {
@@ -301,11 +319,16 @@ pub fn router(online: Arc<Online>) -> Router {
 
 /// Builds `Online` from a config without starting anything (tests use a temp data dir).
 pub fn build(config: Config) -> Result<Arc<Online>, String> {
+    build_with(config, Runner::new(crate::env::fallback_path()))
+}
+
+/// `build` with the runner given, so a test can stand in for `ws`.
+fn build_with(config: Config, runner: Runner) -> Result<Arc<Online>, String> {
     let data_dir = config.data_dir.clone();
     let now = commands::now_ms();
     let store = Arc::new(Store::open(Some(data_dir.join(store::FILE_NAME))));
     let state = AppState {
-        runner: Runner::new(crate::env::fallback_path()),
+        runner,
         terminals: Terminals::default(),
         jobs_dir: crate::jobs::jobs_dir(),
         pr_links: Arc::new(crate::pr_links::PrLinks::open(Some(
@@ -374,6 +397,8 @@ fn start_background(online: &Arc<Online>) {
         daemon_host::Host::Online,
     ));
     tokio::spawn(Arc::clone(&online.notifier).run());
+    let seen_file = online.config.data_dir.join(feed::FILE_NAME);
+    tokio::spawn(Arc::clone(&online.notifier).watch_feed(seen_file));
 }
 
 async fn shutdown_signal() {
@@ -938,6 +963,65 @@ mod tests {
             .and_then(|value| value.split(';').next())
             .unwrap_or_default()
             .to_string()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_childs_late_question_gives_one_push() {
+        let dir = tempfile::tempdir().unwrap();
+        let online = build(test_config(dir.path())).unwrap();
+        let question = r#"echo '{"version":"a","items":[{"id":"m-01JFA2C7XK3M9V0T8R4Q6W2B1D","workspace":"w1","workspace_name":"t1-impl","parent_name":"Fix login","type":"question","via":"child","title":"Merge now?","open":true}],"warnings":[]}'"#;
+        let (_ws, runner) = crate::test_support::scripted_ws(&[question]);
+        let notifier = Arc::new(Notifier {
+            watcher: Arc::clone(&online.notifier.watcher),
+            store: Arc::clone(&online.notifier.store),
+            pusher: Arc::clone(&online.pusher),
+            hub: Arc::clone(&online.hub),
+            runner,
+            jobs_dir: None,
+            pr_links: Arc::clone(&online.notifier.pr_links),
+        });
+        let (tx, mut rx) = mpsc::channel(8);
+        online.hub.insert(Arc::new(Conn::new("c".into(), tx)));
+        // Not the first run ever.
+        let seen_file = dir.path().join("feed-seen.json");
+        std::fs::write(&seen_file, "[]").unwrap();
+        let watching = tokio::spawn(notifier.watch_feed(seen_file));
+        let msg = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let ServerMsg::Event { event, payload } = msg else {
+            panic!("not an event: {msg:?}");
+        };
+        assert_eq!(event, "notify");
+        assert_eq!(payload["title"], "Fix login's child asks");
+        assert_eq!(payload["body"], "Merge now?");
+        assert_eq!(payload["tag"], "item:m-01JFA2C7XK3M9V0T8R4Q6W2B1D");
+        assert_eq!(payload["url"], "/?agent=w1");
+        let again = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await;
+        assert!(again.is_err(), "one push: {again:?}");
+        watching.abort();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_background_tasks_watch_the_feed() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = r#"case "$1" in message) echo '{"version":"a","items":[{"id":"m-1","workspace":"w1","type":"question","open":true}]}';; *) rc=1;; esac"#;
+        let (_ws, runner) = crate::test_support::scripted_ws(&[ws]);
+        let online = build_with(test_config(dir.path()), runner).unwrap();
+        let (tx, mut rx) = mpsc::channel(8);
+        online.hub.insert(Arc::new(Conn::new("c".into(), tx)));
+        // Not the first run ever.
+        std::fs::write(online.config.data_dir.join(feed::FILE_NAME), "[]").unwrap();
+        start_background(&online);
+        let msg = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let ServerMsg::Event { payload, .. } = msg else {
+            panic!("not an event: {msg:?}");
+        };
+        assert_eq!(payload["tag"], "item:m-1");
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bobcob7/workspaces/internal/mail"
@@ -36,6 +37,10 @@ type Service struct {
 	log       *slog.Logger
 	polls     *pollSet
 	changes   *NotifyingStore
+	person    bool
+	// rootLocks is a lock per mailbox root, guarded by locksMu; see lockRoot.
+	locksMu   sync.Mutex
+	rootLocks map[string]*sync.Mutex
 }
 
 // Option customizes a Service.
@@ -52,6 +57,10 @@ func WithApprover(a Approver) Option { return func(s *Service) { s.approver = a 
 // WithLogger sets the logger; the default discards.
 func WithLogger(l *slog.Logger) Option { return func(s *Service) { s.log = l } }
 
+// WithPerson lets agents message the person; without it, person is refused
+// with person_unavailable.
+func WithPerson() Option { return func(s *Service) { s.person = true } }
+
 // New returns a Service over store. clock gives the time of a send. The store
 // is wrapped in a NotifyingStore unless it is one already, so that what the
 // service writes wakes its own long-polls; the daemon passes the same
@@ -61,11 +70,25 @@ func New(store Store, tree Tree, notify Notifier, clock func() time.Time, opts .
 	if !ok {
 		changes = NewNotifyingStore(store)
 	}
-	s := &Service{store: changes, changes: changes, tree: tree, notify: notify, clock: clock, log: slog.New(slog.DiscardHandler), polls: newPollSet()}
+	s := &Service{store: changes, changes: changes, tree: tree, notify: notify, clock: clock, log: slog.New(slog.DiscardHandler), polls: newPollSet(), rootLocks: map[string]*sync.Mutex{}}
 	for _, o := range opts {
 		o(s)
 	}
 	return s
+}
+
+// lockRoot takes root's lock, which makes "read a question's state, then
+// close it" one step. Nothing that blocks may run under it.
+func (s *Service) lockRoot(root string) (unlock func()) {
+	s.locksMu.Lock()
+	mu, ok := s.rootLocks[root]
+	if !ok {
+		mu = &sync.Mutex{}
+		s.rootLocks[root] = mu
+	}
+	s.locksMu.Unlock()
+	mu.Lock()
+	return mu.Unlock
 }
 
 // sender is a resolved caller: its party in a message and the root of the

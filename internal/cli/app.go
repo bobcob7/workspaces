@@ -87,6 +87,8 @@ type App struct {
 	// a test replaces it. autostart says whether to start a daemon that is not
 	// running (the unread hint never does).
 	dialMail func(ctx context.Context, autostart bool) (mailClient, error)
+	// daemonIdle replaces the daemon's idle limit in a test; 0 keeps it.
+	daemonIdle time.Duration
 	// followPoll is how often ws machine logs --follow reads the transcript.
 	followPoll time.Duration
 	// searchBudget is how many transcript bytes one ws machine search reads.
@@ -248,7 +250,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 // they are usage errors. A command for agents reports every error as JSON
 // (ADR 0046).
 func (a *App) execute(ctx context.Context, root *cobra.Command, args []string) int {
-	root.SetArgs(args)
+	root.SetArgs(normalizeWait(args))
 	cmd, err := root.ExecuteContextC(ctx)
 	if err == nil {
 		return exitOK

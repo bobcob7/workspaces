@@ -61,6 +61,7 @@ type mailSentJSON struct {
 	Duplicate bool          `json:"duplicate"`
 	Answer    *mailItemJSON `json:"answer"`
 	TimedOut  bool          `json:"timed_out,omitempty"`
+	Closed    *string       `json:"closed,omitempty"`
 	Warnings  []string      `json:"warnings"`
 }
 
@@ -252,14 +253,14 @@ type mailAskOptions struct {
 	subject        string
 	options        []string
 	expires        time.Duration
-	wait           time.Duration
+	wait           waitValue
 	idempotencyKey string
 }
 
 func (a *App) newMachineAskCmd() *cobra.Command {
 	var opts mailAskOptions
 	cmd := &cobra.Command{
-		Use:   "ask <parent|WORKSPACE> [--subject S] [--option O]... [--expires DUR] [--wait DUR] [--file PATH | --file - | TEXT] [--data PATH|-]",
+		Use:   "ask <parent|WORKSPACE> [--subject S] [--option O]... [--expires DUR] [--wait[=DUR]] [--file PATH | --file - | TEXT] [--data PATH|-]",
 		Short: "Ask your parent or a descendant a question",
 		Args:  mailTargetArgs(&opts.mailInputOptions),
 		RunE: runE(a.withConfig(func(cmd *cobra.Command, args []string) error {
@@ -270,7 +271,7 @@ func (a *App) newMachineAskCmd() *cobra.Command {
 	f.StringVar(&opts.subject, "subject", "", "a one-line subject, up to 200 characters")
 	f.StringArrayVar(&opts.options, "option", nil, "an answer you expect; repeatable, up to 10 of up to 100 characters; free text is still accepted")
 	f.DurationVar(&opts.expires, "expires", 0, "the question expires after this long and no longer counts as open; default: never")
-	f.DurationVar(&opts.wait, "wait", 0, "block until an answer arrives or this long passes (at most 9m30s); default: return at once")
+	f.Var(&opts.wait, "wait", "block until an answer arrives, or with a duration until it passes (at most 9m30s); default: return at once")
 	f.StringVar(&opts.file, "file", "", "read the text from this file, or from stdin with -")
 	f.StringVar(&opts.data, "data", "", "JSON to attach (up to 64 KiB): a file, or - for stdin")
 	f.StringVar(&opts.idempotencyKey, "idempotency-key", "", "a retry with the same key stores nothing and prints the first question with duplicate true")
@@ -278,8 +279,8 @@ func (a *App) newMachineAskCmd() *cobra.Command {
 }
 
 func (a *App) runMachineAsk(ctx context.Context, targetArg string, opts *mailAskOptions) error {
-	if opts.wait < 0 || opts.wait > mail.MaxAskWait {
-		return usageErrorf("--wait must be from 0 to %s, got %s", mail.MaxAskWait, opts.wait)
+	if wait := opts.wait.d; wait < 0 || wait > mail.MaxAskWait {
+		return usageErrorf("--wait must be from 0 to %s, got %s", mail.MaxAskWait, wait)
 	}
 	if opts.expires < 0 {
 		return usageErrorf("--expires must not be negative, got %s", opts.expires)
@@ -308,10 +309,14 @@ func (a *App) runMachineAsk(ctx context.Context, targetArg string, opts *mailAsk
 		return err
 	}
 	out := a.sentJSON(&sent)
-	if opts.wait > 0 {
-		if err = a.finishAsk(ctx, caller, &out, opts.wait); err != nil {
-			return err
-		}
+	switch {
+	case opts.wait.forever:
+		err = a.waitClosed(ctx, caller, &out)
+	case opts.wait.d > 0:
+		err = a.finishAsk(ctx, caller, &out, opts.wait.d)
+	}
+	if err != nil {
+		return err
 	}
 	return a.writeJSON(out)
 }
@@ -331,11 +336,8 @@ func (a *App) finishAsk(ctx context.Context, caller mailapi.Caller, out *mailSen
 		item := itemJSON(waited.Entry)
 		out.Answer = &item
 	}
-	look := mailapi.InboxRequest{Caller: caller, ID: out.ID, All: true}
-	cur, err := callMail(ctx, a, mailCall{}, func(c mailClient) (mailapi.Inbox, error) { return c.MailInbox(ctx, look) })
-	if err == nil && len(cur.Messages) == 1 {
-		out.State = cur.Messages[0].State
-	}
+	out.Closed = optional(waited.Closed)
+	a.refreshState(ctx, caller, out)
 	return nil
 }
 

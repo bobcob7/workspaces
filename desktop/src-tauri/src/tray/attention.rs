@@ -23,6 +23,16 @@ pub enum Attention {
     Blocked,
     /// A loop run stopped without a verdict (ADR 0057).
     RunNeedsAttention,
+    /// A feed item (ADR 0102): an agent's question, its child's, a message, a
+    /// blocked loop run, a blocked action, and a folder that isn't trusted.
+    Asks,
+    ChildAsks,
+    Told,
+    LoopItem,
+    ActionBlocked,
+    Untrusted,
+    /// The feed can't be read, so its items won't alert.
+    FeedUnreadable,
 }
 
 /// `needsInput` and `idle` need input (the Agents list's Needs input
@@ -89,7 +99,14 @@ pub fn snippet(entry: &Entry, attention: Attention) -> String {
         Attention::NeedsInput
         | Attention::Busy
         | Attention::Blocked
-        | Attention::RunNeedsAttention => [entry.detail.as_ref(), entry.intent.as_ref(), None],
+        | Attention::RunNeedsAttention
+        | Attention::Asks
+        | Attention::ChildAsks
+        | Attention::Told
+        | Attention::LoopItem
+        | Attention::ActionBlocked
+        | Attention::Untrusted
+        | Attention::FeedUnreadable => [entry.detail.as_ref(), entry.intent.as_ref(), None],
     };
     sources
         .into_iter()
@@ -163,6 +180,8 @@ pub struct Event {
     pub name: String,
     pub snippet: String,
     pub attention: Attention,
+    /// The feed item it is about, if it came from the feed.
+    pub item: Option<String>,
 }
 
 /// The next snapshot and the events for one listing (README "Behavior").
@@ -192,6 +211,7 @@ pub fn step(prev: &Snapshot, current: &[Candidate], now_ms: i64) -> (Snapshot, V
                         name: candidate.name.clone(),
                         snippet: candidate.snippet.clone(),
                         attention: candidate.attention,
+                        item: None,
                     });
                 }
                 Tracked {
@@ -261,6 +281,7 @@ pub fn loop_step(
             name: entry.name.clone(),
             snippet: snippet(entry, Attention::NeedsInput),
             attention,
+            item: None,
         });
         next.notified.insert(entry.key.clone());
     }
@@ -322,6 +343,7 @@ pub fn mail_step(
                 .map(|line| truncate(line, SNIPPET_MAX))
                 .unwrap_or_default(),
             attention: Attention::NeedsInput,
+            item: None,
         });
     }
     (next, events)
@@ -389,6 +411,7 @@ pub(crate) mod testing {
             snapshot_stale: false,
             scope_parent: None,
             scope: None,
+            prompting: false,
         }
     }
 }
@@ -745,6 +768,7 @@ mod tests {
                 name: "a".to_string(),
                 snippet: String::new(),
                 attention: Attention::NeedsInput,
+                item: None,
             }]
         );
 
@@ -875,6 +899,7 @@ mod tests {
                 name: "a".to_string(),
                 snippet: String::new(),
                 attention: Attention::Blocked,
+                item: None,
             }]
         );
         let (_, e4) = loop_step(&s3, &raised, 100_000);

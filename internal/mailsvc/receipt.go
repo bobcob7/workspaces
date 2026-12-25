@@ -11,10 +11,11 @@ import (
 // (delivered) or read them. Only the recipient may; one id that is not the
 // caller's refuses the whole request, and nothing is written. The store
 // applies a receipt only if it moves the message forward, so a repeat or a
-// late one is harmless. It returns the number of ids it accepted (len of
+// late one is harmless. The person may only mark a message to them read, and
+// names a workspace of its tree. It returns the number of ids it accepted (len of
 // r.IDs), not the number that advanced a message: the store does not say.
-func (s *Service) Receipt(ctx context.Context, c Identity, r mailapi.ReceiptRequest) (int, error) {
-	f, err := s.agentSender(c)
+func (s *Service) Receipt(ctx context.Context, c Identity, r mailapi.ReceiptRequest) (int, error) { //nolint:gocritic // hugeParam: the request is passed by value (design §4.9).
+	f, err := s.resolveSender(c)
 	if err != nil {
 		return 0, err
 	}
@@ -27,19 +28,38 @@ func (s *Service) Receipt(ctx context.Context, c Identity, r mailapi.ReceiptRequ
 	case len(r.IDs) > maxListLimit:
 		return 0, mailapi.Errorf(mailapi.CodeUsage, "at most %d ids at once, got %d", maxListLimit, len(r.IDs))
 	}
+	by, err := s.receiptAs(&f, state, r.Workspace)
+	if err != nil {
+		return 0, err
+	}
 	for _, id := range r.IDs {
 		e, eerr := s.entryByID(ctx, f.root, id)
 		if eerr != nil {
 			return 0, eerr
 		}
-		if !forMe(&f, &e) {
+		if (f.isAgent() && !forMe(&f, &e)) || (!f.isAgent() && e.To.Kind != mail.PartyPerson) {
 			return 0, mailapi.Errorf(mailapi.CodeNotInTree, "%s is not addressed to you; only the recipient may record a receipt", id)
 		}
 	}
 	for _, id := range r.IDs {
-		if err = s.store.Receipt(ctx, f.root, mail.Receipt{ID: id, State: state, At: s.clock().UTC(), By: receiptBy}); err != nil {
+		if err = s.store.Receipt(ctx, f.root, mail.Receipt{ID: id, State: state, At: s.clock().UTC(), By: by}); err != nil {
 			return 0, s.storeError(err)
 		}
 	}
 	return len(r.IDs), nil
+}
+
+// receiptAs is who a receipt of state is recorded by. The person may only mark
+// read, and gets the root of the tree that workspace names as f's mailbox.
+func (s *Service) receiptAs(f *sender, state mail.State, workspace string) (by string, err error) {
+	if f.isAgent() {
+		return receiptBy, nil
+	}
+	if state != mail.StateRead {
+		return "", mailapi.Errorf(mailapi.CodeUsage, "a person marks a message read, not %q", state)
+	}
+	if f.root, err = s.personRoot(workspace); err != nil {
+		return "", err
+	}
+	return mail.PartyPerson, nil
 }
