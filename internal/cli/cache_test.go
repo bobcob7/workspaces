@@ -1007,6 +1007,11 @@ func TestCodedDomainError(t *testing.T) {
 		err := fmt.Errorf("%w: %w", claude.ErrUntrusted, &claude.CommandError{Args: []string{"--bg"}, Err: errTest})
 		assert.Equal(t, codeClaudeUntrusted, codedDomainError(err).code)
 	})
+	t.Run("claude dialog open", func(t *testing.T) {
+		ce := codedDomainError(&claude.DialogError{Waiting: "permission prompt"})
+		require.NotNil(t, ce)
+		assert.Equal(t, codeSessionDialogOpen, ce.code)
+	})
 	t.Run("claude too old", func(t *testing.T) {
 		assert.Equal(t, codeClaudeFailed, codedDomainError(claude.ErrTooOld).code)
 	})

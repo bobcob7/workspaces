@@ -402,12 +402,12 @@ func (p *Pool) Send(ctx context.Context, s *Session, message string) error {
 
 // Trust trusts dir in the config of the overlay whose workspace contains
 // it, else in the base's.
-func (p *Pool) Trust(ctx context.Context, dir, parent string, record func(dir string, created bool) error) error {
+func (p *Pool) Trust(ctx context.Context, dir, root string, record func(dir string, created bool) error) error {
 	c, err := p.clientForWorkspace(dir)
 	if err != nil {
 		return err
 	}
-	return c.Trust(ctx, dir, parent, record)
+	return c.Trust(ctx, dir, root, record)
 }
 
 // Untrust undoes Trust for dir in the same config Trust used. It finds the

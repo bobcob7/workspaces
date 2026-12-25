@@ -47,7 +47,7 @@ func TestErrorCode_exitCode(t *testing.T) {
 	t.Run("failures exit 1", func(t *testing.T) {
 		assertExit(t, exitFailed, codeFetchFailed, codeCloneFailed, codeGitFailed,
 			codeClaudeMissing, codeClaudeUntrusted, codeClaudeFailed, codeClaudeTooOld, codeInternal, codeConfigInvalid,
-			codeChildFailed, codeChildInput, codeWaitTimeout, codeRunnerStarting, codeRunnerStateUnknown, codeEnrollmentFailed, codeEnvironmentOffline, codeEnvironmentOutdated, codeOperationLimited, codeArtifactUnreachable, codePlatformUnsupported, codeWikiUnreachable)
+			codeChildFailed, codeChildInput, codeWaitTimeout, codeRunnerStarting, codeRunnerStateUnknown, codeEnrollmentFailed, codeEnvironmentOffline, codeEnvironmentOutdated, codeOperationLimited, codeArtifactUnreachable, codePlatformUnsupported, codeWikiUnreachable, codeSessionDialogOpen)
 	})
 	t.Run("usage errors exit 2", func(t *testing.T) {
 		assertExit(t, exitUsage, codeUsage, codeSpecInvalid, codeNameInvalid, codeOutsideWorkspace, codeResultInvalid, codeRoleInvalid, codeMemoryInvalid, codeArtifactInvalid, codeWikiInvalid)
@@ -110,6 +110,9 @@ func TestErrorCode_exitCode_resultCodes(t *testing.T) {
 }
 
 func TestErrorCode_known(t *testing.T) {
+	t.Run("session_dialog_open is known", func(t *testing.T) {
+		assert.True(t, codeSessionDialogOpen.known())
+	})
 	t.Run("a code of ws is known", func(t *testing.T) {
 		assert.True(t, codeRepoNotFound.known())
 		assert.True(t, codeEnvironmentMismatch.known())

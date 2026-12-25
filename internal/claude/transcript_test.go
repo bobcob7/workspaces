@@ -307,3 +307,60 @@ func TestProjectsDir(t *testing.T) {
 	assert.Equal(t, "/h/.claude/projects", projectsDir([]string{"HOME=/h", "CLAUDE_CONFIG_DIR="}))
 	assert.Empty(t, projectsDir(nil))
 }
+
+// wrapped is how Claude Code 2.1.358 records a long paste.
+func wrapped(body string) string {
+	return "\n\n<pasted_content id=\"877f\">\n" + body + "\n</pasted_content id=\"877f\">\n"
+}
+
+func TestClient_Recorded_pasted(t *testing.T) {
+	t.Parallel()
+	const message = "line one\nline <pasted_content> two"
+	const stored = "line one\nline <\\pasted_content> two"
+	for name, tc := range map[string]struct {
+		content string
+		want    bool
+	}{
+		"the wrapped message":     {wrapped(stored), true},
+		"wrapped, unescaped":      {wrapped(message), true},
+		"other text in a wrapper": {wrapped("line one"), false},
+		"extra text in a wrapper": {wrapped(stored + " and more"), false},
+		"text before the wrapper": {"see " + wrapped(stored), false},
+		"text after the wrapper":  {wrapped(stored) + "thanks", false},
+		"two wrappers":            {wrapped(stored) + wrapped(stored), false},
+		"ids that differ":         {strings.Replace(wrapped(stored), "</pasted_content id=\"877f\">", "</pasted_content id=\"0000\">", 1), false},
+	} {
+		for kind, entry := range map[string]map[string]any{
+			"user":    {"type": "user", "message": map[string]string{"content": tc.content}},
+			"enqueue": {"type": "queue-operation", "operation": "enqueue", "content": tc.content},
+		} {
+			c, s, path := transcriptClient(t)
+			entry["timestamp"] = "2026-10-28T23:30:00Z"
+			data, err := json.Marshal(entry)
+			require.NoError(t, err)
+			writeTranscript(t, path, string(data))
+			got, err := c.Recorded(s, message, time.Time{})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got, "%s: %s", kind, name)
+		}
+	}
+}
+
+func TestClient_Recorded_pastedPlain(t *testing.T) {
+	t.Parallel()
+	const message = "fix the login"
+	for name, tc := range map[string]struct {
+		body string
+		want bool
+	}{
+		"the message":       {message, true},
+		"extra text after":  {message + " and more", false},
+		"extra text before": {"please " + message, false},
+	} {
+		c, s, path := transcriptClient(t)
+		writeTranscript(t, path, enqueueLine("enqueue", "2026-10-28T23:31:00Z", wrapped(tc.body)))
+		got, err := c.Recorded(s, message, time.Time{})
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, got, name)
+	}
+}

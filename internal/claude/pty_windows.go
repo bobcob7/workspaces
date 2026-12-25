@@ -16,12 +16,16 @@ import (
 // attach to exit may take before Send stops waiting for it.
 const hangUpMargin = 5 * time.Second
 
+// drawnCursor: ConPTY loses the hidden cursor's place (screen.drawnCursor).
+const drawnCursor = true
+
 // windowsAttach is claude attach on a pseudoconsole.
 type windowsAttach struct {
 	*ptyproc.Proc
 }
 
-// startAttach runs claude attach id on a new pseudoconsole (ConPTY, ADR 0086).
+// startAttach runs claude attach id on a new pseudoconsole (ConPTY, ADR 0086),
+// from the config folder, never the session's.
 func (c *Client) startAttach(ctx context.Context, id string) (attachTerm, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -36,6 +40,7 @@ func (c *Client) startAttach(ctx context.Context, id string) (attachTerm, error)
 	proc, err := ptyproc.Start(ptyproc.Spec{
 		Path: path,
 		Args: []string{"attach", id},
+		Dir:  filepath.Dir(c.configFile),
 		Env:  append(append([]string{}, c.environ...), "TERM=xterm-256color"),
 		Cols: ptyCols,
 		Rows: ptyRows,

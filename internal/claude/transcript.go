@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -128,7 +129,8 @@ func lastModel(entries []transcriptEntry) string {
 // Recorded reports whether s's transcript has a user message that is
 // message, or a queue-operation enqueue of it (a message typed while a turn
 // ran), written at or after since. Both sides are compared with their white
-// space collapsed.
+// space collapsed. A long paste is recorded in a wrapper, which counts when
+// message is all it holds.
 func (c *Client) Recorded(s *Session, message string, since time.Time) (bool, error) {
 	path, err := c.transcriptPath(s)
 	if err != nil || path == "" {
@@ -144,31 +146,50 @@ func (c *Client) Recorded(s *Session, message string, since time.Time) (bool, er
 	}
 	for i := len(entries) - 1; i >= 0; i-- {
 		e := &entries[i]
-		if !e.Timestamp.Before(since) && (e.userText() == want || e.enqueued() == want) {
+		// Claude Code escapes its own tag where a paste holds it.
+		escaped := strings.ReplaceAll(want, "<pasted_content", `<\pasted_content`)
+		if !e.Timestamp.Before(since) && (recordsMessage(e.userText(), want, escaped) || recordsMessage(e.enqueued(), want, escaped)) {
 			return true, nil
 		}
 	}
 	return false, nil
 }
 
+// pasteWrapper is how Claude Code records a long paste (2.1.358).
+var pasteWrapper = regexp.MustCompile(`(?s)^<pasted_content id="([0-9a-f]+)">\n(.*)\n</pasted_content id="([0-9a-f]+)">$`)
+
+// recordsMessage reports whether the recorded text is want, or is nothing but a paste
+// wrapper around want or around escaped, want as a wrapper holds it.
+func recordsMessage(recorded, want, escaped string) bool {
+	if collapse(recorded) == want {
+		return true
+	}
+	m := pasteWrapper.FindStringSubmatch(strings.TrimSpace(recorded))
+	if len(m) != 4 || m[1] != m[3] {
+		return false
+	}
+	body := collapse(m[2])
+	return body == want || body == escaped
+}
+
 // collapse is s with each run of white space as one space, trimmed.
 func collapse(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-// userText is the collapsed text of a conversational user entry, else "".
+// userText is the text of a conversational user entry, else "".
 func (e *transcriptEntry) userText() string {
 	if !e.conversational() || e.Type != "user" {
 		return ""
 	}
-	return collapse(e.text())
+	return e.text()
 }
 
-// enqueued is the collapsed content of a queue-operation enqueue entry, else "".
+// enqueued is the content of a queue-operation enqueue entry, else "".
 func (e *transcriptEntry) enqueued() string {
 	var s string
 	if e.Type != "queue-operation" || e.Operation != "enqueue" || json.Unmarshal(e.Content, &s) != nil {
 		return ""
 	}
-	return collapse(s)
+	return s
 }
 
 // conversational reports whether e is a message of the session's own

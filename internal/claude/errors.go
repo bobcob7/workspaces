@@ -12,8 +12,9 @@ var (
 	// ErrTooOld means claude is older than the oldest version ws was
 	// checked against (ADR 0024).
 	ErrTooOld = errors.New("claude is too old")
-	// ErrUntrusted means Claude Code refused to start a session in a
-	// directory whose trust prompt hasn't been accepted (ADR 0015).
+	// ErrUntrusted means a directory's trust prompt hasn't been accepted:
+	// Claude Code refused to start a session in it (ADR 0015), or Send found
+	// no trust entry for it and typed nothing (ADR 0101).
 	ErrUntrusted = errors.New("directory not trusted by Claude Code")
 	// ErrNoSession means Claude Code has no background session with the id.
 	ErrNoSession = errors.New("no such Claude Code session")

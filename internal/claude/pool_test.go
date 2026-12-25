@@ -388,18 +388,18 @@ func TestPool_Routing(t *testing.T) {
 	})
 	t.Run("send goes to the config dir the session carries", func(t *testing.T) {
 		t.Parallel()
-		f := newPoolFixture(t, listings)
-		f.pool.base.sendTimings = sendTimings{prompt: 10 * time.Millisecond, settle: time.Millisecond, record: 500 * time.Millisecond, poll: time.Millisecond, hangUp: 50 * time.Millisecond}
-		// The fake never records the message and exits, so Send fails (not
-		// delivered, or a write to the closed terminal); only the attach it
-		// ran matters here. The session needs a SessionID, or Send fails at
-		// once looking for its transcript and hangs up before the fake attach
-		// has logged on a slow machine.
+		f := newPoolFixture(t, map[string]string{"base": `[]`, "a": `[]`, "b": `[{"id":"x1","kind":"background","cwd":"@B@/x"}]`})
+		// Send attaches only to a listed session in a trusted folder.
+		trust := `{"projects":{"` + filepath.Join(f.overlayB.WorkspaceDir, "x") + `":{"hasTrustDialogAccepted":true}}}`
+		require.NoError(t, os.MkdirAll(f.overlayB.ConfigDir, 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(f.overlayB.ConfigDir, ".claude.json"), []byte(trust), 0o600))
+		f.pool.base.sendTimings = sendTimings{prompt: time.Second, settle: time.Millisecond, paste: time.Millisecond, record: 500 * time.Millisecond, poll: time.Millisecond, hangUp: 50 * time.Millisecond}
+		// The fake draws no input box and exits, so Send fails; only the attach it
+		// ran matters here.
 		err := f.pool.Send(t.Context(), &Session{ID: "x1", SessionID: "00000000-0000-0000-0000-000000000001", ConfigDir: f.overlayB.ConfigDir}, "hi")
 		t.Logf("send: %v", err)
 		calls := f.calls(t)
-		require.NotEmpty(t, calls)
-		assert.Equal(t, f.overlayB.ConfigDir+" attach x1", calls[len(calls)-1])
+		assert.Contains(t, calls, f.overlayB.ConfigDir+" attach x1")
 	})
 	t.Run("attach runs under the overlay that listed the id", func(t *testing.T) {
 		t.Parallel()
@@ -467,7 +467,7 @@ func TestPool_Trust(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, string(data), resolved(workspace))
 		_, err = os.Stat(filepath.Join(f.base, ".claude.json"))
-		assert.ErrorIs(t, err, os.ErrNotExist)
+		require.ErrorIs(t, err, os.ErrNotExist)
 	})
 	t.Run("other directories write the base's config", func(t *testing.T) {
 		elsewhere := filepath.Join(t.TempDir(), "elsewhere")

@@ -7,15 +7,22 @@ import (
 )
 
 // trustKeeper re-asserts the Claude Code trust a workspace's session needs
-// before ws restore, ws restart or ws continue respawns or continues it
-// (ADR 0091, D5).
+// before ws restore, ws restart or ws continue respawns or continues it, and
+// before ws send or agent.send types into it (ADR 0091, D5; ADR 0101).
 type trustKeeper struct{ app *App }
 
 // EnsureTrust trusts ws's session directory in the config that owns the
-// workspace, below the trusted workspaces root, recording any trust it adds
-// first so removal takes it back. ErrParentUntrusted is returned as is.
+// workspace, below the workspaces root, recording any trust it adds first so
+// removal takes it back. A project entry ws created for the same directory
+// before, and Claude Code has since set to untrusted, stays recorded as
+// created, so removal still deletes it.
 func (k trustKeeper) EnsureTrust(ctx context.Context, ws *workspace.Workspace) error {
 	a := k.app
-	record := func(dir string, created bool) error { return a.workspaces.RecordTrust(ws.ID, dir, created) }
+	record := func(dir string, created bool) error {
+		if old, err := a.workspaces.Trust(ws.ID); err == nil && old.Dir == dir {
+			created = created || old.CreatedEntry
+		}
+		return a.workspaces.RecordTrust(ws.ID, dir, created)
+	}
 	return a.claude.Trust(ctx, ws.TrustDir(), a.paths.Workspaces, record)
 }
