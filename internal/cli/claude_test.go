@@ -1901,3 +1901,12 @@ func TestApp_claudeContext(t *testing.T) {
 		assert.NotNil(t, cmd.Flags().Lookup("context"))
 	})
 }
+
+// reportsSucceed gives workspace x its state directory and a daemon that
+// takes every report.
+func (e *claudeEnv) reportsSucceed(t *testing.T) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Join(e.app.paths.State, "x"), 0o700))
+	mc := &mailClientMock{MailReportFunc: func(context.Context, mailapi.ReportRequest) (mailapi.Sent, error) { return mailapi.Sent{}, nil }}
+	e.app.dialMail = func(context.Context, bool) (mailClient, error) { return mc, nil }
+}
