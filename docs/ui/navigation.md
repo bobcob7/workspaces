@@ -87,8 +87,8 @@ the help use the platform's symbol (`Kbd` component).
 
 | Keys | Action | Where | Status |
 |---|---|---|---|
-| Mod+1 … Mod+8 | Go to Agents … Settings, in rail order after Inbox | Anywhere | Existing; **fix**: today ⌘ only (Rail.tsx:105), so Ctrl does nothing on Windows and Linux |
-| Mod+9 | Go to Inbox (first in the rail; Mod+1 … Mod+8 keep their sections) | Anywhere | **New** |
+| Mod+1 … Mod+8 | Go to Agents … Settings, in rail order | Anywhere | Existing; **fix**: today ⌘ only (Rail.tsx:105), so Ctrl does nothing on Windows and Linux |
+| Mod+9 | Go to Inbox | Anywhere | **New** |
 | Mod+B | Show or hide the list column | Wide and compact; not in inputs or the terminal | Existing |
 | ↑ / ↓ | Previous / next item; selection follows | Any list or tree with focus | Existing in Reviews and Repos lists; **extended** to every list for consistency |
 | Home / End | First / last item | Lists and trees | **New** (part of the listbox and tree patterns) |

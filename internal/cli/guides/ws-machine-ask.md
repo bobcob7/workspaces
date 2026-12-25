@@ -14,11 +14,11 @@ Asks your parent, a descendant or the person a question and prints it. Without
   loop run can't ask the person (`loop_run`): finish with
   `ws machine result BLOCKED --file <your question>`.
 - Ask one question at a time: put it, wait for the answer, then ask the next.
-- To ask the person, run `ws machine ask person … --wait` as a background
-  command and end your turn; its output wakes you with the answer.
-  `--wait` without a duration blocks until the question has an answer or is
+- `--wait` without a duration blocks until the question has an answer or is
   closed: run it as a background command. `--wait <DUR>` suits a short wait.
   To carry on instead, leave `--wait` out and read `ws machine inbox` later.
+- To ask the person, run `ws machine ask person … --wait` as a background
+  command and end your turn; its output wakes you with the answer.
 - Withdraw a question you no longer need answered with
   `ws machine withdraw <ID>`.
 - You may have at most 5 open questions at a time (`too_many_open`).
