@@ -323,6 +323,49 @@ func TestTyping(t *testing.T) {
 			assert.Eventually(t, func() bool { return e.gateway.saw(start) }, typingWait, 100*time.Millisecond, "%q didn't reach the model", start)
 		}
 	})
+	t.Run("a long one-line message is submitted once, with or without a line break", func(t *testing.T) {
+		e := newTypingEnv(t)
+		s := e.start(t, "hello")
+		e.waitFor(t, "idle", "")
+		// The box shows these as "[Pasted text #1]", "#2 +1 line" and
+		// "#3 +1 line".
+		for _, m := range []struct{ mark, message string }{
+			{"ONE-LINE", "ONE-LINE " + long},
+			{"ENDS-IN-BREAK", "ENDS-IN-BREAK " + long + "\n"},
+			{"TWO-LINES", "TWO-LINES " + long + "\n" + long},
+		} {
+			require.NoError(t, e.client.Send(t.Context(), s, m.message), m.mark)
+			require.Eventually(t, func() bool { return e.gateway.saw(m.mark) }, typingWait, 100*time.Millisecond, "%s didn't reach the model", m.mark)
+			e.waitFor(t, "idle", "")
+			count := 0
+			for _, entry := range e.userEntries(t, s) {
+				count += strings.Count(entry, m.mark)
+			}
+			assert.Equal(t, 1, count, m.mark)
+		}
+	})
+	t.Run("a long paste left in the box isn't pasted again", func(t *testing.T) {
+		e := newTypingEnv(t)
+		s := e.start(t, "hello")
+		e.waitFor(t, "idle", "")
+		person := e.attach(t, s.ID)
+		person.shows(t, "❯")
+		time.Sleep(time.Second)
+		person.typeText(t, "\x1b[200~"+long+"\x1b[201~")
+		person.shows(t, "[Pasted text #1]")
+		person.close()
+		for range 2 {
+			err := e.client.Send(t.Context(), s, long)
+			require.ErrorIs(t, err, claude.ErrDialogOpen)
+			assert.Contains(t, err.Error(), "unsent text")
+		}
+		person = e.attach(t, s.ID)
+		person.shows(t, "[Pasted text #1]")
+		person.mu.Lock()
+		defer person.mu.Unlock()
+		assert.Equal(t, 1, strings.Count(person.term.String(), "Pasted text"))
+		assert.False(t, e.gateway.saw("a long line"))
+	})
 	t.Run("a message typed into a busy session is queued", func(t *testing.T) {
 		e := newTypingEnv(t)
 		s := e.start(t, holdMark)
