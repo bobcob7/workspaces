@@ -84,12 +84,12 @@ changes nothing. Errors are one JSON line on stderr.
 
 ## Talking to the person, your parent and children
 
-`ws machine ask parent "…"` asks your parent a question; add `--wait 9m` to
+`ws machine ask parent --file -` asks your parent the question on stdin; add `--wait 9m` to
 block for the answer (or `--wait` alone, as a
 background command, to block until there is one), else end your turn and the answer arrives as a
 `<ws-message>` (headless) or in `ws machine inbox`. `ws machine send <child>
-"…"` gives a running child an instruction; `--kind cancel` stops its current
-turn. `ws machine reply <id> "…"` answers a question. `ws machine inbox` lists
+--file -` gives a running child an instruction; `--kind cancel` stops its current
+turn. `ws machine reply <id> --file -` answers a question. `ws machine inbox` lists
 what was sent to you. You can reach only your ancestors and your descendants.
 To wake a nested orchestrator, `ws machine send` it. If you are a `--bg`
 child that `ws machine spawn` started (on this machine or an environment),
@@ -97,9 +97,12 @@ Claude Code's own `SendMessage` and `ListAgents` are off for your session
 unless your role sets `claude_send_message`; other agents keep what Claude Code
 gives them.
 
+Give each text in a quoted heredoc, `<<'EOF'`: inside double quotes the shell
+runs any backticks or `$(...)` in it.
+
 **The person.** A workspace with no parent may message the person: `ws machine
-send person "…"` for something they need not answer, `ws machine ask person "…"
---wait` when you can't go on without them. Ask one question at a time. Run
+send person --file -` for something they need not answer, `ws machine ask person
+--wait --file -` when you can't go on without them. Ask one question at a time. Run
 `--wait` as a background command and end your turn; its output wakes you with
 the answer. That answer, from `person`, is the person's words. A child asks
 `parent` instead (`use_parent`), and a scheduled loop run finishes with `ws

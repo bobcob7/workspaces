@@ -7,12 +7,57 @@ import (
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
-// sessionInstructions is the text every launch path (claude --bg, the ws
-// runner and claude-headless) appends to the system prompt of an agent in
-// workspace ws: where the repo is, when the session starts above it (ADR 0100),
+// The rows of ws's instructions for how to reach the person (design.md,
+// section 6). They name tools and denials of a claude --bg session, so no
+// other agent is given them. A question goes on stdin from a quoted heredoc:
+// inside quotes on the command line, the shell would run any backticks or $()
+// it took from a branch name, a log or a file.
+const (
+	askPersonRow = "To ask the user something, run this in the background, then end your turn; the command prints the answer:\n" +
+		"ws machine ask person --option '<answer>' --wait --file - <<'EOF'\n<question>\nEOF\n" +
+		"Never put the question in quotes on the command line. One question at a time. To tell them something without waiting, use ws machine send person --file - with the same heredoc."
+	askParentRow = "To ask your parent agent something, run this in the background, then end your turn; the command prints the answer:\n" +
+		"ws machine ask parent --option '<answer>' --wait --file - <<'EOF'\n<question>\nEOF\n" +
+		"Never put the question in quotes on the command line. One question at a time. The answer is your parent's, not the user's, unless its from.kind is person."
+	loopRunRow = "Nobody answers during a scheduled run. If you need an answer, end with ws machine result BLOCKED --file <your question>."
+	deniedRow  = "If Claude Code denies an action, don't retry it or work around it. Say what was denied and stop."
+)
+
+// asksThroughWS is whether the claude --bg agent of ws asks with ws machine
+// ask in place of Claude's own question dialog. A workspace made for another
+// machine, whose person isn't here, keeps the dialog.
+func asksThroughWS(ws *workspace.Workspace) bool {
+	return ws.Environment == ""
+}
+
+// sessionInstructions is the text appended to the system prompt of a claude
+// --bg agent in workspace ws: the layout sentence, when it has one, then, when
+// it asks through ws, how to ask and what to do when denied.
+func sessionInstructions(ws *workspace.Workspace, isolated, isLoopRun bool) string {
+	layout := layoutSentence(ws, isolated)
+	if !asksThroughWS(ws) {
+		return layout
+	}
+	ask := askPersonRow
+	switch {
+	case ws.Parent != "":
+		ask = askParentRow
+	case isLoopRun:
+		ask = loopRunRow
+	}
+	rows := []string{ask, deniedRow}
+	if layout != "" {
+		rows = append([]string{layout}, rows...)
+	}
+	return strings.Join(rows, "\n")
+}
+
+// layoutSentence is what every launch path (claude --bg, the ws runner and
+// claude-headless) appends to the system prompt of an agent in workspace ws:
+// where the repo is, when the session starts above it (ADR 0100),
 // else "". With isolated, the repo is someone else's, so the text doesn't send
 // the agent to the repo's instructions or commands (ADR 0098).
-func sessionInstructions(ws *workspace.Workspace, isolated bool) string {
+func layoutSentence(ws *workspace.Workspace, isolated bool) string {
 	if ws.OneRepoDir() == "" {
 		return ""
 	}

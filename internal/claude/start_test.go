@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -66,6 +67,14 @@ func TestClient_Start(t *testing.T) {
 		assert.NotContains(t, got, "--disallowedTools")
 		assert.Equal(t, "say hi", got[len(got)-1])
 		assert.True(t, strings.HasPrefix(got[len(got)-2], "--disallowedTools="), got)
+	})
+	t.Run("disallows the question tools after the peer tools, and keeps the caller's own flag", func(t *testing.T) {
+		t.Parallel()
+		environ, args := argsFile(t)
+		c := New(discardLogger(), fakeClaude(t, recordArgs+"; printf '%s' '"+backgroundedOutput+"'"), environ)
+		_, err := c.Start(t.Context(), StartOptions{Dir: t.TempDir(), DisallowedTools: slices.Concat(PeerTools(), QuestionTools()), Args: []string{"--disallowedTools=Bash", "say hi"}})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"--bg", "--settings", noWorktreeSettings, "--disallowedTools=SendMessage,ListAgents,AskUserQuestion", "--disallowedTools=Bash", "say hi"}, args())
 	})
 	t.Run("passes no --disallowedTools when it is given none", func(t *testing.T) {
 		t.Parallel()

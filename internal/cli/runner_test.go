@@ -127,6 +127,7 @@ func TestApp_runRunner(t *testing.T) {
 		assert.Contains(t, log.all(), "instructions from api")
 		assert.NotContains(t, log.all(), "instructions from the workspace root")
 		assert.Contains(t, log.all(), "Your repo is in ./api, not in the working directory.")
+		assertNoSessionRows(t, log.all())
 	})
 	t.Run("a run.toml that can't be read is an internal error", func(t *testing.T) {
 		app, _, _ := newRunnerTestApp(t, t.TempDir())

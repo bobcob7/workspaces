@@ -103,8 +103,10 @@ func TestApp_startHeadlessAgent(t *testing.T) {
 		}
 		_, err := e.app.startHeadlessAgent(t.Context(), runnerStart{Name: "Fix Login", Parent: "plan", Prompt: "fix it"})
 		require.NoError(t, err)
-		require.NotEmpty(t, sessionInstructions(&ws, false))
-		assert.Equal(t, headlessInstructions("")+"\n\n"+sessionInstructions(&ws, false), readRun(t, e, "fix-login-d8efb24f").Claude.Instructions)
+		require.NotEmpty(t, layoutSentence(&ws, false))
+		got := readRun(t, e, "fix-login-d8efb24f").Claude.Instructions
+		assert.Equal(t, headlessInstructions("")+"\n\n"+layoutSentence(&ws, false), got)
+		assertNoSessionRows(t, got)
 	})
 	t.Run("writes run.toml, settings.json and a v3 record, and starts the daemon", func(t *testing.T) {
 		e := newRunnerEnv(t, headlessToml)

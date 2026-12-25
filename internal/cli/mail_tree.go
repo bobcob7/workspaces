@@ -144,19 +144,32 @@ func (v *mailTreeView) Describe(id string) (mailsvc.WorkspaceInfo, bool) {
 	return mailsvc.WorkspaceInfo{Name: w.Name, Parent: w.Parent, Hidden: w.Hidden}, true
 }
 
-// LoopRun is whether id is a root with a loop's run mark. A mark that can't be
-// read counts: a loop run must not be taken for one that may ask the person.
+// LoopRun is loopRun for the workspace id.
 func (t mailTree) LoopRun(id string) bool {
 	list, ok := t.list(id)
-	if !ok || machine.Root(list, id) != id {
+	if !ok {
 		return false
 	}
-	_, found, err := loop.NewDataStore(t.state).ReadRunMark(id)
+	i := slices.IndexFunc(list, func(ws workspace.Workspace) bool { return ws.ID == id })
+	found, err := loopRun(loop.NewDataStore(t.state), &list[i])
 	if err != nil {
 		t.log.Error("reading the run mark for the mail tree", "workspace", id, "error", err)
-		return true
 	}
 	return found
+}
+
+// loopRun is whether ws is a loop's run: a workspace with no parent and a run
+// mark. A mark that can't be read counts, with its error: a loop run must not
+// be taken for one that may ask the person.
+func loopRun(data *loop.DataStore, ws *workspace.Workspace) (bool, error) {
+	if ws.Parent != "" {
+		return false, nil
+	}
+	_, found, err := data.ReadRunMark(ws.ID)
+	if err != nil {
+		return true, err
+	}
+	return found, nil
 }
 
 // list is the workspace records, and whether id is one of them.

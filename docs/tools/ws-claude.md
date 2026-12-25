@@ -50,8 +50,9 @@ of its configuration:
 agent, so no one has to accept a trust prompt. See [Trust](#trust).
 
 Everything after `--` goes to `claude`: the prompt, and options such as
-`--model` or `--permission-mode`, unchanged but for `--settings` and, with one
-repo, the two options that append to the system prompt (below). The `bgIsolation` setting makes
+`--model` or `--permission-mode`. They arrive unchanged, with two exceptions:
+`--settings`, and the two options that append to the system prompt when `ws`
+has text of its own to add (both below). The `bgIsolation` setting makes
 Claude edit the workspace's repos directly instead of trying to create its
 own worktree ([0015](../adrs/0015-workspace-lifetime-follows-session.md)).
 `--settings` can't be among them: Claude Code keeps only the last
@@ -59,18 +60,31 @@ own worktree ([0015](../adrs/0015-workspace-lifetime-follows-session.md)).
 settings file, such as `~/.claude/settings.json`, instead
 ([0024](../adrs/0024-claude-code-client.md)).
 
-With exactly one repo, `ws` appends its own sentence to the system prompt, and
+For an agent on this machine `ws` passes `--disallowedTools=AskUserQuestion`,
+since Claude's own question dialog can't be answered from the apps
+([0103](../adrs/0103-claude-questions-through-ws.md)). Your own
+`--disallowedTools` is kept: `claude` adds the two up. An agent on an
+environment, a loop run or review there included, keeps the tool.
+
+`ws` also appends its own text to the system prompt:
+
+- With exactly one repo, where the repo is.
+- For an agent on this machine, how to ask with
+  [`ws machine ask`](ws-machine.md): a top-level agent asks the person, a child
+  asks its parent, and a loop run finishes as `BLOCKED`.
+- For an agent on this machine, not to work around a denied action.
+
 `claude` keeps only the last of a repeated option. So `ws` takes your
 `--append-system-prompt` and `--append-system-prompt-file` (either spelling,
-repeated or not), joins their texts after its sentence with blank lines, and
+repeated or not), joins their texts after its own with blank lines, and
 passes the result as one `--append-system-prompt-file`: `system-prompt.md`,
 mode 0600, in the workspace's state directory, removed with the workspace. A
 file's content so never appears in `claude`'s arguments, which other users can
 see and `ws` logs and prints in errors. Each file must be a regular file of at
 most 64 KiB, so not `/dev/stdin` or a pipe, and a relative path is read from
 the workspace directory. `ws` reads it once, at the start. With nothing of its
-own to add (several repos, none, or an older layout), `ws` passes both options
-to `claude` as you wrote them.
+own to add (an agent on an environment with several repos, none, or an older
+layout), `ws` passes both options to `claude` as you wrote them.
 
 - **With a prompt**, `ws` waits only until Claude has accepted the session,
   then prints the workspace id, the Claude session id, and the workspace
@@ -263,7 +277,7 @@ See also the [workspace creation errors](README.md#creating-a-workspace).
 | Situation                                        | Error code         | Exit |
 | ------------------------------------------------ | ------------------ | ---- |
 | `--settings` among the arguments after `--` given twice, or not one inline JSON object of at most 64 KiB, or its `hooks` not an object of lists | `usage` | 2 |
-| `--append-system-prompt` or `-file` with no value, or, with one repo, a file that can't be read, isn't a regular file or is over 64 KiB | `usage` | 2 |
+| `--append-system-prompt` or `-file` with no value, or, when `ws` appends text of its own, a file that can't be read, isn't a regular file or is over 64 KiB | `usage` | 2 |
 | `claude` not on `PATH`                           | `claude_missing`   | 1    |
 | `claude` older than 2.1.302                      | `claude_failed`    | 1    |
 | Claude Code refused the workspace directory as untrusted (see [Trust](#trust)) | `claude_untrusted` | 1 |

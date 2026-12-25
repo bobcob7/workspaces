@@ -858,9 +858,12 @@ func (a *App) startAgent(ctx context.Context, ws *workspace.Workspace, args []st
 	if noPeerTools {
 		disallowed = claude.PeerTools()
 	}
+	if asksThroughWS(ws) {
+		disallowed = append(disallowed, claude.QuestionTools()...)
+	}
 	started, err := a.claude.Start(ctx, claude.StartOptions{
 		Dir: dir, Name: ws.ID, Args: args, ConfigDir: configDir, Env: extra, DisallowedTools: disallowed,
-		Instructions:     sessionInstructions(ws, excludesRepoSettings(args)),
+		Instructions:     sessionInstructions(ws, excludesRepoSettings(args), a.isLoopRun(ws)),
 		InstructionsFile: filepath.Join(a.paths.State, ws.ID, instructionsFile),
 		Hooks:            a.sessionHooks(ws),
 	})
@@ -882,6 +885,15 @@ func (a *App) startAgent(ctx context.Context, ws *workspace.Workspace, args []st
 		a.reportTrust(ctx, ws, trustErr, a.warnConcurrently)
 	}
 	return started, nil
+}
+
+// isLoopRun is loopRun for ws, with a warning for a mark that can't be read.
+func (a *App) isLoopRun(ws *workspace.Workspace) bool {
+	found, err := loopRun(a.loopData, ws)
+	if err != nil {
+		a.warned = append(a.warned, fmt.Sprintf("reading the run mark of %s: %v", ws.ID, err))
+	}
+	return found
 }
 
 // instructionsFile is the file in a workspace's state directory that holds

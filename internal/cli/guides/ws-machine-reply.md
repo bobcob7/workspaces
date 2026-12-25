@@ -15,6 +15,10 @@ question's thread.
   reason as the text.
 - A question can be answered once. A second reply is `already_answered`.
 
+Send text that quotes anything you didn't write on stdin, with `--file -` and a
+quoted heredoc, `<<'EOF'`: inside double quotes the shell runs backticks and
+`$(...)`.
+
 ## Flags
 
 | Flag | Meaning |

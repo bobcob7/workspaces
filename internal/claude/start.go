@@ -61,6 +61,10 @@ type StartOptions struct {
 // child's role opts in.
 func PeerTools() []string { return []string{"SendMessage", "ListAgents"} }
 
+// QuestionTools are the tools that ask the user in Claude's own dialog, which
+// can't be answered from the apps (ADR 0103).
+func QuestionTools() []string { return []string{"AskUserQuestion"} }
+
 // Started is a background session Start started.
 type Started struct {
 	// ID is the session's short id.

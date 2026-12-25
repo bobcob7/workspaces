@@ -130,9 +130,21 @@ func TestApp_loopTick(t *testing.T) {
 		assert.Empty(t, e.store.CreateCalls()[0].Opts.Parent)
 		require.Len(t, e.claude.StartCalls(), 1)
 		assert.Equal(t, []string{"--model", "opus", "Do it"}, e.claude.StartCalls()[0].Opts.Args)
+		assert.Equal(t, []string{"AskUserQuestion"}, e.claude.StartCalls()[0].Opts.DisallowedTools)
+		assert.Contains(t, e.claude.StartCalls()[0].Opts.Instructions, "Nobody answers during a scheduled run.")
+		assert.NotContains(t, e.claude.StartCalls()[0].Opts.Instructions, "ws machine ask")
 		rec := e.loopRecord(t)
 		require.Len(t, rec.Runs, 1)
 		assert.Equal(t, "loop-deps-1a2b3c4d", rec.Runs[0].Workspace)
+	})
+	t.Run("a run on an environment is recorded with it, so its agent keeps the question tool", func(t *testing.T) {
+		e := newTickEnv(t)
+		e.addDueLoop(t)
+		e.app.environment = "linux-server"
+		code, _ := runLoop(t, e.app, e.stdout, "tick", "--json")
+		require.Equal(t, 0, code, e.stderr.String())
+		require.Len(t, e.store.CreateCalls(), 1)
+		assert.Equal(t, "linux-server", e.store.CreateCalls()[0].Opts.Environment)
 	})
 	t.Run("waits for a loop that isn't due", func(t *testing.T) {
 		e := newTickEnv(t)

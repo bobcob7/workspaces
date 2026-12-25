@@ -26,6 +26,9 @@ has `person_unavailable`.
   cancel`): messages go down as `instruction` by default.
 - To tell your parent progress or a fact it did not ask for: messages go up
   as `note` by default. `instruction` and `cancel` up are `wrong_direction`.
+- Send text that quotes anything you didn't write on stdin, with `--file -` and
+  a quoted heredoc, `<<'EOF'`: inside double quotes the shell runs backticks and
+  `$(...)`.
 - To ask something and need the answer, use `ws machine ask`. To answer a
   question, use `ws machine reply`.
 

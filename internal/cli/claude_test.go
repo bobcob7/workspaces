@@ -26,6 +26,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/envscope"
 	"github.com/bobcob7/workspaces/internal/lockfile"
+	"github.com/bobcob7/workspaces/internal/loop"
 	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -98,7 +99,7 @@ func TestApp_newClaudeCmd(t *testing.T) {
 	t.Run("runs", func(t *testing.T) {
 		e := newClaudeEnv(t)
 		e.app.newStores = func(config.Paths, config.Config) stores {
-			return stores{cache: stubCache(), workspaces: e.store, lifetime: stubLifetime()}
+			return stores{cache: stubCache(), workspaces: e.store, lifetime: stubLifetime(), loopData: e.app.loopData}
 		}
 		cmd := e.app.newClaudeCmd()
 		cmd.SetContext(t.Context())
@@ -119,14 +120,14 @@ func TestApp_newClaudeCmd(t *testing.T) {
 func TestApp_claudeNoPeerToolsFlag(t *testing.T) {
 	e := newClaudeEnv(t)
 	e.app.newStores = func(config.Paths, config.Config) stores {
-		return stores{cache: stubCache(), workspaces: e.store, lifetime: stubLifetime()}
+		return stores{cache: stubCache(), workspaces: e.store, lifetime: stubLifetime(), loopData: e.app.loopData}
 	}
 	cmd := e.app.newClaudeCmd()
 	cmd.SetContext(t.Context())
 	require.NoError(t, cmd.ParseFlags([]string{"--no-peer-tools", "buff-bear", "--", "fix it"}))
 	require.NoError(t, cmd.RunE(cmd, cmd.Flags().Args()))
 	require.Len(t, e.claude.StartCalls(), 1)
-	assert.Equal(t, claude.PeerTools(), e.claude.StartCalls()[0].Opts.DisallowedTools)
+	assert.Equal(t, []string{"SendMessage", "ListAgents", "AskUserQuestion"}, e.claude.StartCalls()[0].Opts.DisallowedTools)
 }
 
 func TestApp_artifactHints(t *testing.T) {
@@ -494,7 +495,9 @@ func TestApp_runClaude(t *testing.T) {
 		assert.Contains(t, settings, "PermissionDenied")
 		assert.Equal(t, strings.Join([]string{
 			"--bg", "-n", id, "--settings", settings,
+			"--disallowedTools=AskUserQuestion",
 			"--append-system-prompt=Your repo is in ./n, not in the working directory. Read ./n/CLAUDE.md if it exists, and run git and build commands there.",
+			askPersonRow, deniedRow,
 			"--model", "opus", "fix it", "pwd=" + wsPath,
 		}, "\n")+"\n", string(out), "claude ran in the workspace without the lock")
 		assert.Equal(t, []string{e.paths.Workspaces, wsPath}, e.trustedDirs(t))
@@ -737,20 +740,53 @@ func TestApp_startAgent(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "e8cdf5d8", started.ID)
 		require.Len(t, e.claude.StartCalls(), 1)
-		assert.Equal(t, claude.StartOptions{Dir: "/cfg/workspaces/x", Name: "x", Args: []string{"fix it"}, Env: []string{"WS_CONFIG_DIR=/cfg"}, Instructions: sessionInstructions(&e.ws, false), InstructionsFile: filepath.Join(e.app.paths.State, e.ws.ID, "system-prompt.md"), Hooks: e.app.sessionHooks(&e.ws)}, e.claude.StartCalls()[0].Opts)
+		assert.Equal(t, claude.StartOptions{Dir: "/cfg/workspaces/x", Name: "x", Args: []string{"fix it"}, Env: []string{"WS_CONFIG_DIR=/cfg"}, DisallowedTools: []string{"AskUserQuestion"}, Instructions: sessionInstructions(&e.ws, false, false), InstructionsFile: filepath.Join(e.app.paths.State, e.ws.ID, "system-prompt.md"), Hooks: e.app.sessionHooks(&e.ws)}, e.claude.StartCalls()[0].Opts)
 		assert.NotEmpty(t, e.claude.StartCalls()[0].Opts.Hooks)
 		assert.NotEmpty(t, e.claude.StartCalls()[0].Opts.Instructions)
 	})
-	t.Run("disallows SendMessage and ListAgents only when told to keep the child from them", func(t *testing.T) {
+	t.Run("each kind of session has its own tools and instructions", func(t *testing.T) {
+		withPeer := []string{"SendMessage", "ListAgents", "AskUserQuestion"}
+		for _, tt := range []struct {
+			name                string
+			parent, environment string
+			loopMark, noPeer    bool
+			isLoopRun           bool
+			tools               []string
+		}{
+			{name: "top-level", tools: []string{"AskUserQuestion"}},
+			{name: "top-level without peer tools", noPeer: true, tools: withPeer},
+			{name: "a child", parent: "plan", noPeer: true, tools: withPeer},
+			{name: "a review with a requester", parent: "plan", tools: []string{"AskUserQuestion"}},
+			{name: "a loop run", loopMark: true, isLoopRun: true, tools: []string{"AskUserQuestion"}},
+			{name: "another machine's keeps the question tool", environment: "vega"},
+			{name: "another machine's child", environment: "vega", parent: "plan", noPeer: true, tools: []string{"SendMessage", "ListAgents"}},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				e := newClaudeEnv(t)
+				e.app.paths.State = t.TempDir()
+				e.app.loopData = loop.NewDataStore(e.app.paths.State)
+				e.ws.Parent, e.ws.Environment = tt.parent, tt.environment
+				if tt.loopMark {
+					e.app.writeRunMark(e.ws.ID, "deps")
+				}
+				_, err := e.app.startAgent(t.Context(), &e.ws, []string{"fix it"}, "", tt.noPeer)
+				require.NoError(t, err)
+				require.Len(t, e.claude.StartCalls(), 1)
+				got := e.claude.StartCalls()[0].Opts
+				assert.Equal(t, tt.tools, got.DisallowedTools)
+				assert.Equal(t, sessionInstructions(&e.ws, false, tt.isLoopRun), got.Instructions)
+				assert.Equal(t, []string{"fix it"}, got.Args)
+			})
+		}
+	})
+	t.Run("a run mark that can't be read counts as a loop run, as it does for the daemon", func(t *testing.T) {
 		e := newClaudeEnv(t)
-		_, err := e.app.startAgent(t.Context(), &e.ws, []string{"fix it"}, "", true)
-		require.NoError(t, err)
-		require.Len(t, e.claude.StartCalls(), 1)
-		assert.Equal(t, claude.PeerTools(), e.claude.StartCalls()[0].Opts.DisallowedTools)
-		_, err = e.app.startAgent(t.Context(), &e.ws, []string{"fix it"}, "", false)
-		require.NoError(t, err)
-		require.Len(t, e.claude.StartCalls(), 2)
-		assert.Empty(t, e.claude.StartCalls()[1].Opts.DisallowedTools)
+		e.app.paths.State = t.TempDir()
+		e.app.loopData = loop.NewDataStore(e.app.paths.State)
+		require.NoError(t, os.MkdirAll(filepath.Join(e.app.paths.State, e.ws.ID, "loop.toml"), 0o755))
+		assert.True(t, e.app.isLoopRun(&e.ws))
+		require.Len(t, e.app.warned, 1)
+		assert.Contains(t, e.app.warned[0], "reading the run mark of x: ")
 	})
 	t.Run("an untrusted start after a trust failure names the workspace directory", func(t *testing.T) {
 		e := newClaudeEnv(t)
@@ -833,7 +869,8 @@ func TestApp_startAgent_instructions(t *testing.T) {
 			_, err := e.app.startAgent(t.Context(), &e.ws, []string{"fix it"}, "", false)
 			require.NoError(t, err)
 			got := e.claude.StartCalls()[0].Opts
-			assert.Equal(t, tt.want, got.Instructions != "")
+			assert.Equal(t, tt.want, strings.Contains(got.Instructions, "Your repo is in "))
+			assert.Contains(t, got.Instructions, askPersonRow)
 			assert.Equal(t, []string{"fix it"}, got.Args)
 			assert.Equal(t, filepath.Join(e.app.paths.State, e.ws.ID, "system-prompt.md"), got.InstructionsFile)
 		})
@@ -1241,7 +1278,7 @@ func TestApp_runClaude_untouched(t *testing.T) {
 				return config.NewPaths(t.TempDir()), cfg, nil
 			}}
 			e.app.newStores = func(config.Paths, config.Config) stores {
-				return stores{cache: stubCache(), workspaces: e.store, lifetime: stubLifetime()}
+				return stores{cache: stubCache(), workspaces: e.store, lifetime: stubLifetime(), loopData: e.app.loopData}
 			}
 			argv := append([]string{"claude", "--json", "--name", "Fix Login"}, flags...)
 			argv = append(argv, "--", "fix it", "--model", "opus")
@@ -1263,7 +1300,7 @@ func TestApp_runClaude_untouched(t *testing.T) {
 			return nil, errTest
 		}
 		e.app.newStores = func(config.Paths, config.Config) stores {
-			return stores{cache: stubCache(), workspaces: e.store, lifetime: stubLifetime()}
+			return stores{cache: stubCache(), workspaces: e.store, lifetime: stubLifetime(), loopData: e.app.loopData}
 		}
 		code := e.app.execute(t.Context(), e.app.newRootCmd(), []string{"claude", "--name", "Fix Login", "--", "fix it"})
 		require.Equal(t, exitOK, code, e.stderr.String())
