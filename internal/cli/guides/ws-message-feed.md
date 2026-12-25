@@ -6,7 +6,9 @@ ws message feed [--wait DUR] [--version V] [--json]
 
 Lists what the person is told or asked: open questions and approval
 requests, messages from agents, loop runs that are blocked, actions Claude
-Code blocked (`blocked_action`) and folders it doesn't trust (`untrusted`). An
+Code denied (`blocked_action`) and folders it doesn't trust (`untrusted`). A
+denial is reported by a hook `ws` adds to its background Claude sessions on
+this machine, so a `claude-headless` or `ws` runner agent's isn't listed. An
 `untrusted` item appears when `ws` can't trust a session's folder, and closes
 when it next can. It is made only when the daemon is running, and not for a
 start made from an agent's session, so a feed without one doesn't mean that

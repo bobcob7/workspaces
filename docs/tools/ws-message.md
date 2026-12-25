@@ -21,11 +21,14 @@ ws message allow <MESSAGE-ID> --sha256 <HASH> [--json]
 ```
 
 - `feed` lists what the person is told or asked: open questions and approval
-  requests, messages from agents, blocked loop runs, blocked actions
+  requests, messages from agents, blocked loop runs, denied actions
   (`blocked_action`) and folders Claude Code doesn't trust (`untrusted`, one
-  open item per workspace, closed when `ws` next trusts the folder).
-  It is the desktop app's feed (`Mail.Feed`). With `--wait` it blocks up to
-  30s until the feed is no longer the `--version` you pass; its `version`
+  open item per workspace, closed when `ws` next trusts the folder). A
+  `blocked_action` item comes from the `PermissionDenied` hook `ws` adds to its
+  background Claude sessions on this machine
+  ([ws claude](ws-claude.md)). It is the desktop app's feed (`Mail.Feed`). With
+  `--wait` it blocks up to 30s until the feed is no longer the `--version` you
+  pass; its `version`
   is what to pass next time. A child's question nobody answered for 10 minutes
   is listed with `via` `child` and its parent's name in `parent_name`; a
   blocked loop's name is in `loop`. A body and an answer's text are cut at
@@ -34,7 +37,7 @@ ws message allow <MESSAGE-ID> --sha256 <HASH> [--json]
   no longer lists. An id that never was an item, or whose workspace was
   removed, is `no_message`.
 - `read` marks feed items as read (`Mail.Receipt`), so they leave the open
-  feed. It closes a `message` or `loop_blocked` item. Up to 100 ids; an
+  feed. It closes a `message`, `loop_blocked` or `blocked_action` item. Up to 100 ids; an
   unknown id, or a child's question (`not_in_tree`), marks nothing.
 
 - `allow` approves a `blocked_action` item (`Mail.Allow`), so the agent runs
