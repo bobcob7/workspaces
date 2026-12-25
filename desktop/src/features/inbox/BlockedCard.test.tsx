@@ -109,6 +109,7 @@ describe("BlockedCard", () => {
     show(item());
     expect(allowButton()).toBeDisabled();
     boxHeight = 100;
+    commandEnd = 50;
     act(() => void window.dispatchEvent(new Event("resize")));
     expect(allowButton()).toBeEnabled();
   });
