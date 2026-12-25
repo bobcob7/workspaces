@@ -88,6 +88,17 @@ describe("WaitingBanner", () => {
     expect(screen.getByText("Merge U+202EonU+200B?")).toBeInTheDocument();
   });
 
+  it("says that an action was blocked, and Review opens the newest, the one that can be allowed", async () => {
+    const first = question({ id: older.id, type: "blocked_action", createdAt: "2026-10-18T08:00:00Z" });
+    const last = question({ id: newest.id, type: "blocked_action", createdAt: "2026-10-18T09:00:00Z" });
+    const store = testStore({ state: { inbox: inboxWith([first, last, middle]) } });
+    renderWithStore(<WaitingBanner workspaceId="fix-login" />, store);
+    expect(screen.getByText("Claude Code blocked an action (2)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Answer" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Review" }));
+    expect(store.getState().inbox.selected).toBe(newest.id);
+  });
+
   it("has no control to dismiss it", () => {
     renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([older]) } }));
     expect(screen.queryByRole("button", { name: /dismiss|close/i })).not.toBeInTheDocument();

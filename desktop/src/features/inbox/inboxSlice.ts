@@ -82,6 +82,19 @@ export const answerItem = createAppThunk<void, { readonly id: string; readonly t
   },
 );
 
+/** Approves a blocked action, by the hash of the command that was shown. */
+export const allowItem = createAppThunk<void, { readonly id: string; readonly sha256: string }>(
+  "inbox/allow",
+  async ({ id, sha256 }, { extra, rejectWithValue }) => {
+    try {
+      await extra.api.feedAllow(id, sha256);
+      return undefined;
+    } catch (err: unknown) {
+      return rejectWithValue(toAppError(err));
+    }
+  },
+);
+
 // A failure is left alone: the item stays open, and showing it again tries again.
 export const markRead = createAppThunk<void, string>("inbox/read", async (id, { extra }) => {
   await extra.api.feedRead([id]).catch(() => undefined);
@@ -158,11 +171,19 @@ export const selectionOf = ({ selected, items, loaded }: InboxState): Selection 
 
 /**
  * A workspace's open questions, oldest first, which is what its waiting banner is for (design section 12).
- * No other type raises it; a blocked action's "Review" form is not built yet. Returns a new array each call, so select it with a shallow comparison. */
+ * Returns a new array each call, so select it with a shallow comparison. */
 export const waitingFor = (items: readonly FeedItem[], workspaceId: string): readonly FeedItem[] =>
   items
     .filter((item) => item.type === "question" && item.open && item.workspace === workspaceId)
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+
+/**
+ * A workspace's open blocked actions, newest first: only the newest can still be allowed.
+ * Returns a new array each call, so select it with a shallow comparison. */
+export const blockedFor = (items: readonly FeedItem[], workspaceId: string): readonly FeedItem[] =>
+  items
+    .filter((item) => item.type === "blocked_action" && item.open && item.workspace === workspaceId)
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 
 /** The snapshot's item, with what `feed_item` said of it: what was cut or left out, and how it closed. */
 const merged = (item: FeedItem, full: FeedItem | undefined): FeedItem => {
@@ -175,7 +196,12 @@ const merged = (item: FeedItem, full: FeedItem | undefined): FeedItem => {
   if (!item.truncated || full.truncated || !covered) {
     return now;
   }
-  const { body, options, blocked, untrusted } = full;
+  const { body, options, untrusted } = full;
+  // Whether an approval waits to be typed is the snapshot's too.
+  const blocked =
+    full.blocked === null || item.blocked === null
+      ? full.blocked
+      : { ...full.blocked, delivery: item.blocked.delivery, held_reason: item.blocked.held_reason };
   // The delivery and its held reason are the snapshot's, which is newer.
   const answer = now.answer === null || full.answer === null ? now.answer : { ...now.answer, text: full.answer.text };
   return { ...now, body, options, blocked, untrusted, answer, truncated: false };
