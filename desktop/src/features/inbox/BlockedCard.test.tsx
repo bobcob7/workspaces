@@ -87,6 +87,14 @@ describe("BlockedCard", () => {
     expect(allowButton()).toBeEnabled();
   });
 
+  it("doesn't count a jump past the end of the command, to what follows it", () => {
+    commandEnd = 4000;
+    show(item());
+    commandEnd = -300;
+    fireEvent.scroll(details());
+    expect(allowButton()).toBeDisabled();
+  });
+
   it("keeps a 32 KiB command with one long line whole", () => {
     commandEnd = 4000;
     const long = `${"x".repeat(32000)}\n${"y".repeat(767)}`;

@@ -41,6 +41,8 @@ const EXTRA = new Set([
   "inbox-question-light-desktop.png",
   "inbox-question-dark-phone.png",
   "inbox-question-held-dark-desktop.png",
+  "inbox-blocked-light-desktop.png",
+  "inbox-blocked-long-dark-phone.png",
 ]);
 
 const read = (f) => fs.readFileSync(path.join(dir, f), "utf8");

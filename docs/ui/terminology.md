@@ -13,6 +13,7 @@ thing"[^nng].
 | **agent** | A Claude Code (or ws runner) session working in a workspace | The Agents section, its rows, "New agent", "Stop agent" | "session" (except the session id fact), "entry", "job" |
 | **Inbox** | The section listing what agents ask and tell the person | "Inbox", groups "Waiting for you" and "Earlier" | "notifications", "mail" |
 | **question** | Something an agent asks the person and waits to have answered | "fix-login asks", "Send" | "prompt" (that's Claude's own dialog) |
+| **blocked action** | Something Claude Code's permission check refused to run | "Claude Code blocked an action", "Allow this action", "Review" | "approval request" (that's an agent asking), "denied" |
 | **shell** | An interactive terminal in a workspace, with no agent | "New shell", rows in Agents that have only a shell | "shell workspace" in titles |
 | **environment** | A machine enrolled with `ws env` that runs agents, reviews and loops; "this machine" is the local one | Badges, filters, pickers: "Environment: mini" | "env", "host" (a forge host is something else), "machine" (except "this machine") |
 | **stale shell** | A shell started before the ws daemon, with an old process environment | The chip "Started before the daemon" | "old environment" (audit A102) |
@@ -46,6 +47,7 @@ Use these words exactly.
 | **Waiting for answer** | The banner on an agent with an open question; with several, "Waiting for answer (3)" |
 | **Not picked up yet** | The person answered and the agent hasn't read it |
 | **Not delivered yet** | ws couldn't tell the agent yet, for example because Claude shows a dialog; shown with "Open session" |
+| **Folder not trusted** | ws couldn't record trust for the agent's folder; shown with "Open terminal" |
 | **Withdrawn by the agent** | The agent took the question back |
 
 ## Verbs

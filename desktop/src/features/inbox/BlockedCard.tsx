@@ -35,7 +35,7 @@ const useSeenToEnd = () => {
     const view = box.current?.getBoundingClientRect();
     const command = end.current?.getBoundingClientRect();
     // A pane that isn't shown has no height, and shows nothing. A pixel covers rounding.
-    if (view !== undefined && command !== undefined && view.height > 0 && command.bottom <= view.bottom + 1) {
+    if (view !== undefined && command !== undefined && view.height > 0 && command.bottom > view.top && command.bottom <= view.bottom + 1) {
       setSeen(true);
     }
   }, []);
