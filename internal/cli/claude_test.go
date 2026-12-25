@@ -486,8 +486,13 @@ func TestApp_runClaude(t *testing.T) {
 		assert.Equal(t, id+"  e8cdf5d8  "+wsPath+"\n", e.stdout.String())
 		out, err := os.ReadFile(filepath.Join(e.scratch, "out"))
 		require.NoError(t, err)
+		exe, err := os.Executable()
+		require.NoError(t, err)
+		settings, err := claude.MergeSettings(nil, permissionHooks(exe))
+		require.NoError(t, err)
+		assert.Contains(t, settings, "PermissionDenied")
 		assert.Equal(t, strings.Join([]string{
-			"--bg", "-n", id, "--settings", `{"worktree":{"bgIsolation":"none"}}`,
+			"--bg", "-n", id, "--settings", settings,
 			"--append-system-prompt=Your repo is in ./n, not in the working directory. Read ./n/CLAUDE.md if it exists, and run git and build commands there.",
 			"--model", "opus", "fix it", "pwd=" + wsPath,
 		}, "\n")+"\n", string(out), "claude ran in the workspace without the lock")
@@ -699,7 +704,8 @@ func TestApp_startAgent(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "e8cdf5d8", started.ID)
 		require.Len(t, e.claude.StartCalls(), 1)
-		assert.Equal(t, claude.StartOptions{Dir: "/cfg/workspaces/x", Name: "x", Args: []string{"fix it"}, Env: []string{"WS_CONFIG_DIR=/cfg"}, Instructions: sessionInstructions(&e.ws, false), InstructionsFile: filepath.Join(e.app.paths.State, e.ws.ID, "system-prompt.md")}, e.claude.StartCalls()[0].Opts)
+		assert.Equal(t, claude.StartOptions{Dir: "/cfg/workspaces/x", Name: "x", Args: []string{"fix it"}, Env: []string{"WS_CONFIG_DIR=/cfg"}, Instructions: sessionInstructions(&e.ws, false), InstructionsFile: filepath.Join(e.app.paths.State, e.ws.ID, "system-prompt.md"), Hooks: e.app.sessionHooks(&e.ws)}, e.claude.StartCalls()[0].Opts)
+		assert.NotEmpty(t, e.claude.StartCalls()[0].Opts.Hooks)
 		assert.NotEmpty(t, e.claude.StartCalls()[0].Opts.Instructions)
 	})
 	t.Run("disallows SendMessage and ListAgents only when told to keep the child from them", func(t *testing.T) {

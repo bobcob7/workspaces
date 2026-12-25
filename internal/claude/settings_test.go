@@ -91,7 +91,7 @@ func TestMergeSettings_hooks(t *testing.T) {
 	} {
 		t.Run("refuses when "+name, func(t *testing.T) {
 			_, err := merge(t, in)
-			assert.ErrorIs(t, err, ErrSettingsArg)
+			require.ErrorIs(t, err, ErrSettingsArg)
 			assert.ErrorIs(t, CheckArgs([]string{"--settings", in}), ErrSettingsArg)
 		})
 	}

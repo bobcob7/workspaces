@@ -5,11 +5,13 @@ ws message feed [--wait DUR] [--version V] [--json]
 ```
 
 Lists what the person is told or asked: open questions and approval
-requests, messages from agents, and loop runs that are blocked. The types
-`blocked_action` and `untrusted` are reserved: `ws` makes no such item yet, so
-a feed without one doesn't mean that nothing was blocked or untrusted. The
-desktop app reads this same feed. With `--wait` it blocks until the feed changes, so a live view
-can follow it without polling. It marks nothing as read; `ws message read`
+requests, messages from agents, loop runs that are blocked, and actions Claude
+Code denied (`blocked_action`). A denial is reported by a hook `ws` adds to its
+background Claude sessions on this machine, so a `claude-headless` or `ws`
+runner agent's isn't listed. The type `untrusted` is reserved: `ws` makes no
+such item yet, so a feed without one doesn't mean that every folder is trusted.
+The desktop app reads this same feed. With `--wait` it blocks until the feed
+changes, so a live view can follow it without polling. It marks nothing as read; `ws message read`
 does that.
 
 ## Flags
