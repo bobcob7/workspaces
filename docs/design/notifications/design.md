@@ -276,14 +276,17 @@ If the box already holds text the user left there, `ws` doesn't type
 (`DialogError{Waiting: "unsent text in the box"}`). Today it would append to it
 and send both.
 
-**Long pastes.** A 374-character line and a 3-line message showed in the box as
-typed. A 2499-character one showed as `[Pasted text #1]` and was recorded in the
-transcript inside `<pasted_content>`; where the limit lies between is unknown.
-So:
+**Long pastes.** A paste of more than 800 characters, or with more than two
+line breaks, shows in the box as a placeholder and is recorded in the transcript
+inside `<pasted_content>` (2.1.358; recorded in
+[testdata/screens](../../../internal/claude/testdata/screens/README.md)). So:
 
 - Step 6 accepts the box holding the message (white space ignored), or nothing
-  but one paste placeholder, `[Pasted text #1]` or `[Pasted text #2 +30 lines]`.
-  The box was empty before the paste.
+  but one paste placeholder whose count is the message's line breaks:
+  `[Pasted text #1]` with none, `[Pasted text #2 +1 line]` with one and
+  `[Pasted text #2 +30 lines]` with 30. The box was empty before the paste.
+- A placeholder left in the box is unsent text, on a later attach too, so a
+  second send pastes nothing over it.
 - `Recorded` also accepts an entry, typed or queued, that is exactly the message
   inside `<pasted_content id="877f">\n…\n</pasted_content id="877f">`. A
   `<pasted_content` in the message is stored there as `<\pasted_content`.

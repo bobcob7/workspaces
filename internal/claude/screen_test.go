@@ -21,12 +21,20 @@ var recordings = map[string]screenState{
 	"busy-queued":       screenReady,
 	"idle":              screenReady,
 	"login":             screenReady,
-	"permission-bash":   screenOther,
-	"permission-edit":   screenOther,
-	"trust":             screenOther,
-	"typed-multiline":   screenTyped,
-	"typed-short":       screenTyped,
-	"unsent-text":       screenTyped,
+	// A long paste, not submitted: the placeholder is text in the box.
+	"pasted-many-lines":                  screenTyped,
+	"pasted-one-line":                    screenTyped,
+	"pasted-one-line-newline":            screenTyped,
+	"pasted-one-line-newline-reattached": screenTyped,
+	"pasted-one-line-reattached":         screenTyped,
+	"pasted-second":                      screenTyped,
+	"pasted-two-lines":                   screenTyped,
+	"permission-bash":                    screenOther,
+	"permission-edit":                    screenOther,
+	"trust":                              screenOther,
+	"typed-multiline":                    screenTyped,
+	"typed-short":                        screenTyped,
+	"unsent-text":                        screenTyped,
 }
 
 // recording is the path of the recorded screen name.

@@ -34,6 +34,25 @@ terminal emulator of that size to get the screen
 | `trust.raw` | `hello`, `claude stop`, trust entry removed, attach from the session's folder | none / none (state `stopped`) |
 | `login.raw` | `hello` with no gateway, token or onboarding entry. The box shows the dim placeholder `Once fixed, send a message` | idle / none (state `blocked`) |
 
+## Long pastes
+
+Recorded the same day with `--permission-mode default`, after a turn of
+`hello`: attach, wait 3 s, bracketed paste, wait 2 s, no Enter. A
+`-reattached` file is the next attach after detaching from that one. Several
+were recorded in one session, so the numbers after `#` differ. All are
+`idle` with no `waitingFor`.
+
+| File | Pasted | The box shows |
+|---|---|---|
+| `pasted-one-line.raw`, `-reattached` | one line of 802 characters | `[Pasted text #1]` |
+| `pasted-second.raw` | one line of 1000 characters, after that one | `[Pasted text #2]` |
+| `pasted-one-line-newline.raw`, `-reattached` | one line of 2000 characters and a line break | `[Pasted text #1 +1 line]` |
+| `pasted-two-lines.raw` | two lines of 900 characters | `[Pasted text #6 +1 line]` |
+| `pasted-many-lines.raw` | 200 short lines | `[Pasted text #7 +199 lines]` |
+
+A paste is shown as typed up to 800 characters and two line breaks; more of
+either gives the placeholder. The count is of line breaks.
+
 ## Not recorded
 
 `idle-placeholder`: no signed-in, idle session drew a placeholder. Tried: a
