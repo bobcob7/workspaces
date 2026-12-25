@@ -87,9 +87,9 @@ type Typer interface {
 }
 
 // NotTyped is a Typer's refusal that it can explain. With Retry true nothing
-// was typed. With Retry false it is claude.ErrNotDelivered: the text was pasted
-// and entered but Claude didn't record it, so it may have arrived, and another
-// try, which counts towards the limit, may type it twice.
+// was typed. With Retry false the text was pasted, and may have arrived or may
+// yet be sent from the input box, so another try may type it twice. A Typer's
+// error that is neither this nor ErrNoTyping is taken the same way.
 type NotTyped interface {
 	error
 	Reason() string // one line for a person

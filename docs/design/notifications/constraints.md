@@ -180,9 +180,9 @@ Code 2.1.358, `ws` and `ws-online` built from the branch, each scratch set with
 its own `HOME`, `CLAUDE_CONFIG_DIR`, `WS_CONFIG_DIR`, `XDG_RUNTIME_DIR` and
 daemon. Answers were given in the web app with headless Chromium.
 
-**Result:** items 1, 2, 3, 7 and 8 passed every time. **Item 6 fails on this
-branch**, and fails for a long one-line command even with T25 merged in.
-Item 6 passes since the long paste fix: see "Item 6 after the long paste fix".
+**Result:** items 1, 2, 3, 7 and 8 passed every time, at `e60f5c08`. Item 6
+passes at `e416fddb`, which has the `PermissionDenied` hook and the long paste
+fix (see below); `e60f5c08` had neither.
 
 | # | Item | Passes | Seen |
 |---|---|---|---|
@@ -191,42 +191,23 @@ Item 6 passes since the long paste fix: see "Item 6 after the long paste fix".
 | 3 | The same, with a permission prompt open | 3/3 | "Not delivered yet", "the agent isn't at its prompt"; after 40 s the prompt was unchanged and no notice had been sent. Pressing `1` in an attached terminal ran the command, and the notice arrived 9–16 s later |
 | 4 | A child's question past 10 minutes | 1/1 | Listed as `i4's child`, "i4 hasn't answered in 10 minutes."; answered by the person, the child woke within 1 s. No notice was typed |
 | 5 | A question open 60 minutes, then answered | 1/1 | Answered after 60 min 49 s. The same waiting process was still running; it printed the answer and the agent woke |
-| 6 | A blocked action, allowed from the app, on this branch | **0/1** | Claude Code blocked the command and it didn't run, but **no item appeared**. The session's `--settings` has no `PermissionDenied` hook and `ws machine hook` is an unknown operation: T25 is on `origin/feat/notify-t25` (`09796dcc`) and isn't merged here |
+| 6 | A blocked action, allowed from the app | 2/2 | See "Item 6" below |
 | 7 | Daemon and `ws-online` restarted during a question | 3/3 | `kill -9` of the daemon, then `ws-online` restarted. The feed was identical before and after (open and closed items); the answer woke the agent. In one round nothing else started the daemon for 20 s, and the waiting command did |
 | 8 | A root-repo workspace made by `ws` from `origin/main`, restored with this build | 3/3 | `ws restore` brought back all three. Each woke with a web answer, and each got the typed notice after its wait was killed |
 
-### Item 6 with T25 merged
+### Item 6
 
-Not this branch: a throwaway build of the tree `git merge-tree` gives for
-`e60f5c08` and `09796dcc` (conflicts only in `docs/tools/ws-message.md` and
-`guides/ws-message-feed.md`). Nothing was merged or pushed from it.
-
-| Command | Passes | Seen |
-|---|---|---|
-| Short, one line | 1/1 | Card with Allow; the approval was typed, the command ran once, the item closed as allowed |
-| Over 2900 characters, three newlines | 1/1 | Allow enabled only after scrolling to the end; typed, submitted, ran, closed as allowed |
-| Over 2900 characters, one line | **0/2** | The approval was pasted into the box as `[Pasted text #N +1 line]` and **Enter was never pressed**. The card said "Not delivered yet" |
-
-- **Cause.** `pastePlaceholder` (`internal/claude/send.go:72`) accepts
-  `+N lines` only. Claude Code writes `+1 line` for the approval of a long
-  one-line command, which has one newline. The line is the same on this branch.
-- **What followed (1 run).** Enter pressed by hand submitted the approval and
-  the command ran. The card stayed "Not delivered yet", and `ws` pasted the
-  approval into the box a second time. About 10 minutes after Allow, the card
-  offered **Allow this action** again, for a command that had already run.
-- **What the reviewer gets.** A long approval is recorded wrapped in
-  `<pasted_content>`, both multi-line and submitted by hand.
-
-### Item 6 after the long paste fix
-
-Run at `e416fddb` (T25 and the `+1 line` fix both in) on 2026-12-25 (UTC), with
-the same pod, Claude Code and scratch directories as above, Allow pressed in
-the web app.
+Run at `e416fddb` on 2026-12-25 (UTC), with the same pod, Claude Code and
+scratch directories as above, Allow pressed in the web app.
 
 | Command | Passes | Seen |
 |---|---|---|
 | Blocked, 3015 characters, one line | **2/2** | Allow enabled only after scrolling to the end. The approval showed as `[Pasted text #1 +1 line]` (seen in 1 run's log) and was submitted about 1.5 s after the tap, once, wrapped in `<pasted_content>`. The command ran once. The item closed as Allowed, and no message was left open |
 
+- A long approval is recorded wrapped in `<pasted_content>`.
+- Short commands and ones with several newlines passed once each in an earlier
+  build without the fix.
+- Not run live: an approval that `ws` can't tell reached Claude (`maybe_sent`).
 - The reviewer was again scripted. 2.1.358 asks it for a
   `<severity>N</severity>` score, and the transcript it shows has one JSON line
   per turn and per action. The proxy scored a `BLOCKME` command 90 until a

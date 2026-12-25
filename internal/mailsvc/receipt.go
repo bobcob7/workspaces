@@ -41,12 +41,31 @@ func (s *Service) Receipt(ctx context.Context, c Identity, r mailapi.ReceiptRequ
 			return 0, mailapi.Errorf(mailapi.CodeNotInTree, "%s is not addressed to you; only the recipient may record a receipt", id)
 		}
 	}
-	for _, id := range r.IDs {
-		if err = s.store.Receipt(ctx, f.root, mail.Receipt{ID: id, State: state, At: s.clock().UTC(), By: by}); err != nil {
-			return 0, s.storeError(err)
-		}
+	if err = s.writeReceipts(ctx, f.root, r.IDs, state, by); err != nil {
+		return 0, err
 	}
 	return len(r.IDs), nil
+}
+
+// writeReceipts records state for each of ids. A read one keeps that an item's
+// approval may have been typed.
+func (s *Service) writeReceipts(ctx context.Context, root string, ids []string, state mail.State, by string) error {
+	s.changes.items.Lock()
+	defer s.changes.items.Unlock()
+	for _, id := range ids {
+		e, err := s.entryByID(ctx, root, id)
+		if err != nil {
+			return err
+		}
+		receipt := mail.Receipt{ID: id, State: state, At: s.clock().UTC(), By: by}
+		if state == mail.StateRead {
+			receipt.Detail = keptDetail(&e)
+		}
+		if err := s.store.Receipt(ctx, root, receipt); err != nil {
+			return s.storeError(err)
+		}
+	}
+	return nil
 }
 
 // receiptAs is who a receipt of state is recorded by. The person may only mark

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,6 +17,12 @@ import (
 // typerApp is sendApp with workspace "a" recording the background session s1,
 // live and idle; sendErr is what Send returns.
 func typerApp(t *testing.T, edit func(*workspace.Session, *claude.Session), sendErr error) (sessionTyper, *[]string) {
+	t.Helper()
+	typer, sent, _ := typerMockedApp(t, edit, sendErr)
+	return typer, sent
+}
+
+func typerMockedApp(t *testing.T, edit func(*workspace.Session, *claude.Session), sendErr error) (sessionTyper, *[]string, *mockedApp) {
 	t.Helper()
 	e, _ := sendApp(t)
 	record := workspace.Session{Kind: workspace.SessionClaude, ClaudeSessionID: "s1"}
@@ -42,7 +49,7 @@ func typerApp(t *testing.T, edit func(*workspace.Session, *claude.Session), send
 		return workspace.Workspace{ID: "a"}, nil
 	}
 	e.store.SessionFunc = func(string) (workspace.Session, error) { return record, nil }
-	return sessionTyper{app: e.app}, sent
+	return sessionTyper{app: e.app}, sent, e
 }
 
 func TestSessionTyper(t *testing.T) {
@@ -83,10 +90,12 @@ func TestSessionTyper(t *testing.T) {
 		reason string
 		retry  bool
 	}{
-		"not recorded": {claude.ErrNotDelivered, reasonUnread, false},
-		"a dialog":     {&claude.DialogError{Waiting: "permission prompt"}, reasonDialog, true},
-		"untrusted":    {claude.ErrUntrusted, reasonUntrusted, true},
-		"no session":   {claude.ErrNoSession, reasonStopped, true},
+		"not recorded":  {claude.ErrNotDelivered, reasonUnread, false},
+		"pasted text":   {&claude.DialogError{Waiting: "x", Pasted: true}, reasonDialog, false},
+		"early failure": {fmt.Errorf("x: %w", claude.ErrNothingTyped), reasonUnreached, true},
+		"a dialog":      {&claude.DialogError{Waiting: "permission prompt"}, reasonDialog, true},
+		"untrusted":     {claude.ErrUntrusted, reasonUntrusted, true},
+		"no session":    {claude.ErrNoSession, reasonStopped, true},
 	} {
 		t.Run("Send's "+name+" has a reason", func(t *testing.T) {
 			typer, _ := typerApp(t, nil, c.err)
@@ -96,6 +105,37 @@ func TestSessionTyper(t *testing.T) {
 			require.True(t, ok)
 			assert.Equal(t, c.reason, refused.Reason())
 			assert.Equal(t, c.retry, refused.Retry())
+		})
+	}
+	t.Run("an unexplained failure of Send may have typed the text", func(t *testing.T) {
+		typer, _ := typerApp(t, nil, errTest)
+		err := typer.Type(t.Context(), "a", "notice")
+		require.ErrorIs(t, err, errTest)
+		_, ok := errors.AsType[mailsvc.NotTyped](err)
+		assert.False(t, ok)
+	})
+	for name, breakIt := range map[string]func(*mockedApp){
+		"the lookup of the workspace": func(e *mockedApp) {
+			e.store.FindFunc = func(string) (workspace.Workspace, error) { return workspace.Workspace{}, errTest }
+		},
+		"the session record": func(e *mockedApp) {
+			e.store.SessionFunc = func(string) (workspace.Session, error) { return workspace.Session{}, errTest }
+		},
+		"claude agents": func(e *mockedApp) {
+			client, ok := e.app.claude.(*claudeClientMock)
+			require.True(t, ok)
+			client.AgentsFunc = func(context.Context, claude.ListOptions) ([]claude.Session, error) { return nil, errTest }
+		},
+		"the send lock": func(e *mockedApp) { e.app.paths.State = "/dev/null" },
+	} {
+		t.Run(name+" failing is before anything is typed, and retried", func(t *testing.T) {
+			typer, sent, e := typerMockedApp(t, nil, nil)
+			breakIt(e)
+			refused, ok := errors.AsType[mailsvc.NotTyped](typer.Type(t.Context(), "a", "notice"))
+			require.True(t, ok)
+			assert.True(t, refused.Retry())
+			assert.Equal(t, reasonUnreached, refused.Reason())
+			assert.Empty(t, *sent)
 		})
 	}
 }

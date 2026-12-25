@@ -31,6 +31,12 @@ const (
 	hookLimit = 8 * time.Second
 	// maxHookInputBytes is the largest input the hook reads.
 	maxHookInputBytes = 256 << 10
+	// maxHookCommandBytes and maxHookTextBytes are the most of a command, and of
+	// the other texts, the hook reports, so that the report fits the daemon's
+	// limit however it is escaped. A command cut here is still over what can be
+	// allowed (32 KiB).
+	maxHookCommandBytes = 40 << 10
+	maxHookTextBytes    = 4 << 10
 	// maxHookLogBytes is the most of an error the hook writes to the daemon log.
 	maxHookLogBytes = 500
 )
@@ -132,9 +138,18 @@ func readDenied(r io.Reader) (cwd string, blocked *mailapi.Blocked, err error) {
 		return "", nil, err
 	}
 	return in.Cwd, &mailapi.Blocked{
-		Tool: in.ToolName, Command: command, Reason: in.Reason, Session: in.SessionID, ToolUseID: in.ToolUseID,
+		Tool: cutText(in.ToolName, maxHookTextBytes), Command: cutText(command, maxHookCommandBytes),
+		Reason: cutText(in.Reason, maxHookTextBytes), Session: cutText(in.SessionID, maxHookTextBytes), ToolUseID: cutText(in.ToolUseID, maxHookTextBytes),
 		Subagent: len(in.AgentID) > 0 && in.AgentID.Kind() != 'n',
 	}, nil
+}
+
+// cutText is s cut to at most limit bytes, on a character boundary.
+func cutText(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	return strings.ToValidUTF8(s[:limit], "")
 }
 
 // deniedCommand is what was denied: Bash's command, or another tool's input as

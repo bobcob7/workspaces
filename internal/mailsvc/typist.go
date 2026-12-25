@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/mailapi"
 )
 
 // ErrNoTyping is a Typer's answer for a workspace whose agent gets its mail
@@ -116,7 +117,7 @@ func (t *Typist) look(ctx context.Context) time.Time {
 	for i := range approvals {
 		p := &approvals[i]
 		due := p.next
-		if p.stuck || !due.After(now) {
+		if !due.After(now) {
 			due = p.made.Add(approvalLife)
 		}
 		if due.After(now) && due.Before(next) {
@@ -171,12 +172,9 @@ func (t *Typist) find(ctx context.Context) (found []notice, unread map[string]bo
 // setPending counts what is remembered, which includes the answers of a
 // mailbox that can't be read now.
 func (t *Typist) setPending() {
-	approvals := t.store.pendingApprovals()
-	for i := range approvals {
-		if !approvals[i].stuck {
-			t.pending.Store(true)
-			return
-		}
+	if len(t.store.pendingApprovals()) > 0 {
+		t.pending.Store(true)
+		return
 	}
 	for _, state := range t.seen {
 		if !state.done {
@@ -318,7 +316,7 @@ func (t *Typist) approve(ctx context.Context) map[string]bool {
 			break
 		}
 		t.approveOne(ctx, p)
-		if have, ok := t.store.approvalOf(p.root, p.id); ok && !have.stuck {
+		if _, ok := t.store.approvalOf(p.root, p.id); ok {
 			waiting[p.workspace] = true
 		}
 	}
@@ -330,50 +328,70 @@ func (t *Typist) approve(ctx context.Context) map[string]bool {
 // is tried again: anything else may have reached Claude, which would then be
 // told twice to run the command.
 func (t *Typist) approveOne(ctx context.Context, p *pendingApproval) {
-	now := t.clock()
-	if now.Sub(p.made) >= approvalLife {
-		t.release(ctx, p)
-		return
-	}
-	if p.stuck || p.next.After(now) {
-		return
-	}
-	current, err := t.current(ctx, p)
-	switch {
-	case err != nil:
-		t.log.ErrorContext(ctx, "reading a blocked action to approve", "id", p.id, "error", err)
-		return
-	case !current:
-		t.release(ctx, p)
+	if !t.begin(ctx, p) {
 		return
 	}
 	limited, cancel := context.WithTimeout(ctx, attemptLimit)
 	defer cancel()
-	err = t.typer.Type(limited, p.workspace, approvalText(p.command))
-	refusal, refused := errors.AsType[NotTyped](err)
-	// A stopping daemon forgets p, so nothing needs recording but a success.
-	if err != nil && ctx.Err() != nil {
-		return
+	err := t.typer.Type(limited, p.workspace, approvalText(p.command))
+	t.store.items.Lock()
+	defer t.store.items.Unlock()
+	// What came of it is recorded even when the daemon is stopping.
+	t.finish(context.WithoutCancel(ctx), p, err)
+}
+
+// begin is whether to type p now. Before it says so it records that p may have
+// been typed, which stays if nothing more is heard: a crash, or a receipt that
+// can't be written. Without that record nothing is typed.
+func (t *Typist) begin(ctx context.Context, p *pendingApproval) bool {
+	t.store.items.Lock()
+	defer t.store.items.Unlock()
+	now := t.clock()
+	if now.Sub(p.made) >= approvalLife {
+		t.release(ctx, p)
+		return false
 	}
+	if p.next.After(now) {
+		return false
+	}
+	items, err := itemsOf(ctx, t.store, p.root, p.workspace, mailapi.ItemBlockedAction)
+	if err != nil {
+		t.log.ErrorContext(ctx, "reading a blocked action to approve", "id", p.id, "error", err)
+		return false
+	}
+	if !newestIs(items, p.id) || !openItem(&items[len(items)-1]) {
+		t.release(ctx, p)
+		return false
+	}
+	if !t.receipt(ctx, &notice{root: p.root, id: p.id}, mail.StateHeld, spentDetail("ws was typing it")) {
+		t.store.holdApproval(p, p.reason, now.Add(notTypedDelay))
+		return false
+	}
+	return true
+}
+
+// finish records what came of typing p.
+func (t *Typist) finish(ctx context.Context, p *pendingApproval, err error) {
 	item := &notice{root: p.root, id: p.id}
+	refusal, refused := errors.AsType[NotTyped](err)
 	switch {
 	case err == nil:
-		t.receipt(context.WithoutCancel(ctx), item, mail.StateRead, allowedDetail)
+		t.receipt(ctx, item, mail.StateRead, allowedDetail)
 		t.store.dropApproval(p)
 	case errors.Is(err, ErrNoTyping):
 		t.release(ctx, p)
+	case refused && refusal.Retry():
+		// Held first: the receipt wakes the feed, which then reads it.
+		t.store.holdApproval(p, refusal.Reason(), t.clock().Add(notTypedDelay))
+		t.receipt(ctx, item, mail.StateHeld, refusal.Reason())
 	default:
-		reason, retry := noReason, false
+		reason := noReason
 		if refused {
-			reason, retry = refusal.Reason(), refusal.Retry()
-		} else {
-			t.log.WarnContext(ctx, "typing an approval", "workspace", p.workspace, "error", err)
+			reason = refusal.Reason()
 		}
-		// Recorded first: the receipt wakes the feed, which then reads it.
-		t.store.holdApproval(p, reason, t.clock().Add(notTypedDelay), !retry)
-		if p.reason != reason {
-			t.receipt(ctx, item, mail.StateHeld, reason)
-		}
+		t.log.WarnContext(ctx, "an approval may not have been typed", "workspace", p.workspace, "error", err)
+		t.receipt(ctx, item, mail.StateHeld, spentDetail(reason))
+		t.store.dropApproval(p)
 	}
 }
 
@@ -381,32 +399,4 @@ func (t *Typist) approveOne(ctx context.Context, p *pendingApproval) {
 func (t *Typist) release(ctx context.Context, p *pendingApproval) {
 	t.receipt(ctx, &notice{root: p.root, id: p.id}, mail.StateQueued, "")
 	t.store.dropApproval(p)
-}
-
-// current is whether p's item is still open, and still the newest action
-// blocked in its workspace.
-func (t *Typist) current(ctx context.Context, p *pendingApproval) (bool, error) {
-	q := mail.Query{From: p.workspace, Kinds: []mail.Kind{mail.KindNote}, Limit: 1000}
-	var item, newest int64
-	open := false
-	for {
-		entries, err := t.store.Query(ctx, p.root, q)
-		if err != nil {
-			return false, err //nolint:wrapcheck // the caller logs it.
-		}
-		for i := range entries {
-			e := &entries[i]
-			if _, ok := blockedData(e); !ok || e.From.Workspace != p.workspace {
-				continue
-			}
-			newest = max(newest, e.Seq)
-			if e.ID == p.id {
-				item, open = e.Seq, openItem(e)
-			}
-		}
-		if len(entries) < q.Limit {
-			return open && item == newest, nil
-		}
-		q.AfterSeq = entries[len(entries)-1].Seq
-	}
 }
