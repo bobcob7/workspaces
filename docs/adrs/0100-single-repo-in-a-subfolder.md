@@ -59,7 +59,11 @@ happens with two or more repos.
    workspaces. No field is added or removed.
 5. **What the repo gives the session.** The repo is a plain subfolder: `ws`
    passes no `--add-dir` and makes no symlink. It starts Claude with an
-   instruction that names the folder and says to read its `CLAUDE.md`. `ws`'s
+   instruction that names the folder and says to read its `CLAUDE.md`. An
+   isolated review ([0098](0098-review-any-pr-by-url.md)) is told only where
+   the folder is: its `--setting-sources=user` keeps the repo's `CLAUDE.md`,
+   rules and skills out, also after a file there is read
+   (`e2e/claude/layout_test.go`). `ws`'s
    own runner reads `CLAUDE.md`, `AGENTS.md` and `.mcp.json` from the repo
    folder.
 6. **`.git/info/exclude`** still lists `ws`'s own folders, because an agent

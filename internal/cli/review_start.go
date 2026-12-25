@@ -351,7 +351,10 @@ func (a *App) reviewAgentArgs(rec *record.Record, target *reviewTarget, opts *re
 	if slices.ContainsFunc(opts.claudeArgs, func(arg string) bool { return arg == "--agents" || strings.HasPrefix(arg, "--agents=") }) {
 		return nil, usageErrorf("--agents can't be passed to claude through ws review start; ws defines the review's subagents")
 	}
-	prompt := &review.Prompt{Repo: rec.Repo, Ref: rec.Ref, Focus: opts.focus, Isolated: opts.isolated}
+	prompt := &review.Prompt{
+		Repo: rec.Repo, Ref: rec.Ref, Focus: opts.focus, Isolated: opts.isolated,
+		Dir: workspace.PromptPath(workspace.RepoFolder(target.id)),
+	}
 	if pr := target.pr; pr != nil {
 		prompt.PR = &review.PromptPR{Number: pr.Number, Title: pr.Title, URL: pr.URL, Base: pr.BaseRefName, HeadBranch: pr.HeadRefName}
 	}

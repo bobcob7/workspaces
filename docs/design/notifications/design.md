@@ -45,7 +45,6 @@ workspace, whose session runs inside the repo, by its data: one repo whose path
 isn't `"."`. A new workspace with its repo in a subfolder has the same data, so
 `ws` would look for its session in the wrong folder and trust the wrong folder.
 The record gets a new key to tell them apart ([section 3](#3-workspace-layout)).
-The decision itself stands.
 
 Where the spec left room, this design chose:
 

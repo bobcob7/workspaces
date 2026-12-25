@@ -238,6 +238,16 @@ func (s *Store) environmentFor(parentID, environment string) string {
 	return parent.Environment
 }
 
+// RepoFolder is the folder a new workspace clones the repo id into, relative
+// to the workspace directory (ADR 0100).
+func RepoFolder(id repo.ID) string { return id.Name }
+
+// PromptPath is a repo's folder, relative to the workspace directory, as
+// prompts name it for an agent that starts there.
+func PromptPath(folder string) string {
+	return "./" + filepath.ToSlash(filepath.Clean(folder))
+}
+
 // addRepo brings one repo's cache entry up to date, resolves its ref, and
 // clones it into a subdirectory of dir named for the repo (ADR 0100).
 func (s *Store) addRepo(ctx context.Context, dir string, t *target, offline bool) (Repo, error) {
@@ -251,7 +261,7 @@ func (s *Store) addRepo(ctx context.Context, dir string, t *target, offline bool
 	if err != nil {
 		return Repo{}, err
 	}
-	r := Repo{ID: id.String(), Spec: t.spec.Raw, Path: id.Name, Upstream: t.res.Upstream, Ref: ref.Name, RefKind: string(ref.Kind), Commit: ref.Commit}
+	r := Repo{ID: id.String(), Spec: t.spec.Raw, Path: RepoFolder(id), Upstream: t.res.Upstream, Ref: ref.Name, RefKind: string(ref.Kind), Commit: ref.Commit}
 	if err := s.cloneRepo(ctx, filepath.Join(dir, r.Path), id, &r); err != nil {
 		return Repo{}, fmt.Errorf("cloning %s into the workspace: %w", id, err)
 	}
