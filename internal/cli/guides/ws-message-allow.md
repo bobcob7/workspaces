@@ -5,7 +5,9 @@ ws message allow <MESSAGE-ID> --sha256 <HASH> [--json]
 ```
 
 Approves a `blocked_action` item of the feed: an action Claude Code's reviewer
-blocked. The daemon types into the agent's session:
+blocked. A `claude-headless` agent's is listed when the auto mode classifier
+denied it, but it has no terminal to type into, so it can't be allowed
+(`no_terminal`): send the agent a message instead. The daemon types into the agent's session:
 
 ```
 I approve the action that was just blocked. Run it once:
@@ -32,7 +34,7 @@ item closes as `allowed`.
 
 It is refused when `blocked.allow` is false (`blocked.allow_refused`:
 `not_bash`, `subagent`, `too_long`, `hidden_characters`, `no_reviewer`,
-`blocked_again`, `maybe_sent`), when the item is closed, and when another
+`blocked_again`, `maybe_sent`, `no_terminal`), when the item is closed, and when another
 action of the workspace was blocked since. Open the session to decide there.
 `hidden_characters` is any character that draws nothing or draws as a space
 other than the ordinary one.
