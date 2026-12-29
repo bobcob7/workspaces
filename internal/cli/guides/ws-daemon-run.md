@@ -13,8 +13,8 @@ listens, it adopts runners that are still running and, unless
 
 `--origin managed`, the default, runs until stopped: use it from launchd,
 systemd or a container. `--origin transient` is what `ws` uses when it
-starts a daemon on demand: it exits after 15 minutes with no running agent
-and no request. `--origin app` is what the desktop app starts: it runs
+starts a daemon on demand: it exits after 15 minutes with no running agent,
+no request, and no answer notice or approval waiting to be typed. `--origin app` is what the desktop app starts: it runs
 until stopped while the process that started it lives, and acts as
 `transient` once that process has gone (the app quit), so runners stay
 supervised until they finish.

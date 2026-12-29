@@ -1,6 +1,6 @@
 # 0047. `ws continue` tells an agent stopped by a usage limit to carry on once the limit resets, and only while the Mac is fully awake
 
-- Status: Proposed
+- Status: Proposed; typing amended by [0103](0103-claude-questions-through-ws.md) (2026-12-25)
 - Date: 2026-10-28
 
 ## Context

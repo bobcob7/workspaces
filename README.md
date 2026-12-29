@@ -31,7 +31,8 @@ code until then, and a shell's workspace is removed when the shell exits.
 Agents learn the tool by running `ws llm`, which tells them to use only
 [`ws machine`](docs/tools/ws-machine.md) (and `ws review`); the other
 commands are for people and the desktop app. A [desktop app](desktop/README.md)
-shows every agent's status, attaches to them, and starts new ones. [Workspace Online](docs/online.md)
+shows every agent's status, attaches to them, and starts new ones; its Inbox
+holds what agents [tell and ask you](docs/tools/ws-machine.md#ws-machine-send-ask-reply-and-inbox). [Workspace Online](docs/online.md)
 runs the same app on a server, in Docker, for any browser. Common questions, including what `ws`
 does about Claude Code's folder trust, are in the [Q&A](docs/qa.md). How the app's UI should look and behave
 is in the [UI design system](docs/ui/README.md).
@@ -76,8 +77,13 @@ See [0008](docs/adrs/0008-repository-cache.md).
 ### Workspaces
 
 A workspace is a directory under the workspace root (default
-`$CONFIG_DIR/workspaces`) containing the repository itself when it has
-exactly one, or one directory per repository. `ws` keeps its own state about the workspace (metadata,
+`$CONFIG_DIR/workspaces`) containing one directory per repository, named after
+it, even when there is only one
+([0100](docs/adrs/0100-single-repo-in-a-subfolder.md); a workspace made by an
+older `ws` keeps the layout it was made with). A new one-repo workspace's agent
+starts above the repo, so the repo's Claude Code settings (deny rules
+included), hooks and `.mcp.json` don't load
+([issue 203](https://github.com/bobcob7/workspaces/issues/203)). `ws` keeps its own state about the workspace (metadata,
 session record) in `$CONFIG_DIR/state/<id>/`
 ([0012](docs/adrs/0012-workspace-layout.md)). Each repository is a
 hard-linked clone of the cache, not a git worktree
@@ -131,7 +137,8 @@ children on other environments are still listed.
 | [`ws review`](docs/tools/ws-review.md)   | Start structured reviews and triage their reports    |
 | [`ws artifact`](docs/tools/ws-artifact.md) | Hidden: share files with agents and read their comments |
 | [`ws wiki`](docs/tools/ws-wiki.md)       | Hidden: read and edit the wiki for people and the desktop app |
-| [`ws machine`](docs/tools/ws-machine.md) | For agents: start, list, and remove their child workspaces |
+| [`ws machine`](docs/tools/ws-machine.md) | For agents: start, list, and remove their child workspaces, and send and ask messages |
+| [`ws message`](docs/tools/ws-message.md) | For people: message agents, answer their questions, and read the feed |
 | [`ws llm`](docs/tools/ws-llm.md)         | Print guidance for AI agents                         |
 
 Share screenshots and documents with agents: people use the desktop app's Artifacts section or the hidden `ws artifact` command (it is not in `ws --help`; see [`ws artifact`](docs/tools/ws-artifact.md)), and agents use `ws machine artifact`, on this machine or on a remote environment: the same commands, with the remote's agent reaching this controller's store ([0087](docs/adrs/0087-artifacts-from-remote-environments.md)).
@@ -304,6 +311,14 @@ its page in [`docs/tools`](docs/tools/README.md), with unit tests.
   amd64 and arm64; an allow-list of packages tested on windows-latest; not yet
   run on a Windows machine with Claude Code
 - [x] **claude-headless runner** ([0093](docs/adrs/0093-agent-sessions.md), [design](docs/design/agent-sessions/design.md)): `ws machine spawn --runner claude-headless` runs Claude Code as `claude -p` in the `ws` daemon (the daemon holds claude's pipes; no `ws` host process per session, though `claude -p` is still one process per session) (opt-in; needs Claude Code 2.1.337 or newer; `make e2e-claude`)
+- [ ] **Notifications** ([design](docs/design/notifications/design.md),
+  [0100](docs/adrs/0100-single-repo-in-a-subfolder.md)–[0103](docs/adrs/0103-claude-questions-through-ws.md)).
+  Phase 1, in 0.12.0: `ws machine send person` and `ask person`, the Inbox in
+  the desktop app and Workspace Online with push, items for blocked actions and
+  untrusted folders, and no `AskUserQuestion` for new agents on this machine.
+  Phases 2 to 4 of the [spec](docs/design/notifications/spec.md#implementation)
+  (other agents on this machine, remote machines, popup buttons) aren't built.
+  [Not verified in phase 1](docs/design/notifications/design.md#status)
 
 Longer term, `ws` aims to depend on no particular model, provider or
 agent harness, with Claude Code staying the default until measured runs

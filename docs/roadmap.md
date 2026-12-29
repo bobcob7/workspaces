@@ -71,6 +71,7 @@ The inventory to untangle, mostly in phase 4:
 | `ws continue` resumes agents stopped by Claude's usage limit | [0047](adrs/0047-ws-continue-after-usage-limit.md) |
 | A review is a `ws claude` agent with one Claude Code subagent per profile | [0032](adrs/0032-review-agent-per-pr-head.md), [0038](adrs/0038-review-fans-out-to-profile-subagents.md) |
 | The desktop's conversation view and attach follow Claude Code transcripts | [0030](adrs/0030-desktop-conversation-from-transcript.md) |
+| Typing into a session reads Claude Code's screen; blocked actions come from its `PermissionDenied` hook; its `AskUserQuestion` is disallowed | [0103](adrs/0103-claude-questions-through-ws.md) |
 | Stats read Claude Code's transcripts | [0059](adrs/0059-stats.md) |
 | `ws llm` tells agents to follow children with `claude logs`; role files' `model` is a Claude alias | `internal/cli/guides/`, `internal/machine/role/roles/` |
 

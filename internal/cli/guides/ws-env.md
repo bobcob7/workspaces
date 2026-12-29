@@ -16,6 +16,9 @@ creates the environments CA, which signs every environment's certificate;
 
 For people. Agents don't run these: tell a person what you need.
 
+Agents on an environment can't message the person (`person_unavailable`), keep
+Claude's `AskUserQuestion` dialog, and report no blocked actions to the feed.
+
 ## Subcommands
 
 - `ws env add <NAME>`: make a pending environment and print its enrollment code

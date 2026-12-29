@@ -40,8 +40,10 @@ turn whatever `--keep-runners` says (only `ws` runners are kept). The next
 daemon reopens it idle, and a turn that was cut off reads `interrupted`; its
 message is not resent.
 
-Claude Code agents don't use it: they run under Claude Code's own service,
-which `ws restart` restarts.
+Claude Code agents run under Claude Code's own service, which `ws restart`
+restarts, but their messages go through this daemon: it keeps the mailbox and
+the person's feed, and types answer notices and approvals into their sessions.
+The mail commands start it too.
 
 ## Subcommands
 

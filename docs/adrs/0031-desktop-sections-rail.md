@@ -1,6 +1,6 @@
 # 0031. The desktop app is split into sections chosen from a left rail: Agents, Repos, Reviews, and Settings
 
-- Status: Proposed; the Loops section added by [0048](0048-agent-loop-scheduler.md) (proposed)
+- Status: Proposed; the Loops section added by [0048](0048-agent-loop-scheduler.md) (proposed); the Inbox section added by [0102](0102-person-mailbox-and-inbox.md) (2026-12-25)
 - Date: 2026-10-24
 
 ## Context

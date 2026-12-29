@@ -10,7 +10,8 @@ next daemon resumes them where they were. With `--keep-runners`, they keep
 running, and the next daemon adopts them. A `claude-headless` child lives in
 the daemon, so stopping the daemon ends its turn whatever `--keep-runners` says:
 the next daemon reopens it idle with the turn marked `interrupted`, and does not
-resend its message.
+resend its message. Approvals waiting to be typed (`ws message allow`) are
+dropped.
 
 The next command that needs a daemon (`ws machine spawn --runner ws`,
 `ws restore`) starts a new one from its own shell, so stopping with

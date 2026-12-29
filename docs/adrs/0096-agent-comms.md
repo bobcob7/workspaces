@@ -1,6 +1,6 @@
 # 0096. A `ws`-owned mailbox between agents in one workspace tree, a live view for headless children, and a versioned event schema with structured results
 
-- Status: Proposed (the owner's answers to the five design decisions, all accepted, and the mailbox-storage decision of 2026-12-08, "the daemon is the single writer", are recorded below; the ADR stays proposed until its PRs merge)
+- Status: Proposed (the owner's answers to the five design decisions, all accepted, and the mailbox-storage decision of 2026-12-08, "the daemon is the single writer", are recorded below; the ADR stays proposed until its PRs merge); the person as a target and the poll limits amended by [0102](0102-person-mailbox-and-inbox.md) (2026-12-25)
 - Date: 2026-12-07 (owner's answers applied 2026-12-08; D1 and D2 reworked the same day after two review comments on PR #176)
 - Builds on: [0093](0093-agent-sessions.md) (the session interface, the
   `claude-headless` runner, D10's interrupted turns, D11's store seam),

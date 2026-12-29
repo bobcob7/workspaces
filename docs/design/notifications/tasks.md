@@ -1,5 +1,9 @@
 # Tasks: notifications, phase 1
 
+**All tasks shipped** in PRs #202 and #204 to #208 (`ws` 0.12.0, 2026-12-25).
+This page is kept as written; what was not verified is in the
+[design's status](design.md#status).
+
 For the agent that implements one task. Read, in this order: the rules below,
 your task, the sections of [design.md](design.md) it names, and
 [constraints.md](constraints.md). `V-…` names a verify command there.

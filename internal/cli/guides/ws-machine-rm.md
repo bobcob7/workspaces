@@ -8,7 +8,8 @@ Removes workspaces your workspace started, as `ws rm` does: each with its
 session and its own descendants, deepest first. Every workspace named must
 be one of your descendants. Any other, your own workspace and its
 ancestors included, is refused as its item's error, `not_descendant`, and
-the rest are still removed.
+the rest are still removed. A removed workspace's items, open questions
+included, leave the person's feed.
 
 ## When to use it
 

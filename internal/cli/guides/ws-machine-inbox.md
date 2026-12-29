@@ -11,6 +11,8 @@ With `--wait` it blocks until one arrives.
 
 - After `ws machine` prints that you have mail, and as often as your task
   allows: a parent's instruction or answer reaches you this way.
+- An answer the person gave has `from.kind` `person`, even to a question you
+  asked your parent.
 - `--open` for the questions and approval requests to you that are still
   unanswered; answer them with `ws machine reply`.
 - `--child` to read what a descendant sent and received. You cannot read

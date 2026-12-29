@@ -60,7 +60,7 @@ own worktree ([0015](../adrs/0015-workspace-lifetime-follows-session.md)).
 settings file, such as `~/.claude/settings.json`, instead
 ([0024](../adrs/0024-claude-code-client.md)).
 
-For an agent on this machine `ws` passes `--disallowedTools=AskUserQuestion`,
+For a `claude` (background) agent on this machine `ws` passes `--disallowedTools=AskUserQuestion`,
 since Claude's own question dialog can't be answered from the apps
 ([0103](../adrs/0103-claude-questions-through-ws.md)). Your own
 `--disallowedTools` is kept: `claude` adds the two up. An agent on an
@@ -69,10 +69,10 @@ environment, a loop run or review there included, keeps the tool.
 `ws` also appends its own text to the system prompt:
 
 - With exactly one repo, where the repo is.
-- For an agent on this machine, how to ask with
+- For a `claude` agent on this machine, how to ask with
   [`ws machine ask`](ws-machine.md): a top-level agent asks the person, a child
   asks its parent, and a loop run finishes as `BLOCKED`.
-- For an agent on this machine, not to work around a denied action.
+- For a `claude` agent on this machine, not to work around a denied action.
 
 `claude` keeps only the last of a repeated option. So `ws` takes your
 `--append-system-prompt` and `--append-system-prompt-file` (either spelling,

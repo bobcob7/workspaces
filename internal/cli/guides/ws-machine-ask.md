@@ -6,6 +6,10 @@ ws machine ask <parent|person|WORKSPACE> [--subject <S>] [--option <O>]... [--ex
 
 Asks your parent, a descendant or the person a question and prints it. Without
 `--wait` it returns at once; the answer arrives in your `ws machine inbox`.
+A question a child asked an ancestor that goes 10 minutes unanswered is also
+shown to the person, who may answer it first. If no `--wait` is waiting when
+the person answers a `claude` agent, the daemon types
+``Your question was answered; run `ws machine inbox` `` at its empty prompt.
 
 ## When to use it
 

@@ -3,7 +3,8 @@
 Workspace Online runs the [desktop app](../desktop/README.md) on a server,
 in Docker, and serves it to your browser behind a username and password.
 Install it as a web app (PWA) on a laptop or phone, and it notifies you,
-like the desktop tray, when one of your agents needs input or is done.
+like the desktop tray, when one of your agents needs input or is done, or sends
+something to the Inbox.
 Claude Code is installed in the image and uses your Pro or Max
 subscription through a long-lived token. Decided in
 [0053](adrs/0053-workspace-online.md); the API is in the
@@ -100,6 +101,9 @@ user, in `/proc/1/environ` of the container and in the `/proc/<pid>/environ` of
 `ws-online` itself, which keeps the environment it was started with. A Claude
 background service that was already running keeps its old environment until you
 run `ws restart` once after an update.
+
+`WS_ONLINE_USERNAME` is not removed: agents and the commands they run still
+inherit it.
 
 ## Volumes
 
@@ -230,7 +234,11 @@ else, so anyone who reads it first can enroll a machine.
 
 They follow the desktop tray's rules ([0050](adrs/0050-desktop-tray-notifications.md)):
 only your top-level, non-hidden agents, once when one starts needing
-input or finishes. Settings › Notifications has the same three switches,
+input or finishes. Inbox items notify too, and tapping one opens it: a
+message follows the "finished" switch, and a question, blocked action or
+untrusted folder the "needs input" one. An item of a hidden workspace is listed
+without a notification. A blocked action's notification doesn't show the
+command. Settings › Notifications has the same three switches,
 shared by every browser, and a **This browser** row:
 
 - **Turn on** asks the browser for permission and subscribes this device
@@ -239,7 +247,8 @@ shared by every browser, and a **This browser** row:
 - **Turn off** unsubscribes this device.
 
 With the app open but push off, the tab still shows notifications while
-permission is granted. Clicking one opens the app on that agent.
+permission is granted. Clicking one opens the app on that agent, or on the
+Inbox item.
 
 ## What web mode leaves out
 
@@ -295,6 +304,7 @@ messages go to the container's stderr: `docker logs ws-online`.
 
 - There is no published image yet: build it from this repo. The image
   smoke test runs on the builder's own platform only.
+- Inbox notifications haven't been tried on a real phone or Mac.
 - **Unverified** until the first real run: Claude Code's background
   service and `claude attach` inside a container, and the token reaching
   background sessions. See [0053](adrs/0053-workspace-online.md),

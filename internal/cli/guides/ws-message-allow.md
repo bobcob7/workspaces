@@ -16,8 +16,8 @@ Read the whole command first (`ws message item <ID>` prints it with its hash).
 `--sha256` is the item's `blocked.command_sha256`, so the approval is of the
 command you were shown.
 
-The approval is typed before any notice of an answer. While the session shows a
-dialog or is busy it is tried again every 30 seconds, for 10 minutes; then the
+The approval is typed before any notice of an answer. While it can't be typed (a
+dialog, a busy or stopped session, or one `ws` can't reach) it is tried again every 30 seconds, for 10 minutes; then the
 item can be allowed again. An approval that waits is held in memory only, so a
 restarted daemon types none.
 
