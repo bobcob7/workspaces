@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bobcob7/workspaces/internal/claude"
+	"github.com/bobcob7/workspaces/internal/claudehost"
 	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/workspace"
@@ -263,6 +264,22 @@ func TestPermissionHooks(t *testing.T) {
 		out, err := exec.CommandContext(t.Context(), "sh", "-c", hookCommand(exe)).Output()
 		require.NoError(t, err)
 		assert.Equal(t, exe+"|machine|hook|permission-denied|", string(out))
+	})
+}
+
+func TestPermissionHooksFor(t *testing.T) {
+	t.Run("a workspace on this machine gets the hook, in a headless session's settings too", func(t *testing.T) {
+		hooks, err := permissionHooksFor(&workspace.Workspace{ID: "x"})
+		require.NoError(t, err)
+		require.Contains(t, hooks, "PermissionDenied")
+		got, err := json.Marshal(claudehost.Settings{Hooks: hooks})
+		require.NoError(t, err)
+		assert.Contains(t, string(got), `"hooks":{"PermissionDenied":[`)
+	})
+	t.Run("one made for another machine gets none, and no error", func(t *testing.T) {
+		hooks, err := permissionHooksFor(&workspace.Workspace{ID: "x", Environment: "laptop"})
+		require.NoError(t, err)
+		assert.Nil(t, hooks)
 	})
 }
 

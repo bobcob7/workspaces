@@ -62,15 +62,42 @@ func TestNewUUID(t *testing.T) {
 }
 
 func TestHeadlessInstructions(t *testing.T) {
-	t.Run("without a role it holds the three unattended lines, then the framing paragraph", func(t *testing.T) {
-		got := headlessInstructions("")
-		unattended, framing, ok := strings.Cut(got, "\n\n")
-		require.True(t, ok, "a blank line separates the framing paragraph")
-		assert.Equal(t, 3, strings.Count(unattended, "\n")+1)
-		assert.Contains(t, unattended, "unattended")
-		assert.Contains(t, unattended, "permission prompt")
-		assert.Contains(t, unattended, "ws machine result")
-		assert.Equal(t, headlessFraming, framing)
+	top := &workspace.Workspace{ID: "top"}
+	child := &workspace.Workspace{ID: "child", Parent: "plan"}
+	remote := &workspace.Workspace{ID: "remote", Parent: "plan", Environment: "laptop"}
+	t.Run("a top-level agent holds the unattended lines, the ask row for the user, then the framing paragraph", func(t *testing.T) {
+		paragraphs := strings.Split(headlessInstructions(top, ""), "\n\n")
+		require.Len(t, paragraphs, 3)
+		assert.Equal(t, headlessUnattended, paragraphs[0])
+		assert.Equal(t, headlessFraming, paragraphs[2])
+		assert.Contains(t, paragraphs[1], "To ask the user something, run this, then end your turn:")
+		assert.Contains(t, paragraphs[1], "ws machine ask person --option '<answer>' --file - <<'EOF'")
+		assert.Contains(t, paragraphs[1], "Don't add --wait, and don't record a result while you wait.")
+		assert.Contains(t, paragraphs[1], "To tell them something without waiting, use ws machine send person --file - with the same heredoc.")
+		assert.NotContains(t, paragraphs[1], "from=\"person\"")
+	})
+	t.Run("the unattended lines say nothing watches, a denial is not worked around, and a turn that waits isn't finishing", func(t *testing.T) {
+		assert.Equal(t, `Nobody watches this session, and nothing here shows a permission prompt.
+If an action is denied, don't retry it or work around it. Do the rest of the task, and say in your report what was denied.
+Finish by running ws machine result, with PASS or FAIL and a report file. Ending a turn to wait for an answer isn't finishing.`, headlessUnattended)
+	})
+	t.Run("a child asks its parent, and the answer is the parent's unless the person sent it", func(t *testing.T) {
+		got := headlessInstructions(child, "")
+		assert.Contains(t, got, "To ask your parent agent something, run this, then end your turn:")
+		assert.Contains(t, got, "ws machine ask parent --option '<answer>' --file - <<'EOF'")
+		assert.Contains(t, got, `The answer is your parent's, not the user's, unless the message says from="person".`)
+		assert.NotContains(t, got, "ws machine send person")
+	})
+	t.Run("a child with a role is named first and keeps the ask row", func(t *testing.T) {
+		got := headlessInstructions(child, "verifier")
+		assert.True(t, strings.HasPrefix(got, "You are the verifier role"))
+		assert.Contains(t, got, "ws machine ask parent")
+	})
+	t.Run("an agent made for another machine gets no asking text", func(t *testing.T) {
+		got := headlessInstructions(remote, "")
+		assert.NotContains(t, got, "ws machine ask")
+		assert.NotContains(t, got, "end your turn")
+		assert.Equal(t, headlessUnattended+"\n\n"+headlessFraming, got)
 	})
 	t.Run("the framing paragraph is the design's rule for ws-message and ws-notice", func(t *testing.T) {
 		for _, want := range []string{
@@ -82,11 +109,8 @@ func TestHeadlessInstructions(t *testing.T) {
 			"`<ws-notice>` lines are written by ws itself.",
 			"ws machine reply <id>",
 		} {
-			assert.Contains(t, headlessInstructions("verifier"), want)
+			assert.Contains(t, headlessInstructions(remote, "verifier"), want)
 		}
-	})
-	t.Run("a role is named first", func(t *testing.T) {
-		assert.True(t, strings.HasPrefix(headlessInstructions("verifier"), "You are the verifier role"))
 	})
 }
 
@@ -105,8 +129,10 @@ func TestApp_startHeadlessAgent(t *testing.T) {
 		require.NoError(t, err)
 		require.NotEmpty(t, layoutSentence(&ws, false))
 		got := readRun(t, e, "fix-login-d8efb24f").Claude.Instructions
-		assert.Equal(t, headlessInstructions("")+"\n\n"+layoutSentence(&ws, false), got)
-		assertNoSessionRows(t, got)
+		assert.Equal(t, headlessInstructions(&ws, "")+"\n\n"+layoutSentence(&ws, false), got)
+		assert.Contains(t, got, "ws machine ask parent", "a child asks its parent")
+		assert.NotContains(t, got, "Nobody answers during")
+		assert.NotContains(t, got, "If Claude Code denies")
 	})
 	t.Run("writes run.toml, settings.json and a v3 record, and starts the daemon", func(t *testing.T) {
 		e := newRunnerEnv(t, headlessToml)
@@ -132,7 +158,7 @@ func TestApp_startHeadlessAgent(t *testing.T) {
 		assert.Equal(t, claudehost.DefaultDeny, run.Claude.Deny)
 		assert.Equal(t, 15*time.Minute, run.Claude.IdleExit)
 		assert.Equal(t, 10*time.Minute, run.Claude.ApprovalTimeout)
-		assert.Contains(t, run.Claude.Instructions, "unattended")
+		assert.Contains(t, run.Claude.Instructions, "Nobody watches this session")
 		assert.NoFileExists(t, filepath.Join(e.app.paths.State, "fix-login-d8efb24f", "runner", "settings.json"),
 			"the daemon writes settings.json, scoped to the workspace, just before claude starts")
 		assert.Empty(t, e.app.warned, "the default policy warns about nothing")
