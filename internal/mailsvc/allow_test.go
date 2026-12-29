@@ -257,6 +257,24 @@ func TestService_Allow_refusals(t *testing.T) {
 	})
 }
 
+func TestService_Allow_noTerminal(t *testing.T) {
+	for _, runner := range []string{"claude-headless", "ws"} {
+		t.Run(runner+" is never offered Allow", func(t *testing.T) {
+			f := newAllowFixture(t)
+			tree, ok := f.svc.tree.(*fakeTree)
+			require.True(t, ok)
+			tree.runners = map[string]string{"kid": runner}
+			item := f.block(t, bash("rm -r build", "t1"))
+			assert.False(t, item.Blocked.Allow)
+			assert.Equal(t, "no_terminal", item.Blocked.AllowRefused)
+			_, err := f.allow(t, &item)
+			assertCode(t, err, mailapi.CodeUsage)
+			assert.ErrorContains(t, err, item.ID+" can't be allowed from here (no_terminal): send the agent a message instead")
+			f.nothingSent(t)
+		})
+	}
+}
+
 func TestTypist_approvals(t *testing.T) {
 	t.Parallel()
 	t.Run("tapping twice types once, before any answer notice, and closes the item as allowed", func(t *testing.T) {

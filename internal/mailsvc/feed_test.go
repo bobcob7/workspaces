@@ -95,7 +95,7 @@ func TestServiceFeed(t *testing.T) {
 		got := f.feed(t)
 		require.Len(t, got.Items, 1)
 		assert.Equal(t, mailapi.FeedItem{
-			ID: q.ID, Workspace: "boss", WorkspaceName: "boss", Type: mailapi.ItemQuestion, Via: mailapi.ViaPerson,
+			ID: q.ID, Workspace: "boss", WorkspaceName: "boss", Runner: "claude", Type: mailapi.ItemQuestion, Via: mailapi.ViaPerson,
 			Title: "Merge now?", Body: "\n  Merge now?\nmore", Options: []string{"Yes", "Wait"}, Quiet: true, Open: true, CreatedAt: testNow,
 		}, got.Items[0])
 		assert.Len(t, got.Version, 32)
@@ -409,6 +409,94 @@ func blocked(t *testing.T, svc *Service, have string) <-chan mailapi.Feed {
 func ended(ch <-chan mailapi.Feed) bool {
 	synctest.Wait()
 	return len(ch) > 0
+}
+
+// runs makes the fake tree report id as an agent of runner that has, or hasn't, ended.
+func (f *feedFixture) runs(id, runner string, ended bool) {
+	f.tree.runners, f.tree.ended = map[string]string{id: runner}, map[string]bool{id: ended}
+}
+
+// read records a read receipt of id in boss's tree by c.
+func (f *feedFixture) read(t *testing.T, c Identity, id string) error {
+	t.Helper()
+	_, err := f.svc.Receipt(t.Context(), c, mailapi.ReceiptRequest{IDs: []string{id}, State: "read", Workspace: "boss"})
+	return err
+}
+
+func TestServiceFeed_runners(t *testing.T) {
+	t.Run("an item has its agent's runner and whether it has ended", func(t *testing.T) {
+		for _, c := range []struct {
+			runner string
+			ended  bool
+		}{{"claude", false}, {"claude-headless", false}, {"claude-headless", true}, {"ws", false}, {"ws", true}} {
+			f := newFeedFixture(t)
+			f.runs("boss", c.runner, c.ended)
+			f.tells(mail.Message{Body: "hi"})
+			got := f.feed(t).Items[0]
+			assert.Equal(t, c.runner, got.Runner, c)
+			assert.Equal(t, c.ended, got.AgentEnded, c)
+			assert.True(t, got.Open, "only a question depends on whether its agent has ended: %v", c)
+		}
+	})
+	t.Run("a delivered answer is read for all but claude", func(t *testing.T) {
+		for runner, want := range map[string]string{
+			"claude": mailapi.DeliveryNotified, "claude-headless": mailapi.DeliveryRead, "ws": mailapi.DeliveryRead,
+		} {
+			f := newFeedFixture(t)
+			f.runs("boss", runner, false)
+			q := f.tells(mail.Message{Kind: mail.KindQuestion, Body: "?"})
+			sent, err := f.svc.Reply(t.Context(), thePerson, mailapi.ReplyRequest{ID: q.ID, Body: "ok", Workspace: "boss"})
+			require.NoError(t, err)
+			require.NoError(t, f.mem.receipt(t.Context(), "boss", mail.Receipt{ID: sent.ID, State: mail.StateDelivered}))
+			assert.Equal(t, want, f.feed(t).Items[0].Answer.Delivery, runner)
+		}
+	})
+	t.Run("an ended agent's question stays open until the person reads it", func(t *testing.T) {
+		f := newFeedFixture(t)
+		f.runs("boss", "ws", true)
+		q := f.tells(mail.Message{Kind: mail.KindQuestion, Body: "?"})
+		assert.True(t, f.feed(t).Items[0].Open)
+		assertCode(t, f.read(t, agent("boss"), q.ID), mailapi.CodeNotInTree)
+		assertCode(t, f.read(t, agent("kid"), q.ID), mailapi.CodeNotInTree)
+		assert.True(t, f.feed(t).Items[0].Open)
+		f.now = testNow.Add(time.Minute)
+		require.NoError(t, f.read(t, thePerson, q.ID))
+		got := f.feed(t).Items[0]
+		assert.False(t, got.Open)
+		require.NotNil(t, got.Closed)
+		assert.Equal(t, mailapi.ClosedRead, *got.Closed)
+		assert.Equal(t, f.now, *got.ClosedAt)
+	})
+	t.Run("a live agent's question marked read stays open and can be answered", func(t *testing.T) {
+		f := newFeedFixture(t)
+		f.runs("boss", "ws", false)
+		q := f.tells(mail.Message{Kind: mail.KindQuestion, Body: "?"})
+		require.NoError(t, f.read(t, thePerson, q.ID))
+		assert.True(t, f.feed(t).Items[0].Open)
+		_, err := f.svc.Reply(t.Context(), thePerson, mailapi.ReplyRequest{ID: q.ID, Body: "ok", Workspace: "boss"})
+		require.NoError(t, err)
+	})
+	t.Run("an ended child's open question isn't listed", func(t *testing.T) {
+		f := newFeedFixture(t)
+		f.runs("kid", "claude-headless", true)
+		f.childAsks()
+		f.now = testNow.Add(time.Hour)
+		assert.Empty(t, f.feed(t).Items)
+	})
+	t.Run("a child's question answered before it ended is listed", func(t *testing.T) {
+		f := newFeedFixture(t)
+		q := f.childAsks()
+		f.now = testNow.Add(11 * time.Minute)
+		f.mem.now = f.svc.clock
+		_, err := f.svc.Reply(t.Context(), thePerson, mailapi.ReplyRequest{ID: q.ID, Body: "v2", Workspace: "kid"})
+		require.NoError(t, err)
+		f.runs("kid", "ws", true)
+		got := f.feed(t).Items
+		require.Len(t, got, 1)
+		assert.Equal(t, q.ID, got[0].ID)
+		assert.True(t, got[0].AgentEnded)
+		assert.Equal(t, "ws", got[0].Runner)
+	})
 }
 
 func TestServiceFeed_wait(t *testing.T) {

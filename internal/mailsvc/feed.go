@@ -263,6 +263,15 @@ func (snap *snapshot) add(e *mail.Entry, byID map[string]*mail.Entry, via string
 	if !ok {
 		return
 	}
+	if info.Ended && f.open && e.Kind == mail.KindQuestion {
+		if via == mailapi.ViaChild {
+			return // nobody is stuck waiting for it
+		}
+		// Nobody will see an answer, so reading it is the end of it.
+		if e.State == mail.StateRead {
+			f.open, f.closed, f.closedAt = false, mailapi.ClosedRead, e.StateAt
+		}
+	}
 	if via == mailapi.ViaChild && f.open && snap.now.Before(due) {
 		if snap.next.IsZero() || due.Before(snap.next) {
 			snap.next = due
@@ -385,7 +394,8 @@ func encodedLen(item *mailapi.FeedItem) (int, error) {
 func (f *found) item() mailapi.FeedItem {
 	e := f.entry
 	out := mailapi.FeedItem{
-		ID: e.ID, Workspace: e.From.Workspace, WorkspaceName: f.info.Name, ParentName: f.parent, Type: mailapi.ItemMessage, Via: f.via,
+		ID: e.ID, Workspace: e.From.Workspace, WorkspaceName: f.info.Name, Runner: f.info.Runner, AgentEnded: f.info.Ended,
+		ParentName: f.parent, Type: mailapi.ItemMessage, Via: f.via,
 		Title: titleOf(e), Body: e.Body, Options: e.Options, Quiet: f.info.Hidden, Open: f.open, CreatedAt: e.CreatedAt.UTC(),
 	}
 	switch e.Kind {
@@ -400,7 +410,7 @@ func (f *found) item() mailapi.FeedItem {
 		out.Closed, out.ClosedAt = &f.closed, &at
 	}
 	if f.answer != nil {
-		out.Answer = answerOf(f.answer)
+		out.Answer = answerOf(f.answer, f.info.Runner)
 	}
 	if e.From.Kind == mail.PartyWS {
 		readData(e, &out)
@@ -418,6 +428,10 @@ func (f *found) fillBlocked(b *mailapi.FeedBlocked) {
 	}
 	if f.askedAnswer != nil {
 		b.Answer = f.askedAnswer.Body
+	}
+	if f.info.Runner != RunnerClaude {
+		b.Allow, b.AllowRefused = false, refusedNoTerminal
+		return
 	}
 	if f.pending == nil {
 		if isSpent(f.entry) {
@@ -458,8 +472,9 @@ func readData(e *mail.Entry, out *mailapi.FeedItem) {
 	out.Type = d.Type
 }
 
-// answerOf is the answer or decision a as the feed shows it.
-func answerOf(a *mail.Entry) *mailapi.FeedAnswer {
+// answerOf is the answer or decision a, to an agent of runner, as the feed
+// shows it.
+func answerOf(a *mail.Entry, runner string) *mailapi.FeedAnswer {
 	out := &mailapi.FeedAnswer{Text: a.Body, At: a.CreatedAt.UTC(), By: a.From.Workspace, Delivery: mailapi.DeliveryWaiting}
 	if a.From.Kind == mail.PartyPerson {
 		out.By = mail.PartyPerson
@@ -468,7 +483,12 @@ func answerOf(a *mail.Entry) *mailapi.FeedAnswer {
 	case mail.StateHeld:
 		out.Delivery, out.HeldReason = mailapi.DeliveryHeld, a.Detail
 	case mail.StateDelivered:
+		// A claude session is only told of its mail. The others have the text
+		// in the model's input once it is delivered.
 		out.Delivery = mailapi.DeliveryNotified
+		if runner != RunnerClaude {
+			out.Delivery = mailapi.DeliveryRead
+		}
 	case mail.StateRead:
 		out.Delivery = mailapi.DeliveryRead
 	default: // not picked up yet
