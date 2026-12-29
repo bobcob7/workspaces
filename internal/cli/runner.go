@@ -14,6 +14,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/runner"
+	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
 // newRunnerCmd is ws runner, for the daemon's use and the desktop app's:
@@ -183,23 +184,28 @@ func (a *App) runRunner(ctx context.Context, id string, resume bool) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	in := runner.Input{
+	in := a.runnerInput(&ws, resume)
+	if err := runner.Execute(ctx, &in); err != nil {
+		return newError(codeInternal, err)
+	}
+	return nil
+}
+
+// runnerInput is what the run of ws's runner needs beyond its own files.
+func (a *App) runnerInput(ws *workspace.Workspace, resume bool) runner.Input {
+	return runner.Input{
 		Files:               runner.FilesFor(a.paths.State, ws.ID),
 		Resume:              resume,
 		Workspace:           ws.Path,
 		Dir:                 ws.Path,
 		ProjectDir:          ws.OneRepoDir(),
-		SessionInstructions: layoutSentence(&ws, false),
+		SessionInstructions: layoutSentence(ws, false),
 		ConfigDir:           a.paths.Root,
 		Environ:             a.environ,
 		Store:               runnerRecords{Store: machine.NewStore(a.paths.State), workspaces: a.workspaces},
 		Mail:                a.newRunnerMail(ws.ID),
-		AsksThroughWS:       asksThroughWS(&ws),
+		AsksThroughWS:       asksThroughWS(ws),
 	}
-	if err := runner.Execute(ctx, &in); err != nil {
-		return newError(codeInternal, err)
-	}
-	return nil
 }
 
 // runnerRecords is machine.Store for a runner, with the lineage ws machine
