@@ -14,7 +14,7 @@ const headlessConversation = "22222222-3333-4444-8555-666666666666"
 var headlessBase = []string{
 	"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 	"--replay-user-messages", "--setting-sources=", "--strict-mcp-config", "--disable-slash-commands",
-	"--tools=Bash,Read,Edit,Write,Glob,Grep",
+	"--tools=Bash,Read,Edit,Write,Glob,Grep", "--disallowedTools=AskUserQuestion",
 	"--settings", "/state/ws1/runner/settings.json",
 }
 
@@ -89,7 +89,7 @@ func TestHeadlessArgs(t *testing.T) {
 		assert.Equal(t, []string{
 			"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 			"--replay-user-messages", "--setting-sources=", "--strict-mcp-config", "--disable-slash-commands",
-			"--tools=Bash,Read",
+			"--tools=Bash,Read", "--disallowedTools=AskUserQuestion",
 			"--settings", "/state/ws1/runner/settings.json",
 			"--model", "opus",
 			"--append-system-prompt", "x",
