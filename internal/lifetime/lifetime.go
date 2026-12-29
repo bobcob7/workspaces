@@ -46,10 +46,10 @@ type Manager struct {
 	continueLock string
 	// stateDir holds each workspace's state, its send lock included.
 	stateDir string
-	now          func() time.Time
-	sleep        func(ctx context.Context, d time.Duration) error
-	mu           sync.Mutex
-	warnings     []string
+	now      func() time.Time
+	sleep    func(ctx context.Context, d time.Duration) error
+	mu       sync.Mutex
+	warnings []string
 	// reviews judges finished reviews, which the removal pass removes;
 	// nil keeps them (ADR 0045).
 	reviews reviewJudge
