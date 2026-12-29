@@ -97,7 +97,7 @@ func checkWS(words []string) error {
 			continue
 		}
 		if !isAllowedWS(words[i+1:]) {
-			return errors.New(`command refused: ws may only run "ws machine result", "ws machine progress set|step|show", "ws machine artifact" or "ws machine wiki"`)
+			return errors.New(`command refused: ws may only run "ws machine result", "ws machine progress set|step|show", "ws machine artifact" or "ws machine wiki"; to ask or tell someone, use the ask or send_message tool`)
 		}
 	}
 	return nil
