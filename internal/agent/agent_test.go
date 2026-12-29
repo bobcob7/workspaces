@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bobcob7/workspaces/internal/agent/tools"
 	"github.com/bobcob7/workspaces/internal/llm"
 )
 
@@ -48,6 +49,24 @@ func TestAgent_Run(t *testing.T) {
 		cfg.Budget = Budget{Timeout: time.Second}
 		out, _ := runWithTranscript(t, cfg, advancingClock(), nil)
 		assert.Equal(t, ExitTimeout, out.Exit)
+	})
+	t.Run("does not count the time a tool waited against the timeout, whether or not it failed", func(t *testing.T) {
+		for _, failed := range []error{nil, errors.New("refused")} {
+			clk := advancingClock()
+			waiter := tools.Tool{
+				Name:       "run",
+				Parameters: objectSchema(map[string]any{"command": stringField()}, "command"),
+				Call: func(ctx context.Context, _ string) (tools.Result, error) {
+					require.NoError(t, clk.Sleep(ctx, time.Hour))
+					return tools.Result{Text: "exit 0", Waited: time.Hour}, failed
+				},
+			}
+			cfg := testConfig(scripted(t, reply(call("c1", "run", `{"command":"a"}`)), reply(call("c2", "record_result", `{"verdict":"PASS","report":"r"}`))))
+			cfg.Tools = StaticToolset(withRun(waiter))
+			cfg.Budget.Timeout = time.Minute
+			out, _ := runWithTranscript(t, cfg, clk, nil)
+			assert.Equal(t, ExitDone, out.Exit, "failed: %v", failed)
+		}
 	})
 	t.Run("ends at max_tokens when the token budget is used up", func(t *testing.T) {
 		chat := scripted(t, step{resp: llm.Response{

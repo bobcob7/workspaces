@@ -19,6 +19,8 @@ type PreambleData struct {
 	Deferred               string   // "server: a, b, c" lines, ≤ 2 KiB (T12 fills it)
 	Unavailable            []string // MCP servers that failed to start
 	Instructions           string
+	Asks, Sends            bool   // the tools are offered
+	MailTo                 string // as in tools.Config
 }
 
 // Preamble renders the system prompt.
