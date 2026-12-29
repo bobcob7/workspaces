@@ -48,6 +48,13 @@ rules:
     tool: Bash
     input:
       command: 'ws machine ask parent --wait 30s "{{ index .Match 1 }}"'
+  # ASKPERSON:<text> asks the person without waiting; the turn then ends, and
+  # the answer comes as a message that starts the next turn (phase 2, T2).
+  - name: ask-person
+    match: "ASKPERSON:(.+)"
+    tool: Bash
+    input:
+      command: 'ws machine ask person "{{ index .Match 1 }}"'
   - name: reply
     match: "REPLY:(\\S+) (.+)"
     tool: Bash
