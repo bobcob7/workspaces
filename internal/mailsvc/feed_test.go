@@ -467,6 +467,13 @@ func TestServiceFeed_runners(t *testing.T) {
 		assert.Equal(t, mailapi.ClosedRead, *got.Closed)
 		assert.Equal(t, f.now, *got.ClosedAt)
 	})
+	t.Run("an ended agent's approval request marked read stays open: only a question closes", func(t *testing.T) {
+		f := newFeedFixture(t)
+		f.runs("boss", "ws", true)
+		a := f.tells(mail.Message{Kind: mail.KindApprovalRequest, Subject: "Run it?"})
+		require.NoError(t, f.read(t, thePerson, a.ID))
+		assert.True(t, f.feed(t).Items[0].Open)
+	})
 	t.Run("a live agent's question marked read stays open and can be answered", func(t *testing.T) {
 		f := newFeedFixture(t)
 		f.runs("boss", "ws", false)
