@@ -97,6 +97,12 @@ Claude Code's own `SendMessage` and `ListAgents` are off for your session
 unless your role sets `claude_send_message`; other agents keep what Claude Code
 gives them.
 
+**Agents without a terminal.** A `claude-headless` agent runs `ask` without
+`--wait` and ends its turn: the answer arrives as a `<ws-message>`, which
+starts its next turn. A `ws` runner agent doesn't run these commands: it has
+the tools `ask` and `send_message`. `ask` waits for any message, and `ws` picks
+the person or the parent.
+
 Give each text in a quoted heredoc, `<<'EOF'`: inside double quotes the shell
 runs any backticks or `$(...)` in it.
 
