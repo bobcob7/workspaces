@@ -70,6 +70,12 @@ machine ask` instead (`ws llm machine ask`). A `--disallowedTools` of yours is
 kept, and the two add up. An agent on an environment, a loop run or review
 there included, keeps the tool.
 
+A `--runner claude-headless` agent on this machine gets the same flag, on its
+first start and on a resume. It asks the same way: `ws machine ask` without
+`--wait`, then it ends its turn, and the answer arrives as a message that
+starts its next turn. A top-level agent asks the person; a child asks its
+parent.
+
 `ws` also appends its own text to the system prompt:
 
 - With exactly one repo, where the repo is.

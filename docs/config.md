@@ -379,7 +379,7 @@ decide; `--claude-config-dir` can't be combined with `--env`.
 | `claude_send_message` | bool | `false` | For a `--bg` child (`spawn` on `claude`): keep Claude Code's own `SendMessage` and `ListAgents`, which a child otherwise doesn't have. Off, the child can't message other Claude sessions; use `ws machine send`. Applies to a child started on this machine or on an environment; a person's own session, loop ticks and reviews keep the tools. Has no effect on `claude-headless` or `ws` children |
 | `claude_allow` | strings | `[]` | With `claude-headless`: permission rules added to the built-in strict allow list, such as `Bash(ls *)`; a rule that runs or reads anything (`git *`, `env`, `curl`, `python3`, `go *`, `make *`) is warned about when a child starts |
 | `claude_deny` | strings | `[]` | With `claude-headless`: permission rules added to the built-in deny list; deny rules match command text, so they are best-effort, not a sandbox |
-| `claude_tools` | strings | the built-in six (`Bash`, `Read`, `Edit`, `Write`, `Glob`, `Grep`) | With `claude-headless`: the tools the child has |
+| `claude_tools` | strings | the built-in six (`Bash`, `Read`, `Edit`, `Write`, `Glob`, `Grep`) | With `claude-headless`: the tools the child has. `AskUserQuestion` is never offered, whatever this lists: the child asks with `ws machine ask` |
 | `mcp_tools` | strings | `["*"]` | Allowed tools: full `mcp__<server>__<tool>` names or globs |
 | `mcp_deny` | strings | `[]` | Globs removed from the allowed tools |
 | `mcp_upfront` | int | `8` | MCP tool definitions sent up front; more are reached with `tool_search` |
