@@ -263,14 +263,8 @@ func (snap *snapshot) add(e *mail.Entry, byID map[string]*mail.Entry, via string
 	if !ok {
 		return
 	}
-	if info.Ended && f.open && e.Kind == mail.KindQuestion {
-		if via == mailapi.ViaChild {
-			return // nobody is stuck waiting for it
-		}
-		// Nobody will see an answer, so reading it is the end of it.
-		if e.State == mail.StateRead {
-			f.open, f.closed, f.closedAt = false, mailapi.ClosedRead, e.StateAt
-		}
+	if info.Ended && !f.endedAsker() {
+		return
 	}
 	if via == mailapi.ViaChild && f.open && snap.now.Before(due) {
 		if snap.next.IsZero() || due.Before(snap.next) {
@@ -284,6 +278,22 @@ func (snap *snapshot) add(e *mail.Entry, byID map[string]*mail.Entry, via string
 		f.parent = parent.Name
 	}
 	snap.found = append(snap.found, f)
+}
+
+// endedAsker settles f, an item of an agent that has ended, and says whether it
+// is still listed. Nobody will see an answer to its open question: a child's
+// stops nobody, and the person's reading their own is the end of it.
+func (f *found) endedAsker() bool {
+	if !f.open || f.entry.Kind != mail.KindQuestion {
+		return true
+	}
+	if f.via == mailapi.ViaChild {
+		return false
+	}
+	if f.entry.State == mail.StateRead {
+		f.open, f.closed, f.closedAt = false, mailapi.ClosedRead, f.entry.StateAt
+	}
+	return true
 }
 
 // closing says why and when e stopped being open; "" while it is. A question
