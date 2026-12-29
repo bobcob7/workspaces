@@ -11,6 +11,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 )
 
 // MaxResult is the most text a tool result keeps.
@@ -30,9 +31,10 @@ type Tool struct {
 type Result struct {
 	Text      string
 	Truncated bool
-	Done      bool   // record_result succeeded
-	Verdict   string // with Done
-	Server    string // the MCP server a tool came from; framed as server="S"
+	Done      bool          // record_result succeeded
+	Verdict   string        // with Done
+	Server    string        // the MCP server a tool came from; framed as server="S"
+	Waited    time.Duration // time the run waited for a person or agent
 }
 
 // Config is what the tools act on.
@@ -43,10 +45,13 @@ type Config struct {
 	Verdicts []string // allowed verdicts, pass then fail
 	Recorder recorder
 	Shell    shellRunner // a gate.Runner built with Environ's output
+	Mailer   mailer      // nil: neither tool
+	Asks     bool        // offer ask; false for a loop run
+	MailTo   string      // "the user" or "your parent agent", for the descriptions
 }
 
 // New returns read_file, list_files, search, write_file, edit_file, run,
-// record_result, in that order.
+// ask and send_message when they are offered, and record_result, in that order.
 //
 //nolint:gocritic // the signature is the spec; the config is copied once here
 func New(cfg Config) []Tool {
@@ -57,8 +62,9 @@ func New(cfg Config) []Tool {
 		writeFileTool(&cfg),
 		editFileTool(&cfg),
 		runTool(&cfg),
-		recordResultTool(&cfg),
 	}
+	tools = append(tools, mailTools(&cfg)...)
+	tools = append(tools, recordResultTool(&cfg))
 	for i := range tools {
 		tools[i].Call = capped(tools[i].Call)
 	}

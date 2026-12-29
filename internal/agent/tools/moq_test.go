@@ -7,6 +7,7 @@ import (
 	"context"
 	"github.com/bobcob7/workspaces/internal/gate"
 	"sync"
+	"time"
 )
 
 // Ensure, that recorderMock does implement recorder.
@@ -156,5 +157,133 @@ func (mock *shellRunnerMock) RunCalls() []struct {
 	mock.lockRun.RLock()
 	calls = mock.calls.Run
 	mock.lockRun.RUnlock()
+	return calls
+}
+
+// Ensure, that mailerMock does implement mailer.
+// If this is not the case, regenerate this file with moq.
+var _ mailer = &mailerMock{}
+
+// mailerMock is a mock implementation of mailer.
+//
+//	func TestSomethingThatUsesmailer(t *testing.T) {
+//
+//		// make and configure a mocked mailer
+//		mockedmailer := &mailerMock{
+//			AskFunc: func(ctx context.Context, question string, options []string) (time.Duration, error) {
+//				panic("mock out the Ask method")
+//			},
+//			SendFunc: func(ctx context.Context, text string) error {
+//				panic("mock out the Send method")
+//			},
+//		}
+//
+//		// use mockedmailer in code that requires mailer
+//		// and then make assertions.
+//
+//	}
+type mailerMock struct {
+	// AskFunc mocks the Ask method.
+	AskFunc func(ctx context.Context, question string, options []string) (time.Duration, error)
+
+	// SendFunc mocks the Send method.
+	SendFunc func(ctx context.Context, text string) error
+
+	// calls tracks calls to the methods.
+	calls struct {
+		// Ask holds details about calls to the Ask method.
+		Ask []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Question is the question argument value.
+			Question string
+			// Options is the options argument value.
+			Options []string
+		}
+		// Send holds details about calls to the Send method.
+		Send []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Text is the text argument value.
+			Text string
+		}
+	}
+	lockAsk  sync.RWMutex
+	lockSend sync.RWMutex
+}
+
+// Ask calls AskFunc.
+func (mock *mailerMock) Ask(ctx context.Context, question string, options []string) (time.Duration, error) {
+	if mock.AskFunc == nil {
+		panic("mailerMock.AskFunc: method is nil but mailer.Ask was just called")
+	}
+	callInfo := struct {
+		Ctx      context.Context
+		Question string
+		Options  []string
+	}{
+		Ctx:      ctx,
+		Question: question,
+		Options:  options,
+	}
+	mock.lockAsk.Lock()
+	mock.calls.Ask = append(mock.calls.Ask, callInfo)
+	mock.lockAsk.Unlock()
+	return mock.AskFunc(ctx, question, options)
+}
+
+// AskCalls gets all the calls that were made to Ask.
+// Check the length with:
+//
+//	len(mockedmailer.AskCalls())
+func (mock *mailerMock) AskCalls() []struct {
+	Ctx      context.Context
+	Question string
+	Options  []string
+} {
+	var calls []struct {
+		Ctx      context.Context
+		Question string
+		Options  []string
+	}
+	mock.lockAsk.RLock()
+	calls = mock.calls.Ask
+	mock.lockAsk.RUnlock()
+	return calls
+}
+
+// Send calls SendFunc.
+func (mock *mailerMock) Send(ctx context.Context, text string) error {
+	if mock.SendFunc == nil {
+		panic("mailerMock.SendFunc: method is nil but mailer.Send was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		Text string
+	}{
+		Ctx:  ctx,
+		Text: text,
+	}
+	mock.lockSend.Lock()
+	mock.calls.Send = append(mock.calls.Send, callInfo)
+	mock.lockSend.Unlock()
+	return mock.SendFunc(ctx, text)
+}
+
+// SendCalls gets all the calls that were made to Send.
+// Check the length with:
+//
+//	len(mockedmailer.SendCalls())
+func (mock *mailerMock) SendCalls() []struct {
+	Ctx  context.Context
+	Text string
+} {
+	var calls []struct {
+		Ctx  context.Context
+		Text string
+	}
+	mock.lockSend.RLock()
+	calls = mock.calls.Send
+	mock.lockSend.RUnlock()
 	return calls
 }
