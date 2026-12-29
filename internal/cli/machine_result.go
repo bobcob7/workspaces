@@ -453,8 +453,9 @@ func (a *App) announceResult(ancestors []string, caller string, info *machineRes
 }
 
 // reportBlockedLoop tells the person that loop run caller ended BLOCKED, with
-// its question as the body (notifications design §7). The result is recorded already, so a
-// daemon that can't be reached is one warning, and the exit status doesn't change.
+// its question as the body (notifications design §7). Nothing else holds the question for the
+// Inbox, so a daemon that is down is started. The result is recorded already, so a daemon that
+// can't be reached is one warning, and the exit status doesn't change.
 func (a *App) reportBlockedLoop(caller string, question []byte) {
 	if a.dialMail == nil {
 		return
@@ -466,7 +467,7 @@ func (a *App) reportBlockedLoop(caller string, question []byte) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), resultMessageTimeout)
 	defer cancel()
-	client, err := a.dialMail(ctx, false)
+	client, err := a.dialMail(ctx, true)
 	if err == nil {
 		_, err = client.MailReport(ctx, mailapi.ReportRequest{
 			Caller: mailapi.Caller{Kind: mailapi.KindAgent, Workspace: caller},

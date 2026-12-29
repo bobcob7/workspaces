@@ -888,8 +888,8 @@ func (s *Service) Report(ctx context.Context, c Identity, r mailapi.ReportReques
   `note`, and builds `data` itself.
 - `loop_blocked` only from a workspace that `Tree.LoopRun` confirms.
 - `runMachineResult` calls it after a `BLOCKED` result is stored. The report text
-  is cut to 32 KiB. If the daemon can't be reached, it is a warning and the exit
-  status doesn't change.
+  is cut to 32 KiB. A daemon that is down is started; if it can't be reached,
+  it is a warning and the exit status doesn't change.
 
 **Accept when**
 

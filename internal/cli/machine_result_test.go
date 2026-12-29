@@ -403,6 +403,21 @@ func TestApp_runMachineResultLoopReport(t *testing.T) {
 		assert.Len(t, got[0].Body, mail.MaxBodyBytes)
 		assert.True(t, utf8.ValidString(got[0].Body))
 	})
+	t.Run("a daemon that is down is started for the question", func(t *testing.T) {
+		e := newRunRootApp(t, true)
+		loopMailbox(t, e)
+		dial, running := e.app.dialMail, false
+		e.app.dialMail = func(ctx context.Context, autostart bool) (mailClient, error) {
+			if running = running || autostart; !running {
+				return nil, newError(codeDaemonUnavailable, errors.New("no daemon"))
+			}
+			return dial(ctx, autostart)
+		}
+		require.NoError(t, e.app.runMachineResult("blocked", writeReportFile(t, []byte("Which version?")), ""))
+		got := reports(t, e)
+		require.Len(t, got, 1, "the person never sees the question")
+		assert.Equal(t, "Which version?", got[0].Body)
+	})
 	t.Run("a daemon that can't be reached is a warning, and the result stands", func(t *testing.T) {
 		e := newRunRootApp(t, true)
 		e.app.global.json = true
