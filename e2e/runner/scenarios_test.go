@@ -327,6 +327,7 @@ func TestScenarios(t *testing.T) {
 		{"daemon-start-resumes", testDaemonStartResumes},
 		{"ws-inbox", testWSInbox},
 		{"ws-inbox-empty", testWSInboxEmpty},
+		{"ws-ask", testWSAsk},
 		{"runner-stop", testRunnerStop},
 		{"loop-runner", testLoopRunner},
 		{"claude-default-runner", testClaudeDefaultRunner},
