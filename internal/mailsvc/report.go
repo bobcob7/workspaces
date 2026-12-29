@@ -44,8 +44,9 @@ func (s *Service) Report(ctx context.Context, c Identity, r mailapi.ReportReques
 	return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "report type %q is not %s, %s or %s", r.Type, mailapi.ItemLoopBlocked, mailapi.ItemBlockedAction, mailapi.ItemUntrusted)
 }
 
-// reportLoopBlocked stores a loop run's question. The item is keyed by the
-// workspace, so a second report of the same block is the stored one.
+// reportLoopBlocked stores a loop run's question. A question that is open
+// already is the stored one; a run that carried on and is blocked again gives
+// a new item, whatever it asks.
 func (s *Service) reportLoopBlocked(ctx context.Context, f *sender, r *mailapi.ReportRequest) (mailapi.Sent, error) {
 	ws := f.party.Workspace
 	if !s.tree.LoopRun(ws) {
@@ -61,9 +62,19 @@ func (s *Service) reportLoopBlocked(ctx context.Context, f *sender, r *mailapi.R
 	if err != nil {
 		return mailapi.Sent{}, err
 	}
+	defer s.lockRoot(f.root)()
+	items, err := s.itemsOf(ctx, f.root, ws, mailapi.ItemLoopBlocked)
+	if err != nil {
+		return mailapi.Sent{}, err
+	}
+	for i := range items {
+		if openItem(&items[i]) && items[i].Body == r.Body {
+			return s.sentOf(f, &items[i], true, ""), nil
+		}
+	}
 	msg := mail.Message{
 		Kind: mail.KindNote, From: mail.Party{Kind: mail.PartyWS, Workspace: ws}, To: mail.Party{Kind: mail.PartyPerson},
-		Subject: r.Title, Body: r.Body, Data: data, IdempotencyKey: "loop_blocked:" + ws,
+		Subject: r.Title, Body: r.Body, Data: data,
 	}
 	entry, dup, err := s.put(ctx, f.root, &msg)
 	if err != nil {

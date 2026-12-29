@@ -893,8 +893,9 @@ func (s *Service) Report(ctx context.Context, c Identity, r mailapi.ReportReques
 
 **Accept when**
 
-- `BLOCKED` gives one item, with the loop's name; recording it again replaces
-  nothing and adds none (idempotency key `loop_blocked:<workspace>`).
+- `BLOCKED` gives one item, with the loop's name; recording the
+  same question again while the item is open adds none, and a new question, or
+  one asked again after it was read, is a new item.
 - `PASS` and `FAIL` give none.
 
 **Verify:** V-mail, V-daemon, V-cli, V-lint.
