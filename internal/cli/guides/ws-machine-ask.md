@@ -31,6 +31,18 @@ the person answers a `claude` agent, the daemon types
   `ws machine withdraw <ID>`.
 - You may have at most 5 open questions at a time (`too_many_open`).
 
+## Agents without a terminal
+
+- A `claude-headless` agent leaves `--wait` out and ends its turn: without
+  `--wait`, the answer comes as a `<ws-message kind="answer">`, which starts
+  the next turn.
+- A `ws` runner agent can't run this command. It calls its `ask` tool
+  (`question`, and optionally `options`), which asks its parent, or the person
+  when it has none, and waits until any message arrives: the answer, an
+  instruction or a cancel. The same question asked again joins the open one.
+  Waiting doesn't use the run's time budget. A scheduled loop run is not to ask
+  the person (`loop_run`).
+
 ## Flags
 
 | Flag | Meaning |

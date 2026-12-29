@@ -612,6 +612,12 @@ Messages between your workspace and its parent, ancestors, descendants and the p
 
 `person` is the person who started the tree, and only a workspace with no parent may name it: a child gets `use_parent` and uses `parent`; a tree made for, or started on, another machine gets `person_unavailable`; a scheduled loop run may `send` but not `ask` (`loop_run`), and records `BLOCKED` instead. Ask one question at a time, run `--wait` in the background and end the turn. The answer is the person's words. If an action is denied, don't retry it or work around it; say so.
 
+How an agent asks depends on what runs it:
+
+- A `claude` agent runs `ask person --wait` or `ask parent --wait` as a background command and ends its turn.
+- A `claude-headless` agent has no terminal: it runs `ask` without `--wait` and ends its turn. The answer arrives as a `<ws-message>`, which starts the next turn.
+- A `ws` runner agent uses two tools instead of these commands, which its command guard refuses: `ask` (`question`, `options`) and `send_message` (`text`). `ws` picks the person for a top-level agent and the parent for a child. `ask` waits for any message to the agent, the answer, an instruction or a cancel, which the run then reads into its conversation; mail that is already there ends it at once, without asking. The wait doesn't count against the run's time budget, and asking the same open question again joins it. While the daemon is away, the run keeps trying: without limit while it waits, and for 10 minutes to store a question or a message. A workspace made for another machine has neither tool.
+
 Limits: a body of 32 KiB, `data` of 64 KiB, 30 messages a minute and 300 an hour.
 
 Claude Code's own `SendMessage` and `ListAgents` are disallowed for a `--bg` child started by `spawn` on `claude`, here or on an environment (agent-comms design decision 5; a person's own session, loop ticks and reviews keep them), so `send` is the way to reach a nested orchestrator. A role keeps them with `claude_send_message = true`.

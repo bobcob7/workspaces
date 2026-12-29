@@ -32,6 +32,9 @@ has `person_unavailable`.
 - To ask something and need the answer, use `ws machine ask`. To answer a
   question, use `ws machine reply`.
 
+A `ws` runner agent can't run this command. It calls its `send_message` tool
+(`text`), which sends a note to its parent, or to the person when it has none.
+
 ## Flags
 
 | Flag | Meaning |
