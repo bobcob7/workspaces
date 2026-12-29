@@ -444,8 +444,8 @@ ws machine ask  person [--subject S] [--option O]... [--wait[=DUR]] [TEXT]
 ws machine withdraw <ID>
 ```
 
-`ask` prints the object it prints today. With `--wait` it gains `closed`:
-`"withdrawn"` or `"expired"`, and leaves it out when the question isn't closed.
+`ask` prints the object it prints today, with `closed`: `"withdrawn"`,
+`"expired"`, or `null` when the question isn't closed.
 
 `--wait` and pflag: `NoOptDefVal` allows the bare form but then reads
 `--wait 5m` as the flag plus an argument, which would break today's form. So
@@ -488,7 +488,8 @@ inbox.
   It writes a `cancelled` receipt. Answered already: `already_answered`.
 - `Receipt` accepts the person, with `Workspace` naming the tree as `Reply`
   does, and only for state `read` on a message to the person.
-- `Reply`: the addressee check gets one exception, `lateForPerson(q, now)`.
+- `Reply`: the addressee check gets two exceptions, `lateForPerson(q, now)` and a
+  child's approval request to an ancestor, which the person may decide at once.
 - Reply and withdraw read the state, then append. Two at once could both pass
   the check, so both run under one lock per root in `mailsvc`.
 
@@ -721,7 +722,8 @@ nothing. **The first run ever** marks everything as seen.
 
 While an agent has an open question, the listing's own "needs input" and "done"
 events for it are dropped, or each question would alert twice, unless the
-question is quiet or the agent is showing a prompt or dialog.
+question is quiet or the agent is showing a prompt or dialog. In the same way a
+blocked loop run's item stands in for the listing's own alert for that run.
 
 | Item | Title | Body |
 |---|---|---|

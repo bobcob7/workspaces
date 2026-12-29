@@ -54,6 +54,8 @@ struct Inner {
     last_view: Option<TrayView>,
     /// The workspaces with an open question in the last feed.
     asking: BTreeSet<String>,
+    /// The workspaces of the blocked loop runs in the last feed.
+    blocked_runs: BTreeSet<String>,
 }
 
 impl Watcher {
@@ -67,7 +69,7 @@ impl Watcher {
                 snapshot.tracked.insert(key, *held);
             }
         }
-        let (loop_snapshot, loop_events) =
+        let (loop_snapshot, mut loop_events) =
             attention::loop_step(&inner.loop_snapshot, entries, now_ms);
         // The question has its own alert, so these would be a second one. A
         // prompt or dialog is something else to act on.
@@ -75,6 +77,9 @@ impl Watcher {
             !matches!(event.attention, Attention::NeedsInput | Attention::Done)
                 || !inner.asking.contains(&event.key)
                 || entries.iter().any(|e| e.key == event.key && e.prompting)
+        });
+        loop_events.retain(|event| {
+            event.attention != Attention::Blocked || !inner.blocked_runs.contains(&event.key)
         });
         inner.snapshot = snapshot;
         inner.loop_snapshot = loop_snapshot;
@@ -84,18 +89,20 @@ impl Watcher {
         Observed { candidates, events }
     }
 
-    /// Remembers who is asking after an answer of the feed. A feed that can't
-    /// be read says nothing about that, so it forgets; another failure keeps it.
+    /// Remembers who is asking, and which loop runs are blocked, after an answer
+    /// of the feed. A feed that can't be read says nothing about that, so it
+    /// forgets; another failure keeps it.
     pub fn observe_feed(&self, answer: &Answer) {
-        let asking = match answer {
-            Answer::Feed(feed, _) => feed::asking(feed),
+        let (asking, blocked_runs) = match answer {
+            Answer::Feed(feed, _) => (feed::asking(feed), feed::blocked_runs(feed)),
             Answer::Offline {
                 unreadable: true, ..
-            } => BTreeSet::new(),
+            } => Default::default(),
             Answer::Offline { .. } | Answer::Stopped => return,
         };
         let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         inner.asking = asking;
+        inner.blocked_runs = blocked_runs;
     }
 
     /// The events for a batch of `ws message watch` (design §7.3): the batch
@@ -787,6 +794,65 @@ mod tests {
             watcher.observe(std::slice::from_ref(&waiting), 4_000);
             let events = watcher.observe(&[waiting], 8_000).events;
             assert_eq!(events, vec![event("a", Attention::NeedsInput)], "{quiet}");
+        }
+    }
+
+    fn loop_blocked_item(workspace: &str, quiet: bool, open: bool) -> crate::feed::Feed {
+        crate::feed::Feed {
+            version: String::new(),
+            items: vec![crate::feed::FeedItem {
+                id: "m-1".to_string(),
+                workspace: workspace.to_string(),
+                loop_name: "deps-bump".to_string(),
+                kind: "loop_blocked".to_string(),
+                open,
+                quiet,
+                ..Default::default()
+            }],
+        }
+    }
+
+    /// The listing's events for a run that is seen working, then blocked, with
+    /// `feed` read before its block is announced.
+    fn blocked_run_events(feed: &crate::feed::Feed) -> Vec<Event> {
+        let watcher = Watcher::default();
+        let mut run = entry("r", Status::NeedsInput);
+        run.loop_run = Some(WsLoopRun {
+            loop_name: "deps-bump".to_string(),
+            attention: Some("blocked".to_string()),
+        });
+        watcher.observe(&[entry("r", Status::Working)], 0);
+        watcher.observe(std::slice::from_ref(&run), 4_000);
+        watcher.observe_feed(&Answer::Feed(feed, &[]));
+        watcher.observe(&[run], 8_000).events
+    }
+
+    #[test]
+    fn a_shown_blocked_loop_run_alerts_only_from_the_feed() {
+        let feed = loop_blocked_item("r", false, true);
+        let (_, from_feed) = crate::feed::step(&crate::feed::Seen::default(), &feed);
+        assert_eq!(from_feed.len(), 1, "the feed alerts");
+        assert_eq!(blocked_run_events(&feed), [], "the listing alerts again");
+    }
+
+    #[test]
+    fn a_blocked_loop_run_read_at_once_does_not_alert_again() {
+        let events = blocked_run_events(&loop_blocked_item("r", false, false));
+        assert_eq!(events, []);
+    }
+
+    #[test]
+    fn a_blocked_loop_run_the_feed_does_not_alert_on_alerts_from_the_listing() {
+        for feed in [
+            loop_blocked_item("r", true, true),
+            loop_blocked_item("other", false, true),
+            crate::feed::Feed::default(),
+        ] {
+            assert_eq!(
+                blocked_run_events(&feed),
+                vec![event("r", Attention::Blocked)],
+                "{feed:?}"
+            );
         }
     }
 

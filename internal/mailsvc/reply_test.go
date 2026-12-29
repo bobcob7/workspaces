@@ -258,6 +258,30 @@ func TestServiceReply_approves(t *testing.T) {
 		assert.Equal(t, "kid", calls[0].Workspace)
 		assert.Equal(t, session.Decision{RequestID: "req-1", Allow: true, Message: "ok", By: "parent:boss"}, calls[0].D)
 	})
+	t.Run("the person decides a child's request to its parent, at once", func(t *testing.T) {
+		for _, allow := range []bool{true, false} {
+			f := newFixture(t)
+			q := approvalAsk(f, `{"tool":"Bash","request_id":"req-1"}`)
+			_, err := f.svc.Reply(t.Context(), Identity{Kind: mailapi.KindPerson}, mailapi.ReplyRequest{Workspace: "kid", ID: q.ID, Allow: &allow})
+			require.NoError(t, err)
+			m := f.mem.appends[len(f.mem.appends)-1]
+			assert.Equal(t, mail.KindDecision, m.Kind)
+			assert.Equal(t, mail.PartyPerson, m.From.Kind)
+			calls := f.appr.ApproveCalls()
+			require.Len(t, calls, 1)
+			assert.Equal(t, "kid", calls[0].Workspace)
+			assert.Equal(t, session.Decision{RequestID: "req-1", Allow: allow}, calls[0].D, "an empty By is the person")
+		}
+	})
+	t.Run("nobody but the parent and the person decides a request", func(t *testing.T) {
+		f := newFixture(t)
+		q := approvalAsk(f, `{"request_id":"req-1"}`)
+		for _, ws := range []string{"kid", "kid2", "grand"} {
+			_, err := f.svc.Reply(t.Context(), agent(ws), mailapi.ReplyRequest{ID: q.ID, Allow: new(true)})
+			assertCode(t, err, mailapi.CodeNoMessage)
+		}
+		assert.Empty(t, f.appr.ApproveCalls())
+	})
 	t.Run("a deny is handed over as a deny", func(t *testing.T) {
 		f := newFixture(t)
 		q := approvalAsk(f, `{"request_id":"req-2"}`)

@@ -6,7 +6,8 @@ ws message reply <MESSAGE-ID> [--file <path> | --file - | <TEXT>] [--allow | --d
 
 Answers a question, or decides an approval request, sent to you, as the
 person. You can also answer a question a child asked its parent once it is 10
-minutes old and unanswered, which `ws message feed` lists with `via` `child`. The reply goes back to the agent that asked, and joins the
+minutes old and unanswered, which `ws message feed` lists with `via` `child`, and decide a child's approval
+request to its parent at any time. The reply goes back to the agent that asked, and joins the
 question's thread. A question takes one answer.
 
 ## Flags

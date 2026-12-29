@@ -44,10 +44,12 @@ type Manager struct {
 	// continueLock is the file a ws continue pass locks while it sends
 	// messages (ADR 0047).
 	continueLock string
-	now          func() time.Time
-	sleep        func(ctx context.Context, d time.Duration) error
-	mu           sync.Mutex
-	warnings     []string
+	// stateDir holds each workspace's state, its send lock included.
+	stateDir string
+	now      func() time.Time
+	sleep    func(ctx context.Context, d time.Duration) error
+	mu       sync.Mutex
+	warnings []string
 	// reviews judges finished reviews, which the removal pass removes;
 	// nil keeps them (ADR 0045).
 	reviews reviewJudge
@@ -124,6 +126,7 @@ func New(log *slog.Logger, store workspaceStore, c claudeClient, procs processRe
 		stamp:        filepath.Join(stateDir, stampName),
 		respawnLock:  filepath.Join(stateDir, respawnLockName),
 		continueLock: filepath.Join(stateDir, continueLockName),
+		stateDir:     stateDir,
 		now:          time.Now,
 		sleep:        sleep,
 	}

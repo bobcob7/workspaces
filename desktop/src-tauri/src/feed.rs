@@ -189,6 +189,17 @@ pub fn asking(feed: &Feed) -> BTreeSet<String> {
         .collect()
 }
 
+/// The workspaces of the loop runs whose block the feed alerts on, read since or
+/// not; the listing's own alert for one would be a second. A quiet item never
+/// alerts, so it stands in for nothing.
+pub fn blocked_runs(feed: &Feed) -> BTreeSet<String> {
+    feed.items
+        .iter()
+        .filter(|item| !item.quiet && item.kind == "loop_blocked")
+        .map(|item| item.workspace.clone())
+        .collect()
+}
+
 /// `text` without control characters, cut to TEXT_MAX.
 fn clean(text: &str) -> String {
     let plain: String = text

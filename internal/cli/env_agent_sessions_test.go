@@ -61,6 +61,14 @@ func agentTestOps(entries []lifetime.Entry, client *claudeClientMock) *agentOper
 	}, client)
 }
 
+// sendTestOps is agentTestOps with a state directory for the send lock.
+func sendTestOps(t *testing.T, entries []lifetime.Entry, client *claudeClientMock) *agentOperations {
+	t.Helper()
+	ops := agentTestOps(entries, client)
+	ops.app.paths.State = t.TempDir()
+	return ops
+}
+
 // agentTestOpsList is agentTestOps with lifetime.List answered by list.
 func agentTestOpsList(list func(context.Context) (lifetime.Listing, error), client *claudeClientMock) *agentOperations {
 	e := newMockedApp()
@@ -267,7 +275,7 @@ func TestAgentOperations_agentSend(t *testing.T) {
 			sent = append(sent, message)
 			return nil
 		}
-		got, err := agentTestOps(agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "continue"})
+		got, err := sendTestOps(t, agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "continue"})
 		require.NoError(t, err)
 		assert.Equal(t, []string{"continue"}, sent)
 		assert.Equal(t, "ab12cd34", sentTo.ID)
@@ -278,7 +286,7 @@ func TestAgentOperations_agentSend(t *testing.T) {
 		client.SendFunc = func(context.Context, *claude.Session, string) error {
 			return fmt.Errorf("%w: session ab12cd34", claude.ErrNotDelivered)
 		}
-		_, err := agentTestOps(agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
+		_, err := sendTestOps(t, agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
 		re, ok := errors.AsType[*envproto.ReplyError](err)
 		require.True(t, ok)
 		assert.Equal(t, "claude_failed", re.Code)
@@ -288,7 +296,7 @@ func TestAgentOperations_agentSend(t *testing.T) {
 		client.SendFunc = func(context.Context, *claude.Session, string) error {
 			return &claude.DialogError{Waiting: "permission prompt"}
 		}
-		_, err := agentTestOps(agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
+		_, err := sendTestOps(t, agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
 		re, ok := errors.AsType[*envproto.ReplyError](err)
 		require.True(t, ok)
 		assert.Equal(t, "session_dialog_open", re.Code)
@@ -298,7 +306,7 @@ func TestAgentOperations_agentSend(t *testing.T) {
 		for _, c := range notAgentCases() {
 			t.Run(c.name, func(t *testing.T) {
 				client := listingAgents(claudeAgent())
-				_, err := agentTestOps(agentEntries(c.session), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
+				_, err := sendTestOps(t, agentEntries(c.session), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
 				requireNoAgent(t, err)
 				assert.Empty(t, client.SendCalls())
 			})
@@ -307,7 +315,7 @@ func TestAgentOperations_agentSend(t *testing.T) {
 	t.Run("a ws runner session is never sent to", func(t *testing.T) {
 		runnerSession := &lifetime.Session{Kind: lifetime.KindAgent, ID: "rn-1", Runner: lifetime.RunnerWS}
 		client := listingAgents(claudeAgent())
-		_, err := agentTestOps(agentEntries(runnerSession), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
+		_, err := sendTestOps(t, agentEntries(runnerSession), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
 		requireNoAgent(t, err)
 		assert.Empty(t, client.SendCalls())
 	})
@@ -322,7 +330,7 @@ func TestAgentOperations_agentSend(t *testing.T) {
 			}
 			return nil
 		}
-		ops := agentTestOps(agentEntries(claudeSession()), client)
+		ops := sendTestOps(t, agentEntries(claudeSession()), client)
 		done := make(chan error, 2)
 		send := func(message string) {
 			_, err := ops.Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: message})
@@ -342,10 +350,27 @@ func TestAgentOperations_agentSend(t *testing.T) {
 		require.NoError(t, <-done)
 		assert.False(t, overlapped, "the second message was typed while the first was still being sent")
 	})
+	t.Run("a send waits while another process types into the session", func(t *testing.T) {
+		client := listingAgents(claudeAgent())
+		client.SendFunc = func(context.Context, *claude.Session, string) error { return nil }
+		ops := sendTestOps(t, agentEntries(claudeSession()), client)
+		// ws send and the daemon's notices hold this lock while they type.
+		unlock, err := ops.app.lockSend(t.Context(), agentWS)
+		require.NoError(t, err)
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		defer cancel()
+		_, err = ops.Run(ctx, envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.Empty(t, client.SendCalls(), "typed while the lock was held")
+		unlock()
+		_, err = ops.Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
+		require.NoError(t, err)
+		assert.Len(t, client.SendCalls(), 1)
+	})
 	t.Run("a claude that isn't installed is claude_missing", func(t *testing.T) {
 		client := listingAgents(claudeAgent())
 		client.SendFunc = func(context.Context, *claude.Session, string) error { return claude.ErrNotInstalled }
-		_, err := agentTestOps(agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
+		_, err := sendTestOps(t, agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
 		assertReplyCode(t, err, "claude_missing")
 	})
 	t.Run("a failing claude is claude_failed", func(t *testing.T) {
@@ -353,7 +378,7 @@ func TestAgentOperations_agentSend(t *testing.T) {
 		client.SendFunc = func(context.Context, *claude.Session, string) error {
 			return &claude.CommandError{Args: []string{"attach"}, ExitCode: 1}
 		}
-		_, err := agentTestOps(agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
+		_, err := sendTestOps(t, agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
 		assertReplyCode(t, err, "claude_failed")
 	})
 	t.Run("writes the session's trust before typing", func(t *testing.T) {
@@ -367,7 +392,7 @@ func TestAgentOperations_agentSend(t *testing.T) {
 			calls = append(calls, "send")
 			return nil
 		}
-		_, err := agentTestOps(agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
+		_, err := sendTestOps(t, agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
 		require.NoError(t, err)
 		ws := listedWorkspace(agentWS)
 		assert.Equal(t, []string{"trust " + ws.TrustDir(), "send"}, calls)
@@ -377,7 +402,7 @@ func TestAgentOperations_agentSend(t *testing.T) {
 		client.SendFunc = func(context.Context, *claude.Session, string) error {
 			return fmt.Errorf("%w: /ws/a", claude.ErrUntrusted)
 		}
-		_, err := agentTestOps(agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
+		_, err := sendTestOps(t, agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
 		re, ok := errors.AsType[*envproto.ReplyError](err)
 		require.True(t, ok, "got %v", err)
 		assert.Equal(t, "claude_untrusted", re.Code)
@@ -393,7 +418,7 @@ func TestAgentOperations_agentSend(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			client := listingAgents(claudeAgent())
 			client.SendFunc = func(context.Context, *claude.Session, string) error { return tc.err }
-			_, err := agentTestOps(agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
+			_, err := sendTestOps(t, agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
 			assertReplyCode(t, err, tc.code)
 		})
 	}
@@ -402,7 +427,7 @@ func TestAgentOperations_agentSend(t *testing.T) {
 		client.SendFunc = func(context.Context, *claude.Session, string) error {
 			return fmt.Errorf("opening a terminal: %w", errors.ErrUnsupported)
 		}
-		_, err := agentTestOps(agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
+		_, err := sendTestOps(t, agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
 		assertReplyCode(t, err, "platform_unsupported")
 	})
 }

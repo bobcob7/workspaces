@@ -60,15 +60,16 @@ always JSON; `--json` changes nothing.
 {"id":"m-01JFA3C7XK3M9V0T8R4Q6W2B1D","seq":18,"thread":"m-01JFA3C7XK3M9V0T8R4Q6W2B1D","kind":"question",
  "to":{"kind":"agent","workspace":"plan-auth-1a2b3c4d","environment":"","relation":"parent"},
  "state":"answered","duplicate":false,
- "answer":{"id":"m-01JFA3D…","seq":19,"kind":"answer","body":"v2","state":"read"},"warnings":[]}
+ "answer":{"id":"m-01JFA3D…","seq":19,"kind":"answer","body":"v2","state":"read"},
+ "timed_out":false,"closed":null,"warnings":[]}
 ```
 
 With `--wait`, `answer` is the answering message (the shape of an `inbox`
 item), or `null` with `"timed_out": true` when `DUR` passed first; a
-timeout exits 0. Without `--wait` `answer` is `null`.
+timeout exits 0. Without `--wait` `answer` and `timed_out` are `null`.
 
 A question that takes no answer any more ends the wait with `"closed"`:
-`"withdrawn"` or `"expired"`, and exit 0. Ctrl-C ends the wait, and the
+`"withdrawn"` or `"expired"`, and exit 0; otherwise `closed` is `null`. Ctrl-C ends the wait, and the
 question stays open. Without a duration, a daemon that goes away is started
 again and tried for up to 10 minutes before `daemon_unavailable`; the
 question stays stored.

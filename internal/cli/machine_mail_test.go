@@ -399,14 +399,23 @@ func TestMachineMail_callerMismatch(t *testing.T) {
 	})
 }
 
+// assertNullFields asserts that each field is in out as null, never left out (ADR 0016).
+func assertNullFields(t *testing.T, out map[string]any, fields ...string) {
+	t.Helper()
+	for _, field := range fields {
+		value, present := out[field]
+		assert.True(t, present, "%s is missing", field)
+		assert.Nil(t, value, field)
+	}
+}
+
 func TestMachineMail_ask(t *testing.T) {
 	t.Run("stores a question and returns at once without --wait", func(t *testing.T) {
 		e := newMailApp(t)
 		code, out := runMail(t, e, "ask", "parent", "--subject", "Which?", "--option", "v1", "--option", "v2", "v1 or v2?")
 		require.Equal(t, exitOK, code, e.stderr.String())
 		assert.Equal(t, "question", out["kind"])
-		assert.Nil(t, out["answer"])
-		assert.NotContains(t, out, "timed_out")
+		assertNullFields(t, out, "answer", "timed_out", "closed")
 		stored := storedAll(t, e)
 		require.Len(t, stored, 1)
 		assert.Equal(t, []string{"v1", "v2"}, stored[0].Options)
@@ -465,7 +474,8 @@ func TestMachineMail_ask(t *testing.T) {
 		answer := jsonObject(t, out["answer"])
 		assert.Equal(t, "v2", answer["body"])
 		assert.Equal(t, "answer", answer["kind"])
-		assert.NotContains(t, out, "timed_out")
+		assert.Equal(t, false, out["timed_out"])
+		assertNullFields(t, out, "closed")
 		assert.Equal(t, "answered", out["state"])
 	})
 	t.Run("--wait that times out prints answer null and timed_out true with exit 0", func(t *testing.T) {
@@ -474,6 +484,7 @@ func TestMachineMail_ask(t *testing.T) {
 		require.Equal(t, exitOK, code, e.stderr.String())
 		assert.Nil(t, out["answer"])
 		assert.Equal(t, true, out["timed_out"])
+		assertNullFields(t, out, "answer", "closed")
 	})
 	t.Run("--wait over 9m30s is a usage error and nothing is stored", func(t *testing.T) {
 		e := newMailApp(t)

@@ -92,8 +92,8 @@ func TestMailWait_forever(t *testing.T) {
 		code, out := runMail(t, f.mockedApp, "ask", "parent", "--wait", "x?")
 		require.Equal(t, exitOK, code, f.stderr.String())
 		assert.Equal(t, "v2", jsonObject(t, out["answer"])["body"])
-		assert.NotContains(t, out, "timed_out")
-		assert.NotContains(t, out, "closed")
+		assert.Equal(t, false, out["timed_out"])
+		assertNullFields(t, out, "closed")
 		assert.Equal(t, 3, calls)
 	})
 	for _, closed := range []string{"withdrawn", "expired"} {
@@ -109,7 +109,7 @@ func TestMailWait_forever(t *testing.T) {
 			require.Equal(t, exitOK, code, f.stderr.String())
 			assert.Equal(t, closed, out["closed"])
 			assert.Nil(t, out["answer"])
-			assert.NotContains(t, out, "timed_out")
+			assert.Equal(t, false, out["timed_out"])
 			assert.Len(t, f.client.MailWaitCalls(), 1)
 		})
 	}

@@ -49,7 +49,7 @@ A loop run (a workspace `ws loop` started, not one of its children) can
 record `BLOCKED` to ask a person for help: `--file` is required and holds
 the question. Its outcome is `blocked`. Only a later `ws machine result`
 clears it. The question (its first 32 KiB) is also listed in the person's
-feed; if the daemon isn't running, that is only a warning. Anywhere else `BLOCKED` is `result_invalid`.
+feed; a daemon that isn't running is started, and if it can't be, that is only a warning. Anywhere else `BLOCKED` is `result_invalid`.
 
 ## Flags
 

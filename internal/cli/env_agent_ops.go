@@ -11,7 +11,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -35,11 +34,9 @@ type agentOperations struct {
 	// newAppWithStdin is newApp with the given stdin, for a value that must
 	// never be read as a flag (loop.memory_set). Nil means newApp.
 	newAppWithStdin func(stdin io.Reader, stdout, stderr io.Writer) *App
-	name            string                 // the enrolled environment's name
-	self            envscope.Ref           // this agent's environment, for the scope files it writes
-	locksMu         sync.Mutex             // guards sendLocks
-	sendLocks       map[string]*sync.Mutex // the send lock of each Claude Code session id
-	redactor        *redact.Redactor       // removes secrets from review.* results
+	name            string           // the enrolled environment's name
+	self            envscope.Ref     // this agent's environment, for the scope files it writes
+	redactor        *redact.Redactor // removes secrets from review.* results
 }
 
 // newAgentOperations returns the operations of the agent a, enrolled as id.

@@ -3,6 +3,7 @@ package lifetime
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/bobcob7/workspaces/internal/claude"
@@ -224,7 +225,24 @@ func due(limit *claude.Limit, now time.Time) bool {
 	return limit.Tries == 0 || !now.Before(limit.LastTry.Add(retryAfter))
 }
 
+// LockSend takes the send lock of workspace id, whose state is under stateDir:
+// one typist at a time per session. Every ws process that types into a session
+// holds it while it does.
+func LockSend(ctx context.Context, stateDir, id string) (unlock func(), err error) {
+	unlock, err = lockfile.Exclusive(ctx, filepath.Join(stateDir, id, "send.lock"))
+	if err != nil {
+		return nil, fmt.Errorf("locking the session of %s: %w", id, err)
+	}
+	return unlock, nil
+}
+
 func (m *Manager) send(ctx context.Context, c *Continued, s *claude.Session) {
+	unlock, err := LockSend(ctx, m.stateDir, c.Workspace.ID)
+	if err != nil {
+		c.Err = fmt.Errorf("continuing Claude Code session %s: %w", s.ID, err)
+		return
+	}
+	defer unlock()
 	m.ensureTrust(ctx, &c.Workspace, s.ID)
 	m.route(&c.Workspace, s.ID)
 	if err := m.claude.Send(ctx, s, ContinueMessage); err != nil {
