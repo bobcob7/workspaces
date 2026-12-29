@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/loop"
 	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/mailsvc"
+	"github.com/bobcob7/workspaces/internal/runner"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -91,7 +93,10 @@ func (t mailTree) Snapshot() (mailsvc.TreeView, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listing workspaces for the mail tree: %w", err)
 	}
-	v := &mailTreeView{list: list, at: make(map[string]int, len(list)), ancestors: make(map[string][]string, len(list))}
+	v := &mailTreeView{
+		list: list, at: make(map[string]int, len(list)), ancestors: make(map[string][]string, len(list)),
+		sessions: t.workspaces, state: t.state, described: make(map[string]mailsvc.WorkspaceInfo),
+	}
 	for i := range list {
 		v.at[list[i].ID] = i
 	}
@@ -99,11 +104,14 @@ func (t mailTree) Snapshot() (mailsvc.TreeView, error) {
 }
 
 // mailTreeView is one listing of the workspaces, with each one's ancestors
-// worked out at most once.
+// worked out, and its agent's records read, at most once.
 type mailTreeView struct {
 	list      []workspace.Workspace
 	at        map[string]int // id -> index in list
 	ancestors map[string][]string
+	sessions  workspaceStore
+	state     string
+	described map[string]mailsvc.WorkspaceInfo
 }
 
 func (v *mailTreeView) ancestorsOf(id string) []string {
@@ -134,14 +142,32 @@ func (v *mailTreeView) Relation(from, to string) (string, bool) {
 	return relation(v.ancestorsOf, from, to)
 }
 
-// Describe is id's record, as far as it is shown.
+// Describe is id's record, as far as it is shown, with how its agent runs.
 func (v *mailTreeView) Describe(id string) (mailsvc.WorkspaceInfo, bool) {
+	if got, ok := v.described[id]; ok {
+		return got, true
+	}
 	i, ok := v.at[id]
 	if !ok {
 		return mailsvc.WorkspaceInfo{}, false
 	}
 	w := &v.list[i]
-	return mailsvc.WorkspaceInfo{Name: w.Name, Parent: w.Parent, Hidden: w.Hidden}, true
+	info := mailsvc.WorkspaceInfo{Name: w.Name, Parent: w.Parent, Hidden: w.Hidden}
+	info.Runner, info.Ended = v.agentOf(id)
+	v.described[id] = info
+	return info, true
+}
+
+// agentOf is how id's agent runs, and whether it has ended for good. A
+// workspace whose session record says nothing else is claude's; a status that
+// is missing or can't be read is not an end.
+func (v *mailTreeView) agentOf(id string) (runnerName string, ended bool) {
+	sess, err := v.sessions.Session(id)
+	if err != nil || sess.Kind != workspace.SessionRunner {
+		return mailsvc.RunnerClaude, false
+	}
+	status, err := runner.FilesFor(v.state, id).ReadStatus()
+	return cmp.Or(sess.Runner, workspace.RunnerWS), err == nil && status.Exit != nil
 }
 
 // LoopRun is loopRun for the workspace id.

@@ -55,7 +55,13 @@ type TreeView interface {
 type WorkspaceInfo struct {
 	Name, Parent string
 	Hidden       bool
+	Runner       string // "claude", "claude-headless" or "ws"
+	Ended        bool   // it has exited and can't be started again; never for "claude"
 }
+
+// RunnerClaude is WorkspaceInfo.Runner of an agent with a terminal, which ws
+// can resume.
+const RunnerClaude = "claude"
 
 // Notifier tells the delivery side that mail for workspace was stored or a
 // cancel is due.

@@ -33,6 +33,7 @@ func TestMailTree_person(t *testing.T) {
 				{ID: "bad"},
 			}, nil
 		},
+		SessionFunc: func(string) (workspace.Session, error) { return workspace.Session{}, workspace.ErrNoSession },
 	}}
 	data := loop.NewDataStore(state)
 	require.NoError(t, data.WriteRunMark("run", loop.RunMark{Loop: "deps"}))
@@ -64,13 +65,66 @@ func TestMailTree_person(t *testing.T) {
 	t.Run("Describe reads the record", func(t *testing.T) {
 		got, ok := view.Describe("boss")
 		assert.True(t, ok)
-		assert.Equal(t, mailsvc.WorkspaceInfo{Name: "Fix login", Hidden: true}, got)
+		assert.Equal(t, mailsvc.WorkspaceInfo{Name: "Fix login", Hidden: true, Runner: "claude"}, got)
 		got, ok = view.Describe("kid")
 		assert.True(t, ok)
-		assert.Equal(t, mailsvc.WorkspaceInfo{Parent: "boss"}, got)
+		assert.Equal(t, mailsvc.WorkspaceInfo{Parent: "boss", Runner: "claude"}, got)
 		_, ok = view.Describe("nobody")
 		assert.False(t, ok)
 	})
+}
+
+func TestMailTreeView_Describe(t *testing.T) {
+	t.Parallel()
+	exited := "completed"
+	sessions := map[string]workspace.Session{
+		"shell":  {Kind: workspace.SessionShell},
+		"claude": {Kind: workspace.SessionClaude},
+		"head":   {Kind: workspace.SessionRunner, Runner: workspace.RunnerClaudeHeadless},
+		"ws":     {Kind: workspace.SessionRunner, Runner: workspace.RunnerWS},
+		"old":    {Kind: workspace.SessionRunner},
+	}
+	// describe is the view of one workspace with id's session record and, when
+	// status isn't nil, that status.json.
+	describe := func(t *testing.T, id string, status []byte) (mailsvc.WorkspaceInfo, *workspaceStoreMock) {
+		t.Helper()
+		state := t.TempDir()
+		if status != nil {
+			require.NoError(t, os.MkdirAll(filepath.Join(state, id, "runner"), 0o700))
+			require.NoError(t, os.WriteFile(filepath.Join(state, id, "runner", "status.json"), status, 0o600))
+		}
+		store := &workspaceStoreMock{
+			ListFunc: func() ([]workspace.Workspace, error) { return []workspace.Workspace{{ID: id}}, nil },
+			SessionFunc: func(id string) (workspace.Session, error) {
+				sess, ok := sessions[id]
+				if !ok {
+					return workspace.Session{}, workspace.ErrNoSession
+				}
+				return sess, nil
+			},
+		}
+		view, err := mailTree{workspaces: store, state: state, log: slog.New(slog.DiscardHandler), self: localRef}.Snapshot()
+		require.NoError(t, err)
+		got, ok := view.Describe(id)
+		require.True(t, ok)
+		again, _ := view.Describe(id)
+		assert.Equal(t, got, again)
+		return got, store
+	}
+	running, ended := []byte(`{"version":1,"exit":null}`), []byte(`{"version":1,"exit":"`+exited+`"}`)
+	for id, runner := range map[string]string{"none": "claude", "shell": "claude", "claude": "claude", "head": "claude-headless", "ws": "ws", "old": "ws"} {
+		t.Run(id+" runs "+runner, func(t *testing.T) {
+			for name, c := range map[string]struct {
+				status []byte
+				ended  bool
+			}{"no status": {}, "no exit": {status: running}, "exit": {status: ended, ended: true}, "unreadable": {status: []byte("{")}} {
+				got, store := describe(t, id, c.status)
+				assert.Equal(t, runner, got.Runner, name)
+				assert.Equal(t, c.ended && runner != "claude", got.Ended, name)
+				assert.Len(t, store.SessionCalls(), 1, "read once per view")
+			}
+		})
+	}
 }
 
 // recordedTree is a mailTree over a real workspace store with n workspaces in
@@ -133,7 +187,10 @@ func TestMailTree_feed(t *testing.T) {
 		tree, _ := recordedTree(t, 9, 2, 3)
 		list, err := tree.workspaces.List()
 		require.NoError(t, err)
-		store := &workspaceStoreMock{ListFunc: func() ([]workspace.Workspace, error) { return list, nil }}
+		store := &workspaceStoreMock{
+			ListFunc:    func() ([]workspace.Workspace, error) { return list, nil },
+			SessionFunc: tree.workspaces.Session,
+		}
 		tree.workspaces = store
 		svc := mailsvc.New(mail.NewFileStore(tree.state, nil), tree, &mailNotifier{}, time.Now, mailsvc.WithPerson())
 		got, err := svc.Feed(t.Context(), person, mailapi.FeedRequest{})

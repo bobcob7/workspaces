@@ -20,7 +20,7 @@ import (
 
 // feedItemKeys are the keys of one item in ws message feed --json (notifications design §8).
 var feedItemKeys = []string{
-	"id", "workspace", "workspace_name", "parent_name", "loop", "type", "via", "title", "body", "truncated", "options",
+	"id", "workspace", "workspace_name", "runner", "agent_ended", "parent_name", "loop", "type", "via", "title", "body", "truncated", "options",
 	"quiet", "open", "closed", "created_at", "closed_at", "answer", "blocked", "untrusted",
 }
 
