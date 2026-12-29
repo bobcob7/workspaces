@@ -56,9 +56,14 @@ export const toRows = (items: readonly ConversationItem[], mail: readonly MailMe
 /** The states of an approval request that no longer waits for the person. */
 const settled = new Set(["answered", "expired", "cancelled"]);
 
-/** The approval requests that still wait for a decision. */
-export const pendingApprovals = (messages: readonly MailMessage[]): readonly MailMessage[] =>
-  messages.filter((message) => message.kind === "approval_request" && !settled.has(message.state));
+/**
+ * The approval requests that still wait for a decision. A request keeps the state it was read with, so one is also
+ * decided once its decision is there.
+ */
+export const pendingApprovals = (messages: readonly MailMessage[]): readonly MailMessage[] => {
+  const decided = new Set(messages.filter((message) => message.kind === "decision").map((message) => message.replyTo));
+  return messages.filter((message) => message.kind === "approval_request" && !settled.has(message.state) && !decided.has(message.id));
+};
 
 /** The questions and approval requests to the person that still wait for an answer. */
 export const openForPerson = (messages: readonly MailMessage[]): number =>

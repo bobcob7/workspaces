@@ -62,7 +62,8 @@ ws message allow <MESSAGE-ID> --sha256 <HASH> [--json]
   Its `next_seq` is the seq to pass on the next call; the desktop app's live
   view is built on it. It marks nothing as read.
 - `reply` answers a question, or decides an approval request, sent to you, or
-  a child's question to its parent that has waited 10 minutes. The
+  a child's question to its parent that has waited 10 minutes, or a child's
+  approval request to its parent at any time. The
   reply goes back to the agent that asked and joins the question's thread. A
   question takes text, not `--allow` or `--deny`; an approval request takes one
   of them. A question takes one answer.

@@ -15,7 +15,8 @@ import (
 
 // Reply stores the answer to a question, or the decision on an approval
 // request, addressed to the caller (an agent or the person). The person may
-// also answer a child's question that is lateForPerson. A repeat with
+// also answer a child's question that is lateForPerson, and decide a child's
+// approval request to an ancestor at any time. A repeat with
 // the same idempotency key is the stored reply; a second reply to the same
 // message is already_answered.
 func (s *Service) Reply(ctx context.Context, c Identity, r mailapi.ReplyRequest) (mailapi.Sent, error) { //nolint:gocritic // hugeParam: the request is passed by value (design §4.9).
@@ -59,8 +60,8 @@ func (s *Service) storeReply(ctx context.Context, f *sender, r *mailapi.ReplyReq
 		return q, sent, nil, err
 	}
 	asked := q
-	if !f.isAgent() && s.lateForPerson(&q, s.clock()) {
-		asked.To = f.party // the one exception: the person may answer it too
+	if !f.isAgent() && (s.lateForPerson(&q, s.clock()) || askedApproval(s.tree, &q)) {
+		asked.To = f.party // the two exceptions: the person may answer these too
 	}
 	if !partyIs(&asked.To, &f.party) {
 		return q, sent, nil, mailapi.Errorf(mailapi.CodeNoMessage, "no message %s addressed to you", r.ID)
@@ -94,15 +95,28 @@ func (s *Service) lateForPerson(q *mail.Entry, now time.Time) bool {
 // askedAncestor is whether q is a question between agents of this machine that
 // went up the tree.
 func askedAncestor(tree relations, q *mail.Entry) bool {
-	if q.Kind != mail.KindQuestion || q.From.Kind != mail.PartyAgent || q.To.Kind != mail.PartyAgent || q.From.Environment != "" || q.To.Environment != "" {
+	return q.Kind == mail.KindQuestion && wentUp(tree, q)
+}
+
+// askedApproval is whether q is a child's request that an ancestor on this
+// machine approve a tool call. Its turn is stopped until somebody decides, so
+// the person needn't wait for the ancestor.
+func askedApproval(tree relations, q *mail.Entry) bool {
+	return q.Kind == mail.KindApprovalRequest && wentUp(tree, q)
+}
+
+// wentUp is whether e is between agents of this machine and went up the tree.
+func wentUp(tree relations, e *mail.Entry) bool {
+	if e.From.Kind != mail.PartyAgent || e.To.Kind != mail.PartyAgent || e.From.Environment != "" || e.To.Environment != "" {
 		return false
 	}
-	rel, ok := tree.Relation(q.From.Workspace, q.To.Workspace)
+	rel, ok := tree.Relation(e.From.Workspace, e.To.Workspace)
 	return ok && (rel == relationParent || rel == relationAncestor)
 }
 
-// approve hands the parent's decision d on approval request q to the child's
-// session, which answers claude with it (design §6.2, decision 3). The decision
+// approve hands decision d, of the parent or the person, on approval request q
+// to the child's session, which answers claude with it (design §6.2, decision
+// 3). The session takes an empty By as the person. The decision
 // is already stored, so a failure is a warning: a request that timed out was
 // denied by the child already. A child on another environment is answered by
 // that machine's own service.
@@ -113,9 +127,12 @@ func (s *Service) approve(ctx context.Context, q *mail.Entry, d *mail.Decision, 
 	if s.approver == nil || q.From.Kind != mail.PartyAgent || q.From.Environment != "" || json.Unmarshal(q.Data, &data) != nil || data.RequestID == "" {
 		return ""
 	}
-	child := q.From.Workspace
+	child, decider := q.From.Workspace, ""
+	if by.Kind == mail.PartyAgent {
+		decider = "parent:" + by.Workspace
+	}
 	err := s.approver.Approve(ctx, child, session.Decision{
-		RequestID: data.RequestID, Allow: d.Allow, Message: d.Message, By: "parent:" + by.Workspace,
+		RequestID: data.RequestID, Allow: d.Allow, Message: d.Message, By: decider,
 	})
 	switch {
 	case err == nil:

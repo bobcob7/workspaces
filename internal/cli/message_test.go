@@ -210,6 +210,24 @@ func TestMessage_reply(t *testing.T) {
 		assert.Equal(t, q.ID, decision.Decision.RequestID)
 		assert.Equal(t, agentParty("a"), decision.To)
 	})
+	t.Run("the app's Allow and Deny decide a child's request to its parent", func(t *testing.T) {
+		for _, flag := range []string{"--allow", "--deny"} {
+			e := newMailApp(t)
+			e.outside()
+			e.app.stdin = strings.NewReader("")
+			q := seed(t, e, &mail.Message{Kind: mail.KindApprovalRequest, From: agentParty("a"), To: agentParty("plan"), Body: "approve?"})
+			require.Equal(t, exitOK, runMessage(t, e, "--json", "reply", q.ID, "--file", "-", flag), e.stderr.String())
+			assert.Equal(t, "decision", jsonObjectOf(t, e.stdout.String())["kind"])
+			assert.Equal(t, mail.StateAnswered, stateOf(t, e, q.ID))
+		}
+	})
+	t.Run("another message between agents is no_message", func(t *testing.T) {
+		e := newMailApp(t)
+		e.outside()
+		q := seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a"), To: agentParty("plan"), Body: "v1?"})
+		require.Equal(t, exitNotFound, runMessage(t, e, "--json", "reply", q.ID, "v2"))
+		assert.Equal(t, "no_message", mailErrCode(t, e))
+	})
 	t.Run("--allow with --deny is a usage error and stores nothing", func(t *testing.T) {
 		e := newMailApp(t)
 		e.outside()

@@ -488,7 +488,8 @@ inbox.
   It writes a `cancelled` receipt. Answered already: `already_answered`.
 - `Receipt` accepts the person, with `Workspace` naming the tree as `Reply`
   does, and only for state `read` on a message to the person.
-- `Reply`: the addressee check gets one exception, `lateForPerson(q, now)`.
+- `Reply`: the addressee check gets two exceptions, `lateForPerson(q, now)` and a
+  child's approval request to an ancestor, which the person may decide at once.
 - Reply and withdraw read the state, then append. Two at once could both pass
   the check, so both run under one lock per root in `mailsvc`.
 
