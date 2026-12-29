@@ -444,8 +444,8 @@ ws machine ask  person [--subject S] [--option O]... [--wait[=DUR]] [TEXT]
 ws machine withdraw <ID>
 ```
 
-`ask` prints the object it prints today. With `--wait` it gains `closed`:
-`"withdrawn"` or `"expired"`, and leaves it out when the question isn't closed.
+`ask` prints the object it prints today, with `closed`: `"withdrawn"`,
+`"expired"`, or `null` when the question isn't closed.
 
 `--wait` and pflag: `NoOptDefVal` allows the bare form but then reads
 `--wait 5m` as the flag plus an argument, which would break today's form. So
