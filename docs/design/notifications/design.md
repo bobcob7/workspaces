@@ -721,7 +721,8 @@ nothing. **The first run ever** marks everything as seen.
 
 While an agent has an open question, the listing's own "needs input" and "done"
 events for it are dropped, or each question would alert twice, unless the
-question is quiet or the agent is showing a prompt or dialog.
+question is quiet or the agent is showing a prompt or dialog. In the same way a
+blocked loop run's item stands in for the listing's own alert for that run.
 
 | Item | Title | Body |
 |---|---|---|
