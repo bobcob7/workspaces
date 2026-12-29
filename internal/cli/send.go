@@ -4,14 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/bobcob7/workspaces/internal/claude"
 	"github.com/bobcob7/workspaces/internal/lifetime"
-	"github.com/bobcob7/workspaces/internal/lockfile"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -112,11 +110,7 @@ func sendError(err error) error {
 
 // lockSend takes workspace id's send lock: one typist at a time per session.
 func (a *App) lockSend(ctx context.Context, id string) (unlock func(), err error) {
-	unlock, err = lockfile.Exclusive(ctx, filepath.Join(a.paths.State, id, "send.lock"))
-	if err != nil {
-		return nil, fmt.Errorf("locking the session of %s: %w", id, err)
-	}
-	return unlock, nil
+	return lifetime.LockSend(ctx, a.paths.State, id)
 }
 
 // typeInto is typeWith for a command, whose warnings the App keeps.
