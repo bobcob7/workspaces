@@ -4,6 +4,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -264,6 +265,15 @@ func TestBuiltinRoles(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, got, "ws machine result PASS --file .ws-out/report.md")
 		assert.Contains(t, got, "feat/t2")
+	})
+	t.Run("implementer goes into the repo before it reads or runs anything there", func(t *testing.T) {
+		ro := builtinRole(t, "implementer")
+		got, err := ro.Render(map[string]string{"TASK": "T2", "TASKS": "tasks.md", "BASE": "main", "BRANCH": "feat/t2"}, "")
+		require.NoError(t, err)
+		cd := strings.Index(got, "`cd` into the repo folder")
+		require.NotEqual(t, -1, cd, "the session starts above the repo (ADR 0100)")
+		assert.Less(t, cd, strings.Index(got, "tasks.md"))
+		assert.Less(t, cd, strings.Index(got, "git checkout"))
 	})
 	t.Run("implementer refuses to render without BRANCH", func(t *testing.T) {
 		ro := builtinRole(t, "implementer")
