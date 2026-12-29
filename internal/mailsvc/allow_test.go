@@ -269,7 +269,7 @@ func TestService_Allow_noTerminal(t *testing.T) {
 			assert.Equal(t, "no_terminal", item.Blocked.AllowRefused)
 			_, err := f.allow(t, &item)
 			assertCode(t, err, mailapi.CodeUsage)
-			assert.ErrorContains(t, err, item.ID+" can't be allowed from here (no_terminal): send the agent a message instead")
+			require.ErrorContains(t, err, item.ID+" can't be allowed from here (no_terminal): send the agent a message instead")
 			f.nothingSent(t)
 		})
 	}
