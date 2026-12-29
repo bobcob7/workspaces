@@ -17,10 +17,20 @@ A window onto your `ws` workspaces and their Claude Code agents, like
   ([ADR 0030](../docs/adrs/0030-desktop-conversation-from-transcript.md)).
   Tool calls open to show their input and result. A stopped agent's
   conversation can be read without resuming it.
+- **Inbox**: what agents on this machine tell and ask you (`ws machine send
+  person`, `ask person`), blocked loop runs, actions Claude Code blocked, and
+  folders `ws` couldn't trust, from one feed (`ws message feed`). Answer a
+  question with one of its choices or your own text, or allow a blocked
+  command once. An agent with an open question shows "Waiting for answer"
+  above its terminal. A child asks its parent; after 10 minutes without an
+  answer you can answer too
+  ([ADR 0102](../docs/adrs/0102-person-mailbox-and-inbox.md),
+  [ADR 0103](../docs/adrs/0103-claude-questions-through-ws.md)).
 - **Talk to an agent**: selecting a running agent attaches to it
   (`claude attach`) behind the conversation; the Terminal toggle shows it,
   so permission prompts, slash commands, and everything else work. The
-  message box below types into the same session. Detach leaves it running;
+  message box below types into the same session, and is disabled while Claude
+  shows a dialog. Detach leaves it running;
   Resume restarts a stopped one.
 - **Start work**: New agent runs `ws claude` with repo specs (suggested
   from the cache), a task, a model, and a permission mode; its Runner menu
@@ -69,7 +79,10 @@ A window onto your `ws` workspaces and their Claude Code agents, like
   your top-level agents need input, and its menu lists them, and the
   finished ones, to open with a click. A native notification says when
   one starts needing input or finishes. Children and hidden workspaces
-  never count or notify. Closing the window leaves the app in the tray;
+  never count or notify for that; a child's question past 10 minutes does
+  notify, as an Inbox item. New Inbox items notify too: a message follows the
+  "finished" setting, and a question, blocked action or untrusted folder the
+  "needs input" one. Closing the window leaves the app in the tray;
   ⌘Q or Quit ends it. Settings, Notifications turns them off
   ([ADR 0050](../docs/adrs/0050-desktop-tray-notifications.md),
   [design](../docs/design/tray/README.md)).
@@ -152,7 +165,7 @@ A window onto your `ws` workspaces and their Claude Code agents, like
   model and language, read from the transcripts and estimated at API rates
   ([ADR 0059](../docs/adrs/0059-stats.md)).
 
-The sections are chosen from the rail on the left, or with the shortcuts shown (⌘1–⌘7 for the seven sections), and are
+The sections are chosen from the rail on the left, or with the shortcuts shown (⌘1–⌘8 for Agents to Settings in rail order, ⌘9 for Inbox), and are
 designed in
 [docs/design/desktop-sections](../docs/design/desktop-sections/README.md)
 ([ADR 0031](../docs/adrs/0031-desktop-sections-rail.md),

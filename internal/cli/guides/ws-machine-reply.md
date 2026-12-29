@@ -14,6 +14,7 @@ question's thread.
 - When it shows an `approval_request`: `reply --allow` or `--deny`, with the
   reason as the text.
 - A question can be answered once. A second reply is `already_answered`.
+  The person may have answered a child's question after 10 minutes.
 
 Send text that quotes anything you didn't write on stdin, with `--file -` and a
 quoted heredoc, `<<'EOF'`: inside double quotes the shell runs backticks and

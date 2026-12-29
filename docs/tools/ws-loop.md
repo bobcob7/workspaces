@@ -140,7 +140,9 @@ so the run's history says how it went:
 - To ask a person, write the question to a file and run
   `ws machine result BLOCKED --file .ws-out/question.md`, then stop. The run
   is shown in the Agents list, even when its loop hides runs, and the
-  app notifies once. When the person answers in the conversation, the
+  app notifies once. The question is also listed in the Inbox, as an item that
+  closes when read ([ws message](ws-message.md)). A run can't use
+  `ws machine ask person` (`loop_run`). When the person answers in the conversation, the
   agent carries on and records `PASS`, `FAIL` or `BLOCKED` again; until
   it does, the run stays blocked.
 

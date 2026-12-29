@@ -28,6 +28,9 @@ finishes; `ws` waits for it. Until it's respawned, a session keeps the
 old environment and `ws list` marks it `stale`. Only one `ws restore` or
 `ws restart` respawns at a time.
 
+Before each respawn `ws` writes the workspace's trust in Claude Code's config
+again. A failure is a warning, and an `untrusted` item in the person's feed.
+
 ## Flags
 
 | Flag        | Meaning                                                      |

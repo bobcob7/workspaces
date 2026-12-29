@@ -64,7 +64,7 @@ JSON object, merged with it (objects merge, `ws`'s value wins on a clash). A
 second `--settings`, a value that isn't one JSON object, a settings file path,
 or a value over 64 KiB is refused (`usage`).
 
-An agent on this machine also gets `--disallowedTools=AskUserQuestion`, since
+A `claude` (background) agent on this machine also gets `--disallowedTools=AskUserQuestion`, since
 Claude's own question dialog can't be answered from the apps: it asks with `ws
 machine ask` instead (`ws llm machine ask`). A `--disallowedTools` of yours is
 kept, and the two add up. An agent on an environment, a loop run or review
@@ -73,9 +73,9 @@ there included, keeps the tool.
 `ws` also appends its own text to the system prompt:
 
 - With exactly one repo, where the repo is.
-- For an agent on this machine, how to ask: a top-level agent asks the person,
+- For a `claude` agent on this machine, how to ask: a top-level agent asks the person,
   a child asks its parent, and a loop run finishes as `BLOCKED`.
-- For an agent on this machine, not to work around a denied action.
+- For a `claude` agent on this machine, not to work around a denied action.
 
 So `ws` takes your `--append-system-prompt` and `--append-system-prompt-file`
 and passes their texts, after its own, in a

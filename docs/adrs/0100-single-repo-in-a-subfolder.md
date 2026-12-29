@@ -1,6 +1,6 @@
 # 0100. A one-repo workspace holds its repo in a subfolder, and its session starts above it
 
-- Status: Proposed
+- Status: Accepted (2026-12-25)
 - Date: 2026-12-24
 - Amends: [0091](0091-session-in-workspace-directory.md): replaces D2 for a
   workspace with one repo, and D6's rule for recognising a legacy workspace.

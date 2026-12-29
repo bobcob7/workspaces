@@ -7,7 +7,8 @@ ws rm [--dry-run] [--keep-children] [--env <name>] [--json] <workspace>...
 Removes workspaces now, with their sessions, and every workspace they
 started (their descendants), deepest first. For an agent workspace it
 runs `claude stop` and `claude rm` on the session, then deletes the
-workspace and its records.
+workspace and its records. Their items, open questions included, leave the
+person's feed.
 
 `ws rm` is for people and the desktop app. Agents use `ws machine rm` to
 remove their helpers; see `ws llm machine rm`.

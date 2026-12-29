@@ -1,6 +1,6 @@
 # 0091. Every session runs in the workspace directory; a one-repo workspace is that repo, and `ws` trusts the workspace directory at creation and before every respawn
 
-- Status: Proposed
+- Status: Proposed; one-repo layout amended by [0100](0100-single-repo-in-a-subfolder.md), trust by [0101](0101-trust-every-workspace.md) (2026-12-25)
 - Date: 2026-12-06
 - Supersedes: [0028](0028-single-repo-session-directory.md)
 

@@ -1,6 +1,6 @@
 # 0103. `ws` removes Claude's question dialog, reports blocked actions, and types only at a prompt it recognises
 
-- Status: Proposed
+- Status: Accepted (2026-12-25)
 - Date: 2026-12-24
 - Amends: [0047](0047-ws-continue-after-usage-limit.md) (how `ws` types into a
   session) and [0024](0024-claude-code-client.md) (the options `claude --bg` is

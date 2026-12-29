@@ -21,6 +21,30 @@ What Claude Code then doesn't load is a shortcoming
 ([ADR 0100](../../adrs/0100-single-repo-in-a-subfolder.md#accepted-shortcoming),
 [issue 203](https://github.com/bobcob7/workspaces/issues/203)).
 
+## Status
+
+Phase 1 is built: PRs #202 and #204 to #208, released as `ws` 0.12.0 on
+2026-12-25. Phases 2 to 4 of the [spec](spec.md#implementation) aren't built.
+This page is the design it was built from; where it differs from the code, the
+code and the [tool pages](../../tools/README.md) are right.
+
+Not verified at release, or known to be missing:
+
+- No real phone, Mac or push notification has been tried
+  ([live check](constraints.md#live-check)).
+- Blocked-action items haven't been tried with a real model or a real auto mode
+  reviewer: the live check used real Claude Code with a fake model and a
+  scripted reviewer, so whether a real reviewer accepts the approval is
+  unknown.
+- The "folder not trusted" item hasn't been tried live. A folder of an agent
+  spawned by another agent that `ws` can't trust gives a warning only.
+- No real model has been seen following the instruction to ask with
+  `ws machine ask`.
+- A new one-repo workspace doesn't load the repo's settings, hooks or
+  `.mcp.json` ([issue 203](https://github.com/bobcob7/workspaces/issues/203)).
+- `WS_ONLINE_USERNAME` is still passed to agents; only the two password
+  variables are removed.
+
 ## Contents
 
 1. [What contradicts or bends the spec](#1-what-contradicts-or-bends-the-spec)
@@ -57,7 +81,7 @@ Where the spec left room, this design chose:
 | 5 | A loop run "ends as blocked with its question listed" | The question is the report of `ws machine result BLOCKED`. It is an item that closes when read |
 | 6 | "The exact command" | **Allow this action** is offered only for a Bash command the app can show whole. For another tool, a command over 32 KiB, one with hidden characters, or one from a subagent, only **Open session** |
 | 7 | "If it is blocked again" | The same command blocked in the same workspace after an approval |
-| 8 | "Holds the message, tries again" | An answer notice is retried until the agent has read the answer. An approval is retried for 10 minutes, then offered again, because it says "just blocked" |
+| 8 | "Holds the message, tries again" | An answer notice is retried until Claude records it, at most 3 times if Claude doesn't. An approval is retried for 10 minutes, then offered again, because it says "just blocked" |
 | 9 | "If ws cannot write the trust setting" at creation | If Claude Code then refuses to start, the workspace is removed, as today, and the caller gets the error. No item can point to it. If the session does start, there is an item |
 | 10 | Popups for `send person` | They follow the "finished" notification setting. Questions, blocked actions and untrusted folders follow "needs input" |
 | 11 | "ws never types into a dialog" | Also covers the app's reply box, which types into the terminal: it is disabled while Claude shows a dialog |
@@ -135,8 +159,8 @@ What assumed that the working directory is the repo:
 `Client.Trust(ctx, dir, root, record)` keeps its arguments, but `root` changes
 meaning: it is the folder `dir` must be inside, not one whose trust is checked.
 
-1. Resolve symlinks in both. If `dir` isn't strictly below `root`, return
-   `ErrNotWorkspace` and write nothing.
+1. Resolve symlinks in both. If `dir` isn't strictly below `root`, or any
+   part of it below `root` is a symlink, return `ErrNotWorkspace` and write nothing.
 2. Take Claude Code's lock and read the config. A missing file is an empty
    config. Malformed JSON is an error, and the file isn't touched.
 3. Already `true`: return.
@@ -187,9 +211,9 @@ step 1. If `claude attach` exits during steps 4 to 7, `Send` stops at once with
 `ErrAttachExited`: it isn't a dialog. A failure after step 5 and before step 8
 says the text may be left in the input box.
 
-`Send` only reads the trust. Its callers write it first: `ws send`,
-`agent.send` and (later) the `Typer` through one helper in `cli`, `typeInto`,
-and `ws continue` through `lifetime`.
+`Send` only reads the trust. Its callers write it first: `ws send` and
+`agent.send` through one helper in `cli`, `typeInto`, the daemon's `Typer`
+through `typeWith`, and `ws continue` through `lifetime`.
 
 On any error the terminal is hung up. No key is sent to "clean up", not Esc and
 not Ctrl-U: it would go to whatever is on the screen.
@@ -332,23 +356,27 @@ Instructions string         // --append-system-prompt=<text>
 Hooks        map[string]any // PR 4: the "hooks" object merged into --settings
 ```
 
-- One token, `--append-system-prompt=<text>`. T1 checked that Claude accepts the
+- With no text of the caller's, one token, `--append-system-prompt=<text>`;
+  else a file (second bullet). T1 checked that Claude accepts the
   `=` form, that the prompt after it arrives whole, and that the option is in
   `respawnFlags`, so a restart has it.
-- If the caller's own arguments have `--append-system-prompt`, the texts are
-  joined, `ws`'s first. `--append-system-prompt-file` is read (a regular file,
-  at most 64 KiB) and joined the same way.
+- If the caller's own arguments have `--append-system-prompt` or `-file` (a
+  regular file, at most 64 KiB), the texts are joined, `ws`'s first, written to
+  `state/<id>/system-prompt.md` (mode 0600) and passed as
+  `--append-system-prompt-file=<path>`.
 - A `claude-headless` agent already gets an appended system prompt; the same
   sentence is added to it.
 - `MergeSettings(caller, hooks)` (PR 4): other keys merge as today. For each
   hook event, `ws`'s entries are **appended** to the caller's list; replacing it
   would drop the caller's hooks.
 
-Instructions, built by `internal/cli/instructions.go`:
+Instructions, built by `internal/cli/instructions.go`. The PR 4 rows go to
+`claude --bg` agents only; `claude-headless` and `ws` runner agents get the
+layout sentence alone:
 
 | When | Text |
 |---|---|
-| New one-repo layout (PR 1b) | `Your repo is in ./<name>, not in the working directory. Read ./<name>/CLAUDE.md if it exists, and run git and build commands there.` |
+| New one-repo layout (PR 1b; an isolated review gets the first sentence only) | `Your repo is in ./<name>, not in the working directory. Read ./<name>/CLAUDE.md if it exists, and run git and build commands there.` |
 | Top-level, on this machine (PR 4) | the first block below |
 | Child (PR 4) | the second block below, and no `send person` |
 | Loop run (PR 4) | `Nobody answers during a scheduled run. If you need an answer, end with ws machine result BLOCKED --file <your question>.` |
@@ -358,7 +386,7 @@ The question goes on stdin from a quoted heredoc. Inside quotes on a command
 line, the shell would run any backticks or `$()` the agent copied from a branch
 name, a log or a file. A child's row names its parent agent, not the user: the
 reply is the parent's unless the person answered it
-([ADR 0102](../../adrs/0102-agents-reach-the-person.md), the 10-minute rule).
+([ADR 0102](../../adrs/0102-person-mailbox-and-inbox.md), the 10-minute rule).
 
 ```
 To ask the user something, run this in the background, then end your turn; the command prints the answer:
@@ -417,7 +445,7 @@ ws machine withdraw <ID>
 ```
 
 `ask` prints the object it prints today. With `--wait` it gains `closed`:
-`null`, `"withdrawn"` or `"expired"`.
+`"withdrawn"` or `"expired"`, and leaves it out when the question isn't closed.
 
 `--wait` and pflag: `NoOptDefVal` allows the bare form but then reads
 `--wait 5m` as the flag plus an argument, which would break today's form. So
@@ -563,8 +591,8 @@ Your question was answered; run `ws machine inbox`
 | Result | Receipt on the answer | Next |
 |---|---|---|
 | Typed and recorded | `delivered` | Never typed again |
-| `ErrDialogOpen` (also a busy session), `ErrUntrusted` | `held`, with the reason in `detail` | Again after 30 s |
-| `ErrNotDelivered` | `held`, "Claude didn't record it" | Again after 5 min, 3 times at most |
+| `ErrDialogOpen` before the paste, `ErrUntrusted` | `held`, with the reason in `detail` | Again after 30 s |
+| `ErrNotDelivered`, or a dialog after the paste | `held`, with the reason | Again after 5 min, 3 times at most |
 | No session, or it is stopped | `held`, "the agent is stopped" | Again when it runs; `ws` doesn't start it |
 
 `held` can follow `held` and go to `delivered`; `mail.advances` allows both.
@@ -692,7 +720,8 @@ item that arrived while the app was off alerts once, and a restart repeats
 nothing. **The first run ever** marks everything as seen.
 
 While an agent has an open question, the listing's own "needs input" and "done"
-events for it are dropped, or each question would alert twice.
+events for it are dropped, or each question would alert twice, unless the
+question is quiet or the agent is showing a prompt or dialog.
 
 | Item | Title | Body |
 |---|---|---|

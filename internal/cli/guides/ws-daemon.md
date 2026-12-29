@@ -31,8 +31,10 @@ tell a person what you need.
   the next command that needs the daemon starts a new one from your shell,
   and it adopts the running runners.
 
-Claude Code agents don't use it: they run under Claude Code's own service,
-which `ws restart` restarts.
+Claude Code agents run under Claude Code's own service, which `ws restart`
+restarts, but their messages go through this daemon: it keeps the mailbox and
+the person's feed, and types answer notices and approvals into their sessions.
+The mail commands start it too.
 
 ## Subcommands
 

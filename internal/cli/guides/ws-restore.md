@@ -26,6 +26,9 @@ Sessions are respawned one at a time, oldest first or in the order named,
 waiting up to 10 s for each to show a process. Only one `ws restore` or
 `ws restart` respawns at a time; another waits for it.
 
+Before each respawn `ws` writes the workspace's trust in Claude Code's config
+again. A failure is a warning, and an `untrusted` item in the person's feed.
+
 ## Flags
 
 | Flag        | Meaning                                                |

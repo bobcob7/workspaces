@@ -1,6 +1,6 @@
 # 0101. `ws` trusts every workspace, whether or not the workspaces folder is trusted
 
-- Status: Proposed
+- Status: Accepted (2026-12-25)
 - Date: 2026-12-24
 - Amends: [0091](0091-session-in-workspace-directory.md) D4 and D5, which wrote
   trust only below a trusted workspaces folder.

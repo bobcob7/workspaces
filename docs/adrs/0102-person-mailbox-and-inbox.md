@@ -1,6 +1,6 @@
 # 0102. Agents reach the person through the mailbox, and the apps read one feed for the whole machine
 
-- Status: Proposed
+- Status: Accepted (2026-12-25)
 - Date: 2026-12-24
 - Amends: [0096](0096-agent-comms.md) (the person becomes a target an agent can
   name; the person's long-poll limit) and
