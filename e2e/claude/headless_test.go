@@ -413,6 +413,50 @@ func TestHeadless(t *testing.T) {
 		assert.NotContains(t, string(settings), `"Read",`, "no bare file tool in the allow list")
 		e.noCanary(t)
 	})
+	t.Run("a top-level agent asks the person and ends its turn; the answer starts the next turn", func(t *testing.T) {
+		e := newHLEnv(t)
+		res := e.run(t, e.home, e.path(), "claude", "--json", "--runner", "claude-headless", "o/n", "--", "ASKPERSON:which database?")
+		require.Zero(t, res.Code, "stdout %s stderr %s", res.Stdout, res.Stderr)
+		var started struct {
+			ID string `json:"id"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(res.Stdout), &started), "stdout %s", res.Stdout)
+		require.NotEmpty(t, started.ID)
+		e.waitIdle(t, started.ID)
+		var question mailRow
+		require.Eventually(t, func() bool {
+			list := e.run(t, e.home, e.path(), "message", "list", "--open", "--json")
+			var out struct {
+				Messages []mailRow `json:"messages"`
+			}
+			if json.Unmarshal([]byte(list.Stdout), &out) != nil {
+				return false
+			}
+			for _, m := range out.Messages {
+				if m.Kind == "question" && m.Body == "which database?" {
+					question = m
+					return true
+				}
+			}
+			return false
+		}, commsWait, pollEvery, "the question never reached the person's open list")
+		before := len(e.requests(t))
+		reply := e.run(t, e.home, e.path(), "message", "reply", "--json", question.ID, "use sqlite")
+		require.Zero(t, reply.Code, "stdout %s stderr %s", reply.Stdout, reply.Stderr)
+		// The fake keeps no request bodies, so the answer is read where ws wrote
+		// it: the user event of the next turn, a <ws-message> of kind answer.
+		require.Eventually(t, func() bool {
+			for _, text := range e.userTexts(t, started.ID) {
+				if strings.Contains(text, `kind="answer"`) && strings.Contains(text, "use sqlite") {
+					return true
+				}
+			}
+			return false
+		}, commsWait, pollEvery, "the answer never started the next turn")
+		assert.Greater(t, len(e.requests(t)), before, "the answer reached the fake in a new request")
+		e.waitIdle(t, started.ID)
+		e.noCanary(t)
+	})
 	t.Run("a 401 is signed_out within 15 s", func(t *testing.T) {
 		e := newHLEnv(t)
 		require.Equal(t, 200, putFault(t, e.fake.control, `{"effect":"status","status":401}`).StatusCode)
