@@ -66,6 +66,11 @@ since Claude's own question dialog can't be answered from the apps
 `--disallowedTools` is kept: `claude` adds the two up. An agent on an
 environment, a loop run or review there included, keeps the tool.
 
+A `claude-headless` agent on this machine gets the same flag, on its first
+start and on a resume. It asks the same way: `ws machine ask` without `--wait`,
+then it ends its turn, and the answer arrives as a message that starts its next
+turn. A top-level agent asks the person; a child asks its parent.
+
 `ws` also appends its own text to the system prompt:
 
 - With exactly one repo, where the repo is.
