@@ -42,14 +42,18 @@ func (m *mcpSet) statuses() []mcp.Status {
 // allows, and tool_search, traced and with MCP errors logged.
 func (s *session) toolset(ctx context.Context) (agent.Toolset, error) {
 	toolEnv := tools.Environ(s.in.Environ, s.keepGit, secretNames(s.in.Environ))
-	builtin := tools.New(tools.Config{
+	cfg := tools.Config{
 		Dir:      s.in.workDir(),
 		Root:     s.in.Workspace,
 		Branch:   s.run.Branch,
 		Verdicts: append(append([]string{}, s.run.Pass...), s.run.Fail...),
 		Recorder: &verdictRecorder{files: s.in.Files, run: s.run, store: s.in.Store},
 		Shell:    gate.New(toolEnv),
-	})
+	}
+	if s.mails() {
+		cfg.Mailer, cfg.Asks, cfg.MailTo = s, true, s.mailTo()
+	}
+	builtin := tools.New(cfg)
 	mc, err := s.startMCP(ctx, builtin)
 	if err != nil {
 		return nil, err
