@@ -330,6 +330,7 @@ func TestScenarios(t *testing.T) {
 		{"ws-ask", testWSAsk},
 		{"runner-stop", testRunnerStop},
 		{"loop-runner", testLoopRunner},
+		{"loop-blocked", testLoopBlocked},
 		{"claude-default-runner", testClaudeDefaultRunner},
 		{"endpoint-only-check", testEndpointOnlyCheck},
 	}
