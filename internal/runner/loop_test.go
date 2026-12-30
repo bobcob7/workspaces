@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -165,5 +166,58 @@ func TestSession_loopRunPrompt(t *testing.T) {
 		assert.Contains(t, names, "ask")
 		assert.NotContains(t, got, "BLOCKED")
 		assert.NotContains(t, got, "Nobody answers")
+	})
+}
+
+func TestVerdictRecorder_Record_stopping(t *testing.T) {
+	t.Parallel()
+	t.Run("the report of a BLOCKED verdict survives the run being stopped", func(t *testing.T) {
+		t.Parallel()
+		files, _ := newRunFixture(t, "http://gpu.example", loopRun)
+		run, err := files.ReadRun()
+		require.NoError(t, err)
+		ctx, stop := context.WithCancel(t.Context())
+		client := loopMail(nil)
+		var during error
+		client.ReportBlockedFunc = func(report context.Context, _, _ string) error {
+			stop()
+			during = report.Err()
+			return nil
+		}
+		r := &verdictRecorder{files: files, run: run, store: ownStore(stateDir(files)), mail: client, log: slog.New(slog.DiscardHandler)}
+		require.NoError(t, r.Record(ctx, "BLOCKED", []byte("Which branch?")))
+		require.Len(t, client.ReportBlockedCalls(), 1)
+		assert.NoError(t, during, "the report's context outlives the run's")
+	})
+}
+
+func TestOutliving(t *testing.T) {
+	t.Run("stays open until grace after the parent ends", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			parent, stop := context.WithCancel(t.Context())
+			ctx, cancel := outliving(parent, time.Second)
+			defer cancel()
+			time.Sleep(time.Hour)
+			require.NoError(t, ctx.Err())
+			stop()
+			time.Sleep(time.Second - time.Millisecond)
+			require.NoError(t, ctx.Err())
+			time.Sleep(2 * time.Millisecond)
+			synctest.Wait()
+			assert.ErrorIs(t, ctx.Err(), context.Canceled)
+		})
+	})
+	t.Run("a parent that had ended gets the grace too", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			parent, stop := context.WithCancel(t.Context())
+			stop()
+			ctx, cancel := outliving(parent, time.Second)
+			defer cancel()
+			synctest.Wait()
+			require.NoError(t, ctx.Err())
+			time.Sleep(2 * time.Second)
+			synctest.Wait()
+			assert.Error(t, ctx.Err())
+		})
 	})
 }

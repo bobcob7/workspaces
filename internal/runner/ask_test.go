@@ -1,10 +1,12 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -235,6 +237,19 @@ func TestSession_Ask(t *testing.T) {
 	})
 }
 
+func TestSession_hasMessage_unframable(t *testing.T) {
+	t.Parallel()
+	bad := fakeEntry(3, askBoss, mail.KindAnswer)
+	bad.ID = "not an id"
+	s := askSession(t, askMail(), nil)
+	var logged bytes.Buffer
+	s.log = slog.New(slog.NewTextHandler(&logged, nil))
+	assert.False(t, s.hasMessage(t.Context(), []mail.Entry{bad}, []string{"boss-1"}))
+	assert.Equal(t, int64(3), s.mailSeq, "it isn't listed again")
+	assert.Contains(t, logged.String(), "framing a queued message failed")
+	assert.Contains(t, logged.String(), "not an id")
+}
+
 func TestSession_Send(t *testing.T) {
 	t.Parallel()
 	t.Run("sends to the addressee with a new key each time", func(t *testing.T) {
@@ -273,7 +288,7 @@ func TestSession_resumeSkipsTakenMessages(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, history, 1)
 	assert.True(t, s.seen[first.ID])
-	assert.False(t, s.framable(&first, []string{"boss-1"}), "ask must not return for it")
+	assert.False(t, s.framable(t.Context(), &first, []string{"boss-1"}), "ask must not return for it")
 	frames, err = s.inbox(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, frames)

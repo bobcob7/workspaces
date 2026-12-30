@@ -81,7 +81,7 @@ func (s *session) Ask(ctx context.Context, question string, options []string) (w
 	if err != nil {
 		// The question is still worth storing; the poll reads the inbox again.
 		s.log.WarnContext(ctx, "reading the inbox before asking", "error", err.Error())
-	} else if s.hasMessage(entries, ancestors) {
+	} else if s.hasMessage(ctx, entries, ancestors) {
 		return 0, nil
 	}
 	if err := s.storeQuestion(ctx, question, options); err != nil {
@@ -119,7 +119,7 @@ func (s *session) awaitMessage(ctx context.Context, ancestors []string) error {
 			return fmt.Errorf("waiting for a message: %w", ctx.Err())
 		}
 		if err == nil {
-			if s.hasMessage(entries, ancestors) {
+			if s.hasMessage(ctx, entries, ancestors) {
 				return nil
 			}
 			pause, refusals = askRetryFirst, 0
@@ -144,9 +144,9 @@ func (s *session) awaitMessage(ctx context.Context, ancestors []string) error {
 // hasMessage is whether entries hold one that inbox will frame. It moves
 // mailSeq past those before it that inbox never will, so a poll doesn't list
 // them again and again; the one to frame is left for inbox.
-func (s *session) hasMessage(entries []mail.Entry, ancestors []string) bool {
+func (s *session) hasMessage(ctx context.Context, entries []mail.Entry, ancestors []string) bool {
 	for i := range entries {
-		if s.framable(&entries[i], ancestors) {
+		if s.framable(ctx, &entries[i], ancestors) {
 			return true
 		}
 		s.mailSeq = max(s.mailSeq, entries[i].Seq)
@@ -154,8 +154,9 @@ func (s *session) hasMessage(entries []mail.Entry, ancestors []string) bool {
 	return false
 }
 
-// framable is whether frameEntry would frame e.
-func (s *session) framable(e *mail.Entry, ancestors []string) bool {
+// framable is whether frameEntry would frame e. A message that can't be framed
+// is logged here, as hasMessage moves past it and inbox never sees it.
+func (s *session) framable(ctx context.Context, e *mail.Entry, ancestors []string) bool {
 	if s.seen[e.ID] {
 		return false
 	}
@@ -163,8 +164,11 @@ func (s *session) framable(e *mail.Entry, ancestors []string) bool {
 	if !ok {
 		return false
 	}
-	_, err := mail.Frame(&e.Message, rel)
-	return err == nil
+	if _, err := mail.Frame(&e.Message, rel); err != nil {
+		s.log.WarnContext(ctx, "framing a queued message failed", "message", e.ID, "error", err.Error())
+		return false
+	}
+	return true
 }
 
 // takenMessages are the ids of the transcript's message_in events whose

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/bobcob7/workspaces/internal/agent"
 	"github.com/bobcob7/workspaces/internal/agent/tools"
@@ -177,6 +178,10 @@ func (t *loggedToolset) Call(ctx context.Context, name, arguments string) (tools
 	return res, err
 }
 
+// blockedReportGrace is how long a blocked run's report goes on after the run
+// is told to stop: half of what a stop waits before it kills the runner.
+const blockedReportGrace = 5 * time.Second
+
 // verdictRecorder is the record_result tool's recorder.
 type verdictRecorder struct {
 	files Files
@@ -196,10 +201,31 @@ func (r *verdictRecorder) Record(ctx context.Context, verdict string, report []b
 	if verdict != machine.VerdictBlocked || r.run.Loop == "" || r.mail == nil {
 		return nil
 	}
-	if err := r.mail.ReportBlocked(ctx, r.run.Loop, string(report)); err != nil {
+	// The verdict is on disk, so a stopped run isn't resumed and nothing else
+	// would send the report.
+	reportCtx, cancel := outliving(ctx, blockedReportGrace)
+	defer cancel()
+	if err := r.mail.ReportBlocked(reportCtx, r.run.Loop, string(report)); err != nil {
 		r.log.WarnContext(ctx, "reporting the blocked run", "error", err.Error())
 	}
 	return nil
+}
+
+// outliving is a context for work that must get done while the run stops: it
+// ends grace after ctx does, not with it.
+func outliving(ctx context.Context, grace time.Duration) (context.Context, context.CancelFunc) {
+	out, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() {
+		select {
+		case <-time.After(grace):
+			cancel()
+		case <-out.Done():
+		}
+	})
+	return out, func() {
+		stop()
+		cancel()
+	}
 }
 
 // newProvider is the provider for the endpoint's api.
