@@ -137,6 +137,12 @@ func untypable(info *WorkspaceInfo) string {
 	return ""
 }
 
+// stopsAllow is whether refused, from untypable, is what Allow of e answers. An
+// unreadable record leaves a spent item to say it is spent, as the feed does.
+func stopsAllow(refused string, e *mail.Entry, pending bool) bool {
+	return refused != "" && (pending || !isSpent(e))
+}
+
 // Allow takes the person's approval of the blocked action r.ID. It is typed by
 // the Typist; a second call while it waits does nothing.
 func (s *Service) Allow(ctx context.Context, c Identity, r mailapi.AllowRequest) (mailapi.Sent, error) {
@@ -171,8 +177,7 @@ func (s *Service) Allow(ctx context.Context, c Identity, r mailapi.AllowRequest)
 		return mailapi.Sent{}, err
 	}
 	_, pending := s.changes.approvalOf(root, e.ID)
-	// An unreadable record leaves a spent item to say so, as the feed does.
-	if refused != "" && (pending || !isSpent(&e)) {
+	if stopsAllow(refused, &e, pending) {
 		return mailapi.Sent{}, refusal
 	}
 	data, err := allowable(&e, pending)
