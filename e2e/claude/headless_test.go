@@ -453,7 +453,9 @@ func TestHeadless(t *testing.T) {
 			}
 			return false
 		}, commsWait, pollEvery, "the answer never started the next turn")
-		assert.Greater(t, len(e.requests(t)), before, "the answer reached the fake in a new request")
+		// ws writes that event as it hands claude the text, before claude has sent
+		// its request.
+		require.Eventually(t, func() bool { return len(e.requests(t)) > before }, commsWait, pollEvery, "the answer reached the fake in no new request")
 		e.waitIdle(t, started.ID)
 		e.noCanary(t)
 	})
