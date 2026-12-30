@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -125,6 +126,57 @@ func TestMailTreeView_Describe(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMailTreeView_Describe_unreadable(t *testing.T) {
+	t.Parallel()
+	// describe is the view of workspace ws-1, whose session read returns sess
+	// and err, and what the tree logged.
+	describe := func(t *testing.T, sess workspace.Session, err error, status []byte) (mailsvc.WorkspaceInfo, string) {
+		t.Helper()
+		state := t.TempDir()
+		if status != nil {
+			require.NoError(t, os.MkdirAll(filepath.Join(state, "ws-1", "runner"), 0o700))
+			require.NoError(t, os.WriteFile(filepath.Join(state, "ws-1", "runner", "status.json"), status, 0o600))
+		}
+		store := &workspaceStoreMock{
+			ListFunc:    func() ([]workspace.Workspace, error) { return []workspace.Workspace{{ID: "ws-1"}}, nil },
+			SessionFunc: func(string) (workspace.Session, error) { return sess, err },
+		}
+		var logged bytes.Buffer
+		view, snapErr := mailTree{workspaces: store, state: state, log: slog.New(slog.NewTextHandler(&logged, nil)), self: localRef}.Snapshot()
+		require.NoError(t, snapErr)
+		got, ok := view.Describe("ws-1")
+		require.True(t, ok)
+		return got, logged.String()
+	}
+	t.Run("a session record that can't be read is marked and logged", func(t *testing.T) {
+		t.Parallel()
+		got, logged := describe(t, workspace.Session{}, errors.New("unknown key colour"), nil)
+		assert.True(t, got.Unreadable)
+		assert.Equal(t, mailsvc.RunnerClaude, got.Runner)
+		assert.False(t, got.Ended)
+		assert.Contains(t, logged, "unknown key colour")
+		assert.Contains(t, logged, "ws-1")
+	})
+	t.Run("no session record is claude's, and says nothing", func(t *testing.T) {
+		t.Parallel()
+		got, logged := describe(t, workspace.Session{}, workspace.ErrNoSession, nil)
+		assert.False(t, got.Unreadable)
+		assert.Empty(t, logged)
+	})
+	t.Run("a status that can't be read is logged, and is not an end", func(t *testing.T) {
+		t.Parallel()
+		got, logged := describe(t, workspace.Session{Kind: workspace.SessionRunner}, nil, []byte("{"))
+		assert.False(t, got.Ended)
+		assert.False(t, got.Unreadable, "how it runs is known")
+		assert.Contains(t, logged, "parsing status.json")
+	})
+	t.Run("a runner with no status yet says nothing", func(t *testing.T) {
+		t.Parallel()
+		_, logged := describe(t, workspace.Session{Kind: workspace.SessionRunner}, nil, nil)
+		assert.Empty(t, logged)
+	})
 }
 
 // recordedTree is a mailTree over a real workspace store with n workspaces in

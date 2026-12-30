@@ -2,7 +2,9 @@ package cli
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"slices"
 
@@ -95,7 +97,7 @@ func (t mailTree) Snapshot() (mailsvc.TreeView, error) {
 	}
 	v := &mailTreeView{
 		list: list, at: make(map[string]int, len(list)), ancestors: make(map[string][]string, len(list)),
-		sessions: t.workspaces, state: t.state, described: make(map[string]mailsvc.WorkspaceInfo),
+		sessions: t.workspaces, state: t.state, log: t.log, described: make(map[string]mailsvc.WorkspaceInfo),
 	}
 	for i := range list {
 		v.at[list[i].ID] = i
@@ -111,6 +113,7 @@ type mailTreeView struct {
 	ancestors map[string][]string
 	sessions  workspaceStore
 	state     string
+	log       *slog.Logger
 	described map[string]mailsvc.WorkspaceInfo
 }
 
@@ -153,21 +156,37 @@ func (v *mailTreeView) Describe(id string) (mailsvc.WorkspaceInfo, bool) {
 	}
 	w := &v.list[i]
 	info := mailsvc.WorkspaceInfo{Name: w.Name, Parent: w.Parent, Hidden: w.Hidden}
-	info.Runner, info.Ended = v.agentOf(id)
+	v.describeAgent(id, &info)
 	v.described[id] = info
 	return info, true
 }
 
-// agentOf is how id's agent runs, and whether it has ended for good. A
-// workspace whose session record says nothing else is claude's; a status that
-// is missing or can't be read is not an end.
-func (v *mailTreeView) agentOf(id string) (runnerName string, ended bool) {
+// describeAgent fills in how id's agent runs, and whether it has ended for
+// good. A workspace with no session record, or one that says nothing else, is
+// claude's. A record that can't be read is marked Unreadable, so nothing is
+// typed for it. A status that is missing or can't be read is not an end.
+func (v *mailTreeView) describeAgent(id string, info *mailsvc.WorkspaceInfo) {
+	info.Runner = mailsvc.RunnerClaude
 	sess, err := v.sessions.Session(id)
-	if err != nil || sess.Kind != workspace.SessionRunner {
-		return mailsvc.RunnerClaude, false
+	if err != nil {
+		if !errors.Is(err, workspace.ErrNoSession) {
+			info.Unreadable = true
+			v.log.Error("reading the session record for the mail tree", "workspace", id, "error", err)
+		}
+		return
 	}
+	if sess.Kind != workspace.SessionRunner {
+		return
+	}
+	info.Runner = cmp.Or(sess.Runner, workspace.RunnerWS)
 	status, err := runner.FilesFor(v.state, id).ReadStatus()
-	return cmp.Or(sess.Runner, workspace.RunnerWS), err == nil && status.Exit != nil
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			v.log.Error("reading the runner status for the mail tree", "workspace", id, "error", err)
+		}
+		return
+	}
+	info.Ended = status.Exit != nil
 }
 
 // LoopRun is loopRun for the workspace id.

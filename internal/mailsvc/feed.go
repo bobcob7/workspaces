@@ -439,8 +439,8 @@ func (f *found) fillBlocked(b *mailapi.FeedBlocked) {
 	if f.askedAnswer != nil {
 		b.Answer = f.askedAnswer.Body
 	}
-	if f.info.Runner != RunnerClaude {
-		b.Allow, b.AllowRefused = false, refusedNoTerminal
+	if refused := untypable(&f.info); refused != "" {
+		b.Allow, b.AllowRefused = false, refused
 		return
 	}
 	if f.pending == nil {

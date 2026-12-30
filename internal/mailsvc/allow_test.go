@@ -275,6 +275,20 @@ func TestService_Allow_noTerminal(t *testing.T) {
 	}
 }
 
+func TestService_Allow_unreadableRecord(t *testing.T) {
+	f := newAllowFixture(t)
+	tree, ok := f.svc.tree.(*fakeTree)
+	require.True(t, ok)
+	tree.unreadable = map[string]bool{"kid": true}
+	item := f.block(t, bash("rm -r build", "t1"))
+	assert.False(t, item.Blocked.Allow)
+	assert.Equal(t, "unreadable_record", item.Blocked.AllowRefused)
+	_, err := f.allow(t, &item)
+	assertCode(t, err, mailapi.CodeUsage)
+	require.ErrorContains(t, err, item.ID+" can't be allowed from here (unreadable_record)")
+	f.nothingSent(t)
+}
+
 func TestTypist_approvals(t *testing.T) {
 	t.Parallel()
 	t.Run("tapping twice types once, before any answer notice, and closes the item as allowed", func(t *testing.T) {

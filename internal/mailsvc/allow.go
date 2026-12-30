@@ -26,6 +26,7 @@ const (
 	refusedNoReviewer   = "no_reviewer"
 	refusedBlockedAgain = "blocked_again"
 	refusedNoTerminal   = "no_terminal"
+	refusedUnreadable   = "unreadable_record"
 )
 
 const (
@@ -125,6 +126,17 @@ func commandHash(command string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// untypable is why nothing can be typed into the agent info describes, or "".
+func untypable(info *WorkspaceInfo) string {
+	switch {
+	case info.Unreadable:
+		return refusedUnreadable
+	case info.Runner != RunnerClaude:
+		return refusedNoTerminal
+	}
+	return ""
+}
+
 // Allow takes the person's approval of the blocked action r.ID. It is typed by
 // the Typist; a second call while it waits does nothing.
 func (s *Service) Allow(ctx context.Context, c Identity, r mailapi.AllowRequest) (mailapi.Sent, error) {
@@ -143,8 +155,9 @@ func (s *Service) Allow(ctx context.Context, c Identity, r mailapi.AllowRequest)
 	if err != nil {
 		return mailapi.Sent{}, err
 	}
-	if info, _ := tree.Describe(e.From.Workspace); info.Runner != RunnerClaude {
-		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "%s can't be allowed from here (%s): send the agent a message instead", e.ID, refusedNoTerminal)
+	info, _ := tree.Describe(e.From.Workspace)
+	if refused := untypable(&info); refused != "" {
+		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "%s can't be allowed from here (%s): send the agent a message instead", e.ID, refused)
 	}
 	defer s.lockRoot(root)()
 	if e, err = s.entryByID(ctx, root, e.ID); err != nil {

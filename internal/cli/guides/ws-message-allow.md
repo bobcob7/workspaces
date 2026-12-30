@@ -34,7 +34,7 @@ item closes as `allowed`.
 
 It is refused when `blocked.allow` is false (`blocked.allow_refused`:
 `not_bash`, `subagent`, `too_long`, `hidden_characters`, `no_reviewer`,
-`blocked_again`, `maybe_sent`, `no_terminal`), when the item is closed, and when another
+`blocked_again`, `maybe_sent`, `no_terminal`, `unreadable_record`), when the item is closed, and when another
 action of the workspace was blocked since. Open the session to decide there.
 `hidden_characters` is any character that draws nothing or draws as a space
 other than the ordinary one.

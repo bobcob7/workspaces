@@ -57,6 +57,9 @@ type WorkspaceInfo struct {
 	Hidden       bool
 	Runner       string // "claude", "claude-headless" or "ws"
 	Ended        bool   // it has exited and can't be started again; never for "claude"
+	// Unreadable is a session record that can't be read, so how the agent runs
+	// is unknown; Runner is then "claude".
+	Unreadable bool
 }
 
 // RunnerClaude is WorkspaceInfo.Runner of an agent with a terminal, which ws

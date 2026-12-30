@@ -56,8 +56,10 @@ ws message allow <MESSAGE-ID> --sha256 <HASH> [--json]
   One that may have reached Claude is never offered or typed again
   (`maybe_sent`). It is refused for an item that can't be allowed
   (`blocked.allow_refused`: `not_bash`, `subagent`, `too_long`,
-  `hidden_characters`, `no_reviewer`, `blocked_again`, `maybe_sent`, and
-  `no_terminal` for an agent that isn't `claude`), that is
+  `hidden_characters`, `no_reviewer`, `blocked_again`, `maybe_sent`,
+  `no_terminal` for an agent that isn't `claude`, and `unreadable_record` when
+  `ws` can't read the workspace's session record, so how its agent runs is
+  unknown), that is
   closed, or that another blocked action of the workspace followed.
 - `send` stores the message from `person`, so the agent reads it as the
   person's. The default kind is `instruction`. `--kind question` asks the
