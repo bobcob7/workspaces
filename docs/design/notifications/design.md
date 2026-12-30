@@ -78,7 +78,7 @@ Where the spec left room, this design chose:
 | 2 | A child "asks its parent" | `ask person` from a child is refused with `use_parent`, and the message gives the command to run. It isn't redirected silently |
 | 3 | "After 10 minutes" | Applies to a question to any ancestor on this machine. The person's answer and the parent's race; the first one wins |
 | 4 | "On another machine: phase 3" | A workspace made for another machine is refused with `person_unavailable`, and keeps AskUserQuestion |
-| 5 | A loop run "ends as blocked with its question listed" | The question is the report of `ws machine result BLOCKED`. It is an item that closes when read |
+| 5 | A loop run "ends as blocked with its question listed" | The question is the report of `ws machine result BLOCKED`. It is an item that closes when read, or when the run asks a different question |
 | 6 | "The exact command" | **Allow this action** is offered only for a Bash command the app can show whole. For another tool, a command over 32 KiB, one with hidden characters, or one from a subagent, only **Open session** |
 | 7 | "If it is blocked again" | The same command blocked in the same workspace after an approval |
 | 8 | "Holds the message, tries again" | An answer notice is retried until Claude records it, at most 3 times if Claude doesn't. An approval is retried for 10 minutes, then offered again, because it says "just blocked" |

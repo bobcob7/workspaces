@@ -895,7 +895,8 @@ func (s *Service) Report(ctx context.Context, c Identity, r mailapi.ReportReques
 
 - `BLOCKED` gives one item, with the loop's name; recording the
   same question again while the item is open adds none, and a new question, or
-  one asked again after it was read, is a new item.
+  one asked again after it was read, is a new item. A new item closes the run's
+  earlier open ones.
 - `PASS` and `FAIL` give none.
 
 **Verify:** V-mail, V-daemon, V-cli, V-lint.

@@ -27,6 +27,8 @@ func TestService_Report(t *testing.T) {
 		assert.NotEqual(t, first.ID, second.ID)
 		require.Len(t, f.mem.entries, 2)
 		assert.Equal(t, "Merge now?", f.mem.entries[1].Body)
+		assert.False(t, openItem(&f.mem.entries[0]), "the question the run moved past is closed")
+		assert.True(t, openItem(&f.mem.entries[1]))
 	})
 	t.Run("a loop run's question asked again after the person read it is a new item", func(t *testing.T) {
 		f := newPersonFixture(t)

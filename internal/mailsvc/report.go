@@ -44,9 +44,10 @@ func (s *Service) Report(ctx context.Context, c Identity, r mailapi.ReportReques
 	return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "report type %q is not %s, %s or %s", r.Type, mailapi.ItemLoopBlocked, mailapi.ItemBlockedAction, mailapi.ItemUntrusted)
 }
 
-// reportLoopBlocked stores a loop run's question. A question that is open
-// already is the stored one; a run that carried on and is blocked again gives
-// a new item, whatever it asks.
+// reportLoopBlocked stores a loop run's question. The same question, while its
+// item is still open, is the stored one. A different one, or one asked again
+// after the person read it, is a new item, and closes the run's other open
+// ones: the run has moved past them.
 func (s *Service) reportLoopBlocked(ctx context.Context, f *sender, r *mailapi.ReportRequest) (mailapi.Sent, error) {
 	ws := f.party.Workspace
 	if !s.tree.LoopRun(ws) {
@@ -79,6 +80,11 @@ func (s *Service) reportLoopBlocked(ctx context.Context, f *sender, r *mailapi.R
 	entry, dup, err := s.put(ctx, f.root, &msg)
 	if err != nil {
 		return mailapi.Sent{}, err
+	}
+	for i := range items {
+		if openItem(&items[i]) {
+			_ = s.closeItem(ctx, f.root, &items[i]) // logged; the report is stored already
+		}
 	}
 	return s.sentOf(f, &entry, dup, ""), nil
 }
