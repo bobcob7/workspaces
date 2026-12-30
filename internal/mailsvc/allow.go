@@ -25,6 +25,7 @@ const (
 	refusedHidden       = "hidden_characters"
 	refusedNoReviewer   = "no_reviewer"
 	refusedBlockedAgain = "blocked_again"
+	refusedNoTerminal   = "no_terminal"
 )
 
 const (
@@ -141,6 +142,9 @@ func (s *Service) Allow(ctx context.Context, c Identity, r mailapi.AllowRequest)
 	root, e, err := s.findItem(ctx, tree, r.ID)
 	if err != nil {
 		return mailapi.Sent{}, err
+	}
+	if info, _ := tree.Describe(e.From.Workspace); info.Runner != RunnerClaude {
+		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "%s can't be allowed from here (%s): send the agent a message instead", e.ID, refusedNoTerminal)
 	}
 	defer s.lockRoot(root)()
 	if e, err = s.entryByID(ctx, root, e.ID); err != nil {

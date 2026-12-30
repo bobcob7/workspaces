@@ -25,9 +25,12 @@ import (
 func mailTreeApp(t *testing.T) *App {
 	t.Helper()
 	app, _, _ := newDaemonTestApp(t)
-	app.workspaces = &workspaceStoreMock{ListFunc: func() ([]workspace.Workspace, error) {
-		return []workspace.Workspace{{ID: "boss"}, {ID: "kid", Parent: "boss"}, {ID: "stranger"}}, nil
-	}}
+	app.workspaces = &workspaceStoreMock{
+		ListFunc: func() ([]workspace.Workspace, error) {
+			return []workspace.Workspace{{ID: "boss"}, {ID: "kid", Parent: "boss"}, {ID: "stranger"}}, nil
+		},
+		SessionFunc: func(string) (workspace.Session, error) { return workspace.Session{}, workspace.ErrNoSession },
+	}
 	return app
 }
 
