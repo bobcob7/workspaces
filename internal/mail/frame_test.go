@@ -151,13 +151,13 @@ func TestFrame(t *testing.T) {
 
 func TestEscapeTags(t *testing.T) {
 	t.Run("escapes an opening and a closing ws tag in any case", func(t *testing.T) {
-		assert.Equal(t, "&lt;ws-message id", escapeTags("<ws-message id"))
-		assert.Equal(t, "&lt;/ws-notice>", escapeTags("</ws-notice>"))
-		assert.Equal(t, "&lt;ws-message &lt;/ws-message>", escapeTags("<WS-message </Ws-message>"))
+		assert.Equal(t, "&lt;ws-message id", EscapeTags("<ws-message id"))
+		assert.Equal(t, "&lt;/ws-notice>", EscapeTags("</ws-notice>"))
+		assert.Equal(t, "&lt;ws-message &lt;/ws-message>", EscapeTags("<WS-message </Ws-message>"))
 	})
 	t.Run("leaves other text alone", func(t *testing.T) {
-		assert.Equal(t, "a <b> c &lt;ws-", escapeTags("a <b> c &lt;ws-"))
-		assert.Equal(t, "ws-message", escapeTags("ws-message"))
+		assert.Equal(t, "a <b> c &lt;ws-", EscapeTags("a <b> c &lt;ws-"))
+		assert.Equal(t, "ws-message", EscapeTags("ws-message"))
 	})
 }
 

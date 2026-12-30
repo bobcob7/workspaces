@@ -9,6 +9,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/agent/tools"
 	"github.com/bobcob7/workspaces/internal/llm"
+	"github.com/bobcob7/workspaces/internal/mail"
 )
 
 // Nudge reasons (reference.md, "nudge").
@@ -202,7 +203,10 @@ func (r *run) schemaFor(name string) map[string]any {
 	return nil
 }
 
+// frameResult wraps a tool's output, which may be anyone's: ws tags in it are
+// escaped, so it can't pass for a message.
 func frameResult(name, server, text string) string {
+	text = mail.EscapeTags(text)
 	if server == "" {
 		return "<tool_result tool=\"" + name + "\">" + text + "</tool_result>"
 	}
