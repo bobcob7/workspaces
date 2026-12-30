@@ -490,6 +490,8 @@ inbox.
   does, and only for state `read` on a message to the person.
 - `Reply`: the addressee check gets two exceptions, `lateForPerson(q, now)` and a
   child's approval request to an ancestor, which the person may decide at once.
+  Such a decision is neither to nor from the ancestor, so a watch of a workspace
+  also lists the decisions on approval requests to it.
   Whoever decides, an allow of a request whose input was cut
   (`input_truncated`, over 2 KiB) is refused: an allow runs the whole input.
 - Reply and withdraw read the state, then append. Two at once could both pass

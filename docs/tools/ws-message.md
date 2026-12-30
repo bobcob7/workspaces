@@ -60,7 +60,8 @@ ws message allow <MESSAGE-ID> --sha256 <HASH> [--json]
 - `watch` reads one workspace's messages after a seq, in one call to the
   daemon (`Mail.Watch`). With `--wait` it blocks up to 30s for the next one.
   Its `next_seq` is the seq to pass on the next call; the desktop app's live
-  view is built on it. It marks nothing as read.
+  view is built on it. It marks nothing as read. It also lists the decisions
+  on approval requests to the workspace, whoever made them.
 - `reply` answers a question, or decides an approval request, sent to you, or
   a child's question to its parent that has waited 10 minutes, or a child's
   approval request to its parent at any time. The

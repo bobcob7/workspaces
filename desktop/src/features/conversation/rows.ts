@@ -18,7 +18,8 @@ const notYetEvent = new Set(["queued", "held", "cancelled"]);
  * Pairs each tool call with its result, which the transcript records later.
  * A result whose call was dropped is left out. A message from the person
  * that is still queued, held or cancelled follows as a pending row, until
- * the transcript has the row of its own (matched by message id).
+ * the transcript has the row of its own (matched by message id). A decision
+ * never gets one, so it has no pending row either.
  */
 export const toRows = (items: readonly ConversationItem[], mail: readonly MailMessage[] = []): readonly Row[] => {
   const results = new Map<string, ToolResult>();
@@ -45,7 +46,7 @@ export const toRows = (items: readonly ConversationItem[], mail: readonly MailMe
     }
   }
   const pending = mail
-    .filter((message) => message.from.kind === "person" && notYetEvent.has(message.state) && !seen.has(message.id))
+    .filter((message) => message.from.kind === "person" && message.kind !== "decision" && notYetEvent.has(message.state) && !seen.has(message.id))
     .toSorted((a, b) => a.seq - b.seq);
   for (const message of pending) {
     rows.push({ kind: "pending", message });

@@ -330,6 +330,15 @@ describe("ConversationView messages and approvals", () => {
     expect(api.mailReply).toHaveBeenCalledWith("m-9", "", false);
   });
 
+  it("shows no card, and no message still to be taken, for a child's request someone else decided", async () => {
+    const request = { ...approval, from: { kind: "agent", workspace: "kid", environment: "" }, to: { kind: "agent", workspace: "w1", environment: "" } };
+    const decision = { ...approval, id: "m-10", seq: 10, kind: "decision", replyTo: "m-9", to: { kind: "agent", workspace: "kid", environment: "" }, body: "" };
+    renderRunner([messageItem], [request, { ...decision, from: { kind: "person", workspace: "", environment: "" }, state: "queued" }]);
+    await screen.findByText("Use the cache");
+    expect(screen.queryByRole("group", { name: "Approval requested" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: /^Pending message/ })).not.toBeInTheDocument();
+  });
+
   it("shows no card for an answered approval", async () => {
     renderRunner([messageItem], [{ ...approval, state: "answered" }]);
     await screen.findByText("Use the cache");

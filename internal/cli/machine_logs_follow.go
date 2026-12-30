@@ -150,6 +150,11 @@ func (m *followMail) poll(ctx context.Context, delivered map[string]bool) error 
 		}
 		m.warned = false
 		for i := range got.Messages {
+			// The watch also carries the decisions on requests to the child,
+			// which are neither to nor from it.
+			if e := &got.Messages[i]; e.From.Workspace != m.child && e.To.Workspace != m.child {
+				continue
+			}
 			if err := m.line(&got.Messages[i], delivered); err != nil {
 				return err
 			}
