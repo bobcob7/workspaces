@@ -394,17 +394,16 @@ func (a *App) startLoopRun(ctx context.Context, l *loop.Loop, prompt string) (lo
 }
 
 // startLoopRunnerRun starts a run of a ws loop on the runner, through the
-// start ws runner agents share (ADR 0070). It is a parentless agent, so its
-// results stay in its own runner directory. A failed start is in the Run's
+// start ws runner agents share (ADR 0070). It is a parentless agent, and its
+// result is in the result store, where the loop looks for it. A failed start is in the Run's
 // error, and nothing else is started in its place.
 func (a *App) startLoopRunnerRun(ctx context.Context, l *loop.Loop, prompt string) (loop.Run, workspace.Workspace, error) {
 	started, err := a.startRunnerAgent(ctx, runnerStart{
-		Name: "loop-" + l.Name, Endpoint: l.Endpoint, Model: l.Model, Specs: l.Specs, Hidden: l.RunsHidden(), Prompt: prompt,
+		Name: "loop-" + l.Name, Endpoint: l.Endpoint, Model: l.Model, Specs: l.Specs, Hidden: l.RunsHidden(), Prompt: prompt, Loop: l.Name,
 	})
 	if err != nil {
 		return failedRun(a.now(), err), workspace.Workspace{}, err
 	}
-	a.writeRunMark(started.Workspace.ID, l.Name)
 	return loop.Run{StartedAt: a.now().UTC(), Workspace: started.Workspace.ID, Session: started.Session}, started.Workspace, nil
 }
 

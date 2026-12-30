@@ -18,6 +18,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/agent/tools"
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/llm"
+	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/proc"
 	"github.com/bobcob7/workspaces/internal/telemetry"
 )
@@ -88,6 +89,9 @@ func (c runClock) Sleep(ctx context.Context, d time.Duration) error {
 	}
 	return agent.SystemClock{}.Sleep(ctx, d)
 }
+
+// loopRunSentence ends a loop run's system prompt.
+const loopRunSentence = "Nobody answers during a scheduled run. If you need an answer, call record_result with BLOCKED and your question as the report."
 
 // session is one process run's state.
 type session struct {
@@ -553,12 +557,18 @@ func (s *session) systemPrompt(toolset agent.Toolset) (string, error) {
 		Deferred:     deferred,
 		Unavailable:  s.mcpFailed(),
 		Instructions: instructions,
-		Asks:         s.mails(),
+		Asks:         s.asks(),
 		Sends:        s.mails(),
 		MailTo:       s.mailTo(),
 	})
-	if err != nil || s.in.SessionInstructions == "" {
-		return prompt, err
+	if err != nil {
+		return "", err
+	}
+	if s.run.Loop != "" {
+		prompt += "\n" + loopRunSentence + "\n"
+	}
+	if s.in.SessionInstructions == "" {
+		return prompt, nil
 	}
 	return prompt + "\n" + s.in.SessionInstructions + "\n", nil
 }
@@ -570,8 +580,18 @@ func (s *session) mcpFailed() []string {
 	return s.mcp.failed
 }
 
+// verdicts are those record_result takes, pass then fail, and BLOCKED for a
+// loop run.
+func verdicts(run *Run) []string {
+	out := append(append([]string{}, run.Pass...), run.Fail...)
+	if run.Loop != "" {
+		out = append(out, machine.VerdictBlocked)
+	}
+	return out
+}
+
 func verdictList(run *Run) string {
-	return strings.Join(append(append([]string{}, run.Pass...), run.Fail...), " or ")
+	return strings.Join(verdicts(run), " or ")
 }
 
 // provider is the endpoint's provider, wrapped in telemetry. The token is

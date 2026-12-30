@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -238,4 +239,33 @@ func TestRunnerMail_Send(t *testing.T) {
 	assert.Equal(t, mailapi.SendRequest{
 		Caller: mailapi.Caller{Kind: mailapi.KindAgent, Workspace: "ws-1"}, To: "parent", Body: "hi", IdempotencyKey: "k2",
 	}, client.MailSendCalls()[0].R)
+}
+
+func TestRunnerMail_ReportBlocked(t *testing.T) {
+	t.Run("reports loop_blocked as the workspace, the question cut to the body limit, without starting a daemon", func(t *testing.T) {
+		client := &mailClientMock{MailReportFunc: func(context.Context, mailapi.ReportRequest) (mailapi.Sent, error) { return mailapi.Sent{}, nil }}
+		var pauses []time.Duration
+		var autostarts []bool
+		question := strings.Repeat("a", mail.MaxBodyBytes-1) + "é and more"
+		require.NoError(t, retryingMail(client, 1, &pauses, &autostarts).ReportBlocked(t.Context(), "deps", question))
+		require.Len(t, client.MailReportCalls(), 1)
+		assert.Equal(t, mailapi.ReportRequest{
+			Caller: mailapi.Caller{Kind: mailapi.KindAgent, Workspace: "ws-1"},
+			Type:   mailapi.ItemLoopBlocked, Title: "Loop deps is blocked",
+			Body: strings.Repeat("a", mail.MaxBodyBytes-1), Loop: "deps",
+		}, client.MailReportCalls()[0].R)
+		assert.Equal(t, []bool{false, false}, autostarts)
+	})
+	t.Run("gives up after 1 minute", func(t *testing.T) {
+		var pauses []time.Duration
+		var autostarts []bool
+		err := retryingMail(nil, 1000, &pauses, &autostarts).ReportBlocked(t.Context(), "deps", "q")
+		require.ErrorContains(t, err, "not running")
+		var total time.Duration
+		for _, d := range pauses {
+			total += d
+		}
+		assert.GreaterOrEqual(t, total, time.Minute)
+		assert.Less(t, total, time.Minute+10*time.Second)
+	})
 }

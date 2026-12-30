@@ -55,6 +55,8 @@ func (*fakeMail) Ask(context.Context, string, string, string, []string) (bool, e
 
 func (*fakeMail) Send(context.Context, string, string, string) error { return nil }
 
+func (*fakeMail) ReportBlocked(context.Context, string, string) error { return nil }
+
 // add queues a message to ws-1 from from and returns it.
 func (f *fakeMail) add(from mail.Party, kind mail.Kind, body string) mail.Entry {
 	e := fakeEntry(int64(len(f.entries)+1), from, kind)

@@ -17,6 +17,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/lockfile"
+	"github.com/bobcob7/workspaces/internal/loop"
 	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/runner"
 	"github.com/bobcob7/workspaces/internal/workspace"
@@ -264,5 +265,34 @@ func TestLogTail(t *testing.T) {
 	})
 	t.Run("a file that can't be read is empty", func(t *testing.T) {
 		assert.Empty(t, logTail(filepath.Join(t.TempDir(), "missing"), 3))
+	})
+}
+
+func TestApp_startRunnerAgent_loop(t *testing.T) {
+	t.Run("a loop's run is marked before its runner starts, and run.toml names the loop", func(t *testing.T) {
+		e := newRunnerEnv(t, runnerToml)
+		e.app.loopData = loop.NewDataStore(e.app.paths.State)
+		start := e.daemon.StartRunnerFunc
+		e.daemon.StartRunnerFunc = func(ctx context.Context, id string, resume bool) (int, error) {
+			mark, found, err := e.app.loopData.ReadRunMark(id)
+			require.NoError(t, err)
+			assert.True(t, found, "the mark is written before the start")
+			assert.Equal(t, "deps", mark.Loop)
+			return start(ctx, id, resume)
+		}
+		_, err := e.app.startRunnerAgent(t.Context(), runnerStart{Name: "loop-deps", Loop: "deps", Prompt: "bump"})
+		require.NoError(t, err)
+		require.Len(t, e.daemon.StartRunnerCalls(), 1)
+		assert.Equal(t, "deps", readRun(t, e, "fix-login-d8efb24f").Loop)
+	})
+	t.Run("another agent has no mark and no loop", func(t *testing.T) {
+		e := newRunnerEnv(t, runnerToml)
+		e.app.loopData = loop.NewDataStore(e.app.paths.State)
+		_, err := e.app.startRunnerAgent(t.Context(), runnerStart{Name: "Fix Login", Prompt: "fix it"})
+		require.NoError(t, err)
+		assert.Empty(t, readRun(t, e, "fix-login-d8efb24f").Loop)
+		_, found, err := e.app.loopData.ReadRunMark("fix-login-d8efb24f")
+		require.NoError(t, err)
+		assert.False(t, found)
 	})
 }
