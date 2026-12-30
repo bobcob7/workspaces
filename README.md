@@ -316,9 +316,16 @@ its page in [`docs/tools`](docs/tools/README.md), with unit tests.
   Phase 1, in 0.12.0: `ws machine send person` and `ask person`, the Inbox in
   the desktop app and Workspace Online with push, items for blocked actions and
   untrusted folders, and no `AskUserQuestion` for new agents on this machine.
-  Phases 2 to 4 of the [spec](docs/design/notifications/spec.md#implementation)
-  (other agents on this machine, remote machines, popup buttons) aren't built.
-  [Not verified in phase 1](docs/design/notifications/design.md#status)
+  [Not verified in phase 1](docs/design/notifications/design.md#status).
+  Phase 2 ([design](docs/design/notifications/phase2-design.md),
+  [0105](docs/adrs/0105-agents-without-a-terminal.md)): headless and `ws` runner
+  agents on this machine ask and tell the person too, `ws` runner loop runs can
+  end `BLOCKED`, and the apps handle agents that have ended or have no terminal.
+  Not verified in phase 2: a real model, a denial by the real auto mode
+  classifier in a headless session, the apps against a live headless or `ws`
+  agent, and macOS and Windows.
+  Phases 3 and 4 of the [spec](docs/design/notifications/spec.md#implementation)
+  (remote machines, popup buttons) aren't built.
 
 Longer term, `ws` aims to depend on no particular model, provider or
 agent harness, with Claude Code staying the default until measured runs

@@ -14,6 +14,7 @@ thing"[^nng].
 | **Inbox** | The section listing what agents ask and tell the person | "Inbox", groups "Waiting for you" and "Earlier" | "notifications", "mail" |
 | **question** | Something an agent asks the person and waits to have answered | "fix-login asks", "Send" | "prompt" (that's Claude's own dialog) |
 | **blocked action** | Something Claude Code's permission check refused to run | "Claude Code blocked an action", "Allow this action", "Review", "Dismiss" (close it without allowing it) | "approval request" (that's an agent asking), "denied" |
+| **ended** | An agent that has exited and can't be started again (a `ws` runner or headless agent) | "This agent has ended." | "stopped" for one that can't be resumed |
 | **shell** | An interactive terminal in a workspace, with no agent | "New shell", rows in Agents that have only a shell | "shell workspace" in titles |
 | **environment** | A machine enrolled with `ws env` that runs agents, reviews and loops; "this machine" is the local one | Badges, filters, pickers: "Environment: mini" | "env", "host" (a forge host is something else), "machine" (except "this machine") |
 | **stale shell** | A shell started before the ws daemon, with an old process environment | The chip "Started before the daemon" | "old environment" (audit A102) |
