@@ -188,6 +188,22 @@ func TestServiceAppendRemoteDown(t *testing.T) {
 		_, err = f.svc.AppendRemote(t.Context(), remote, mailapi.RemoteRequest{Root: "boss", Message: remoteMsg(t, dec)})
 		require.NoError(t, err)
 	})
+	t.Run("an allow of a request whose input was clipped is usage, a deny is stored", func(t *testing.T) {
+		f := remoteFixture(t)
+		req := f.mem.add(mail.Message{
+			Kind: mail.KindApprovalRequest, From: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"},
+			To: mail.Party{Kind: mail.PartyAgent, Workspace: "ctl-ws", Environment: "laptop"}, Body: "may I?",
+			Data: jsontext.Value(`{"request_id":"req-1","input_clipped":true}`),
+		}, mail.StateRead)
+		dec := downMsg("ctl-ws", "kid", mail.KindDecision)
+		dec.ReplyTo, dec.Decision = req.ID, &mail.Decision{RequestID: req.ID, Allow: true}
+		_, err := f.svc.AppendRemote(t.Context(), remote, mailapi.RemoteRequest{Root: "boss", Message: remoteMsg(t, dec)})
+		assertCode(t, err, mailapi.CodeUsage)
+		assert.Len(t, f.mem.appends, 1)
+		dec.Decision.Allow = false
+		_, err = f.svc.AppendRemote(t.Context(), remote, mailapi.RemoteRequest{Root: "boss", Message: remoteMsg(t, dec)})
+		require.NoError(t, err)
+	})
 	t.Run("a forged thread and seq on a message with no reply_to are dropped", func(t *testing.T) {
 		f := remoteFixture(t)
 		m := downMsg("ctl-ws", "kid", mail.KindInstruction)

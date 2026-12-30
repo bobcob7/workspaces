@@ -1013,7 +1013,10 @@ Changes in `internal/claudehost`:
   `claude_approver = "parent"` and a `can_use_tool` request is pending
   that the deny list does not settle, `ws` appends an
   `approval_request` (`data`: tool and redacted input, `request_id`) to
-  the parent. A `decision` reply calls the existing `Approve`; the `ask`
+  the parent. The input is whole whenever the data fits its 64 KiB limit;
+  else it is clipped and `input_clipped: true` is set, and the mail service
+  refuses an allow of that request (`usage`): nobody allows what they were
+  not shown. A `decision` reply calls the existing `Approve`; the `ask`
   timeout (default 10 min) still denies.
 - Notices to a headless **parent**: when an up `question`,
   `approval_request` or `result` is stored for a workspace whose session

@@ -34,6 +34,14 @@ func (r *rig) requests(t *testing.T) []mail.Entry {
 	return got
 }
 
+// requestData is the data of an approval_request.
+func requestData(t *testing.T, e *mail.Entry) map[string]any {
+	t.Helper()
+	var data map[string]any
+	require.NoError(t, json.Unmarshal(e.Data, &data))
+	return data
+}
+
 func TestApprover_request(t *testing.T) {
 	t.Parallel()
 	t.Run("a request no rule settles becomes an approval_request to the parent", func(t *testing.T) {
@@ -59,23 +67,37 @@ func TestApprover_request(t *testing.T) {
 		assert.Equal(t, "req-1", data.RequestID)
 		assert.Contains(t, data.Input, "touch x")
 	})
-	t.Run("the tool input is redacted and clipped before it reaches the parent", func(t *testing.T) {
+	t.Run("the whole tool input, redacted, reaches the parent", func(t *testing.T) {
 		t.Parallel()
+		long := strings.Repeat("x", 60<<10) + " the-tail"
 		r := parentRig(t, config.ApproverParent)
-		r.cfg.Run.Prompt = "ask echo " + testAPIKey + " " + strings.Repeat("x", 3*textLimit)
+		r.cfg.Run.Prompt = "ask echo " + testAPIKey + " " + long
 		r.open(t)
 		r.awaitStatus(t, "needs approval", needsApproval)
 		got := r.requests(t)
 		require.Len(t, got, 1)
-		var data struct {
-			Input string `json:"input"`
-		}
-		require.NoError(t, json.Unmarshal(got[0].Data, &data))
-		assert.NotContains(t, data.Input, testAPIKey)
-		assert.Contains(t, data.Input, "echo ")
-		assert.LessOrEqual(t, len(data.Input), textLimit)
+		data := requestData(t, &got[0])
+		assert.NotContains(t, data["input"], testAPIKey)
+		assert.Equal(t, `{"command":"echo [redacted] `+long+`"}`, data["input"])
+		assert.NotContains(t, data, "input_clipped")
 		assert.NotContains(t, string(got[0].Data), testAPIKey)
 		assert.NotContains(t, got[0].Body, testAPIKey)
+	})
+	t.Run("an input that doesn't fit the data limit is clipped and marked", func(t *testing.T) {
+		t.Parallel()
+		// Under the limit as claude sends it, over it once escaped again into the data.
+		r := parentRig(t, config.ApproverParent)
+		r.cfg.Run.Prompt = "ask echo " + strings.Repeat(`"`, 20<<10)
+		r.open(t)
+		r.awaitStatus(t, "needs approval", needsApproval)
+		got := r.requests(t)
+		require.Len(t, got, 1, "the parent is still asked")
+		data := requestData(t, &got[0])
+		assert.Equal(t, true, data["input_clipped"])
+		assert.LessOrEqual(t, len(got[0].Data), mail.MaxDataBytes)
+		assert.Greater(t, len(got[0].Data), mail.MaxDataBytes/2, "as much as fits is shown")
+		assert.Contains(t, data["input"], "echo ")
+		assert.Equal(t, "req-1", data["request_id"])
 	})
 	t.Run("with no ancestors the request goes to the run's parent", func(t *testing.T) {
 		t.Parallel()

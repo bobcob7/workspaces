@@ -66,7 +66,9 @@ ws message allow <MESSAGE-ID> --sha256 <HASH> [--json]
   approval request to its parent at any time. The
   reply goes back to the agent that asked and joins the question's thread. A
   question takes text, not `--allow` or `--deny`; an approval request takes one
-  of them. A question takes one answer.
+  of them. A question takes one answer. An approval request carries the whole
+  tool input, redacted, in `data.input`; one too long for that has
+  `data.input_clipped: true` and can only be denied (`usage`).
 
 ## Flags
 

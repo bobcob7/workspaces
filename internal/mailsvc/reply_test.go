@@ -282,6 +282,23 @@ func TestServiceReply_approves(t *testing.T) {
 		}
 		assert.Empty(t, f.appr.ApproveCalls())
 	})
+	t.Run("an input that was clipped can't be allowed, by the parent or the person, only denied", func(t *testing.T) {
+		for name, who := range map[string]Identity{"parent": agent("boss"), "person": {Kind: mailapi.KindPerson}} {
+			t.Run(name, func(t *testing.T) {
+				f := newFixture(t)
+				q := approvalAsk(f, `{"tool":"Bash","request_id":"req-1","input":"{","input_clipped":true}`)
+				_, err := f.svc.Reply(t.Context(), who, mailapi.ReplyRequest{Workspace: "kid", ID: q.ID, Allow: new(true)})
+				assertCode(t, err, mailapi.CodeUsage)
+				require.ErrorContains(t, err, "deny")
+				assert.Empty(t, f.mem.appends[1:], "no decision is stored")
+				assert.Empty(t, f.appr.ApproveCalls())
+				_, err = f.svc.Reply(t.Context(), who, mailapi.ReplyRequest{Workspace: "kid", ID: q.ID, Allow: new(false)})
+				require.NoError(t, err)
+				require.Len(t, f.appr.ApproveCalls(), 1)
+				assert.False(t, f.appr.ApproveCalls()[0].D.Allow)
+			})
+		}
+	})
 	t.Run("a deny is handed over as a deny", func(t *testing.T) {
 		f := newFixture(t)
 		q := approvalAsk(f, `{"request_id":"req-2"}`)

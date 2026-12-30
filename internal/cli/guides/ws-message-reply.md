@@ -20,7 +20,8 @@ question's thread. A question takes one answer.
 | `--json` | Print the stored reply as JSON; without it, one line of text |
 
 A question takes text, not `--allow` or `--deny`. An approval request takes
-one of them. Any other message that isn't addressed to you is `no_message`.
+one of them. A request with `data.input_clipped: true` shows only the start
+of the tool input, so it can only be denied. Any other message that isn't addressed to you is `no_message`.
 
 ## JSON output
 
@@ -36,7 +37,7 @@ one of them. Any other message that isn't addressed to you is `no_message`.
 | --- | --- | --- |
 | Inside an agent's workspace, or `WS_AGENT_WORKSPACE` set | `person_only` | 4 |
 | No such message, or it isn't yours to answer | `no_message` | 3 |
-| No text for a question, or no `--allow`/`--deny` for an approval request | `usage` | 2 |
+| No text for a question, no `--allow`/`--deny` for an approval request, or `--allow` of a clipped input | `usage` | 2 |
 | The message is not a question or approval request, is expired or cancelled, or `--allow`/`--deny` on a question | `not_a_question` | 4 |
 | The message is already answered | `already_answered` | 4 |
 | The ws daemon is not running: nothing was stored. Ask the person to start it (the desktop app does), then retry; with `details.idempotency_key` the reply may have been stored: run `ws message list` | `daemon_unavailable` | 1 |

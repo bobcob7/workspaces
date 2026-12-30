@@ -144,6 +144,20 @@ func (s *Service) approve(ctx context.Context, q *mail.Entry, d *mail.Decision, 
 	}
 }
 
+// inputClipped is whether approval request q shows only part of the tool
+// input. Nobody may allow what they were not shown.
+func inputClipped(q *mail.Entry) bool {
+	var data struct {
+		InputClipped bool `json:"input_clipped"`
+	}
+	return json.Unmarshal(q.Data, &data) == nil && data.InputClipped
+}
+
+// clippedError refuses an allow of request id, whose input was clipped.
+func clippedError(id string) error {
+	return mailapi.Errorf(mailapi.CodeUsage, "%s can't be allowed: its tool input is too long for the request and was clipped, so not all of it was shown; deny it", id)
+}
+
 // personRoot is the mailbox that holds a person's message, from a workspace of
 // its tree: a person has no tree of its own.
 func (s *Service) personRoot(workspace string) (string, error) {
@@ -181,6 +195,9 @@ func (s *Service) replyMessage(f *sender, q *mail.Entry, r *mailapi.ReplyRequest
 		if err := needText(r.Body); err != nil {
 			return mail.Message{}, err
 		}
+	}
+	if kind == mail.KindDecision && *r.Allow && inputClipped(q) {
+		return mail.Message{}, clippedError(q.ID)
 	}
 	msg := mail.Message{
 		Kind: kind, From: f.party, To: q.From, ReplyTo: q.ID, Thread: q.Thread, Body: r.Body, Data: r.Data,

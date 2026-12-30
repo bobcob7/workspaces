@@ -189,6 +189,9 @@ func checkOpenRequest(reply *mail.Message, prior *mail.Entry) error {
 	if prior.State == mail.StateAnswered {
 		return mailapi.Wrap(mailapi.CodeAlreadyAnswered, fmt.Errorf("%s is already answered: %w", prior.ID, mail.ErrAlreadyAnswered))
 	}
+	if reply.Kind == mail.KindDecision && reply.Decision.Allow && inputClipped(prior) {
+		return clippedError(prior.ID)
+	}
 	if prior.State == mail.StateExpired || prior.State == mail.StateCancelled {
 		return mailapi.Errorf(mailapi.CodeNotAQuestion, "%s is %s: it no longer takes an answer", prior.ID, closedWord(prior))
 	}

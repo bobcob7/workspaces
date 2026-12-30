@@ -13,6 +13,9 @@ question's thread.
 - When `ws machine inbox` shows a `question`: `reply` with the answer.
 - When it shows an `approval_request`: `reply --allow` or `--deny`, with the
   reason as the text.
+- Read the request's `data.input`, which is the whole tool input, before you
+  allow it. With `data.input_clipped: true` the input was too long to carry
+  and you see only its start: `--allow` is refused (`usage`), so `--deny`.
 - A question can be answered once. A second reply is `already_answered`.
   The person may have answered a child's question after 10 minutes.
 
@@ -46,7 +49,7 @@ JSON; `--json` changes nothing.
 | Situation | Error code | Exit |
 | --- | --- | --- |
 | Run outside a workspace | `outside_workspace` | 2 |
-| No text for a question, no `--allow`/`--deny` for an approval request, or both | `usage` | 2 |
+| No text for a question, no `--allow`/`--deny` for an approval request, both, or `--allow` of a clipped input | `usage` | 2 |
 | Text over 32 KiB or data over 64 KiB | `message_too_large` | 2 |
 | No such message, or it isn't addressed to you | `no_message` | 3 |
 | The message is not a question or approval request, is expired, or `--allow`/`--deny` on a question | `not_a_question` | 4 |
