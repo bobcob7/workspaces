@@ -1,7 +1,10 @@
 package mailsvc
 
 import (
+	"context"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -61,6 +64,28 @@ func TestService_Report(t *testing.T) {
 		assert.True(t, again.Duplicate)
 		assert.Equal(t, got.ID, again.ID)
 		assert.Len(t, f.mem.entries, 1, "a second report adds no item")
+	})
+	t.Run("reports of one question at the same time make one item", func(t *testing.T) {
+		f := newPersonFixture(t)
+		f.tree.loops = map[string]bool{"boss": true}
+		// Hold each read of the open items, so that without the root's lock
+		// every report would read before any stores.
+		f.store.QueryFunc = func(ctx context.Context, root string, q mail.Query) ([]mail.Entry, error) {
+			got, err := f.mem.query(ctx, root, q)
+			if q.From == "boss" {
+				time.Sleep(20 * time.Millisecond)
+			}
+			return got, err
+		}
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Go(func() {
+				_, err := f.svc.Report(t.Context(), agent("boss"), loopBlocked("deps-bump", "Which version?"))
+				assert.NoError(t, err)
+			})
+		}
+		wg.Wait()
+		assert.Len(t, f.mem.entries, 1)
 	})
 	t.Run("a workspace that is not a loop run's root is refused", func(t *testing.T) {
 		f := newFixture(t)
