@@ -558,14 +558,6 @@ describe("EntryPane for a claude-headless child", () => {
     expect(screen.getByText("Talk to it in the Conversation tab's message box; there is no terminal for it.")).toBeInTheDocument();
   });
 
-  it("says an agent that needs input does, without pointing to a terminal", async () => {
-    const api = fakeApi({ readTranscript: vi.fn(async () => ({ items: [], next: 0, reset: false, dropped: 0, found: true, permissionMode: "" })) });
-    renderWithStore(<EntryPane entry={{ ...headless, status: "needsInput" }} />, testStore({ api }));
-    expect(await screen.findByText("This agent needs input.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Attach" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/shows only in the terminal/)).not.toBeInTheDocument();
-  });
-
   it("badges the messages that wait for an answer", () => {
     renderWithStore(<EntryPane entry={{ ...headless, openMessages: 2 }} />, testStore());
     expect(screen.getByLabelText("2 open messages")).toBeInTheDocument();
@@ -647,6 +639,25 @@ describe("EntryPane for a claude-headless child", () => {
   it("offers no Stop once it has stopped", async () => {
     renderWithStore(<EntryPane entry={{ ...headless, status: "stopped" }} />, testStore());
     expect(await menuNames()).not.toContain("Stop runner");
+  });
+});
+
+describe("EntryPane for an agent that needs input", () => {
+  it.each([
+    { runner: "" as const, terminal: true },
+    { runner: "claude" as const, terminal: true },
+    { runner: "claude-headless" as const, terminal: false },
+    { runner: "ws" as const, terminal: false },
+  ])("points to a terminal only when a $runner agent has one", async ({ runner, terminal }) => {
+    const readTranscript = vi.fn(async () => ({ items: [], next: 0, reset: false, dropped: 0, found: true, permissionMode: "" }));
+    const store = testStore({ api: fakeApi({ readTranscript }) });
+    store.dispatch(agentViewChosen("conversation"));
+    renderWithStore(<EntryPane entry={entry({ runner, status: "needsInput" })} />, store);
+    expect(await screen.findByText("This agent needs input.")).toBeInTheDocument();
+    expect(screen.queryByText(/shows only in the terminal/) !== null).toBe(terminal);
+    if (!terminal) {
+      expect(screen.queryByRole("button", { name: "Attach" })).not.toBeInTheDocument();
+    }
   });
 });
 
