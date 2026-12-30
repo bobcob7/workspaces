@@ -32,6 +32,17 @@ func mailTools(cfg *Config) []Tool {
 	return append(out, sendMessageTool(cfg))
 }
 
+// mailHint points a refused ws command to the mail tools the run has.
+func mailHint(cfg *Config) string {
+	switch {
+	case cfg.Mailer == nil:
+		return ""
+	case cfg.Asks:
+		return "; to ask or tell someone, use the ask or send_message tool"
+	}
+	return "; to tell someone, use the send_message tool"
+}
+
 func askTool(cfg *Config) Tool {
 	options := field("array", "answers you expect; a free-text answer is still possible")
 	options["items"] = map[string]any{"type": "string"}

@@ -141,6 +141,17 @@ func TestRunnerMail_Inbox_away(t *testing.T) {
 	}
 }
 
+func TestApp_newRunnerMail(t *testing.T) {
+	// The retry tests build runnerMail by hand, so this is what checks the
+	// seams a real runner gets.
+	app := &App{dialMail: dialing(nil, nil), pause: pauseFor, now: time.Now}
+	r := app.newRunnerMail("ws-1")
+	assert.Equal(t, "ws-1", r.workspace)
+	assert.NotNil(t, r.dial)
+	assert.NotNil(t, r.pause)
+	assert.NotNil(t, r.now)
+}
+
 // retryingMail is a runnerMail on a clock that only its pauses move, whose
 // daemon can't be reached for the first away dials.
 func retryingMail(client mailClient, away int, pauses *[]time.Duration, autostarts *[]bool) *runnerMail {
@@ -239,6 +250,20 @@ func TestRunnerMail_Ask(t *testing.T) {
 		}
 		assert.GreaterOrEqual(t, total, 10*time.Minute)
 		assert.Less(t, total, 10*time.Minute+10*time.Second)
+	})
+	t.Run("a stop ends the tries while the daemon is away", func(t *testing.T) {
+		ctx, stop := context.WithCancel(t.Context())
+		var pauses []time.Duration
+		var autostarts []bool
+		r := retryingMail(nil, 1000, &pauses, &autostarts)
+		pause := r.pause
+		r.pause = func(ctx context.Context, d time.Duration) {
+			stop()
+			pause(ctx, d)
+		}
+		_, err := r.Ask(ctx, "person", "q", "k", nil)
+		require.ErrorIs(t, err, context.Canceled)
+		assert.Len(t, autostarts, 1, "one dial")
 	})
 	t.Run("a refusal is an error at once", func(t *testing.T) {
 		refused := &daemon.RemoteError{Code: "use_parent", Message: "ask your parent"}

@@ -40,6 +40,9 @@ func runCommand(ctx context.Context, cfg *Config, args runArgs) (Result, error) 
 		return Result{}, errors.New("missing command")
 	}
 	if err := CheckCommand(args.Command, cfg.Branch); err != nil {
+		if errors.Is(err, errWSRefused) {
+			err = fmt.Errorf("%w%s", err, mailHint(cfg))
+		}
 		return Result{}, err
 	}
 	timeout := runTimeout(args.TimeoutSeconds)
