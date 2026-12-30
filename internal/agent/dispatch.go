@@ -46,6 +46,11 @@ func (r *run) handleCall(ctx context.Context, call llm.ToolCall) *exitInfo {
 	res, err := r.agent.cfg.Tools.Call(WithToolCallID(ctx, call.ID), call.Name, call.Arguments)
 	// Waiting for a person or agent doesn't use the time budget.
 	r.started = r.started.Add(res.Waited)
+	// An ask that succeeded brought a new message, and the preamble has the
+	// model ask the same question again, so it isn't a repeat.
+	if call.Name == "ask" && err == nil {
+		r.repeatSig, r.repeats = "", 0
+	}
 	return r.answer(call, res, err)
 }
 
@@ -79,7 +84,8 @@ func (r *run) invalid(call llm.ToolCall, cause error) *exitInfo {
 }
 
 // countRepeat counts calls with the same name and arguments in a row. The
-// third gets a nudge after its result; the fifth ends the run.
+// third gets a nudge after its result; the fifth ends the run. handleCall
+// starts the count again after a successful ask.
 func (r *run) countRepeat(call llm.ToolCall) *exitInfo {
 	signature := call.Name + "\x00" + call.Arguments
 	if signature == r.repeatSig {
