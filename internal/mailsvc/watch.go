@@ -1,7 +1,6 @@
 package mailsvc
 
 import (
-	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -81,41 +80,32 @@ func (s *Service) watchRoot(f *sender, ws string) (string, error) {
 }
 
 // watched is the first limit messages after seq that are to or from ws, or
-// decide an approval request to ws.
+// decide an approval request to ws. It picks them from one read of everything
+// after seq: with a read for each kind of match, a message appended between two
+// of them could be left out while a later one moved next_seq past it.
 func (s *Service) watched(ctx context.Context, root, ws string, after int64, limit int) ([]mail.Entry, error) {
-	var merged []mail.Entry
-	queries := []mail.Query{{To: ws, AfterSeq: after, Limit: limit}, {From: ws, AfterSeq: after, Limit: limit}}
-	for i := range queries {
-		got, err := s.store.Query(ctx, root, queries[i])
-		if err != nil {
-			return nil, s.readError(err)
-		}
-		merged = append(merged, got...)
-	}
-	decisions, err := s.decisionsFor(ctx, root, ws, after, limit)
-	if err != nil {
-		return nil, err
-	}
-	merged = append(merged, decisions...)
-	slices.SortFunc(merged, func(x, y mail.Entry) int { return cmp.Compare(x.Seq, y.Seq) })
-	merged = slices.CompactFunc(merged, func(x, y mail.Entry) bool { return x.ID == y.ID })
-	if len(merged) > limit {
-		merged = merged[:limit]
-	}
-	return merged, nil
-}
-
-// decisionsFor is the first limit decisions after seq on approval requests to
-// ws. A decision is From the person or an ancestor and To the child, so
-// neither of watched's queries finds one. It reads on past other workspaces'
-// decisions, so that no seq below the last one returned is left out.
-func (s *Service) decisionsFor(ctx context.Context, root, ws string, after int64, limit int) ([]mail.Entry, error) {
-	decisions, err := queryAll(ctx, s.store, root, &mail.Query{Kinds: []mail.Kind{mail.KindDecision}, AfterSeq: after})
+	entries, err := queryAll(ctx, s.store, root, &mail.Query{AfterSeq: after})
 	if err != nil {
 		return nil, s.readError(err)
 	}
-	if len(decisions) == 0 {
-		return nil, nil
+	asked, err := s.askedOf(ctx, root, ws, entries)
+	if err != nil {
+		return nil, err
+	}
+	out := slices.DeleteFunc(entries, func(e mail.Entry) bool {
+		decides := e.Kind == mail.KindDecision && asked[e.ReplyTo]
+		return e.To.Workspace != ws && e.From.Workspace != ws && !decides
+	})
+	return out[:min(len(out), limit)], nil
+}
+
+// askedOf is the ids of the approval requests to ws, none when entries holds
+// no decision. A decision is From the person or an ancestor and To the child, so
+// only its request says that it concerns ws. The requests are read after
+// entries, so the request of each decision there is among them.
+func (s *Service) askedOf(ctx context.Context, root, ws string, entries []mail.Entry) (map[string]bool, error) {
+	if !slices.ContainsFunc(entries, func(e mail.Entry) bool { return e.Kind == mail.KindDecision }) {
+		return map[string]bool{}, nil
 	}
 	requests, err := queryAll(ctx, s.store, root, &mail.Query{To: ws, Kinds: []mail.Kind{mail.KindApprovalRequest}})
 	if err != nil {
@@ -125,8 +115,7 @@ func (s *Service) decisionsFor(ctx context.Context, root, ws string, after int64
 	for i := range requests {
 		asked[requests[i].ID] = true
 	}
-	out := slices.DeleteFunc(decisions, func(e mail.Entry) bool { return !asked[e.ReplyTo] })
-	return out[:min(len(out), limit)], nil
+	return asked, nil
 }
 
 // watchedOf is the answer for entries.

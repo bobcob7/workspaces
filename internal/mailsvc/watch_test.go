@@ -99,6 +99,26 @@ func TestServiceWatch(t *testing.T) {
 		}
 		assert.Equal(t, []string{req.ID, dec.ID, last.ID}, seen)
 	})
+	t.Run("a note and a decision appended between the store reads are both returned", func(t *testing.T) {
+		f := newFixture(t)
+		req := f.mem.add(mail.Message{Kind: mail.KindApprovalRequest, From: agentParty("kid"), To: agentParty("boss")}, mail.StateRead)
+		var note, dec mail.Entry
+		appended := false
+		f.store.QueryFunc = func(ctx context.Context, root string, q mail.Query) ([]mail.Entry, error) {
+			got, err := f.mem.query(ctx, root, q)
+			if !appended {
+				appended = true
+				note = f.mem.add(mail.Message{Kind: mail.KindNote, From: agentParty("kid"), To: agentParty("boss")}, mail.StateQueued) //nolint:contextcheck // the fake's add takes no context.
+				dec = f.mem.add(decisionOn(&req, mail.Party{Kind: mail.PartyPerson}), mail.StateQueued) //nolint:contextcheck // as above.
+			}
+			return got, err
+		}
+		first, err := f.svc.Watch(t.Context(), person, mailapi.WatchRequest{Workspace: "boss", AfterSeq: req.Seq})
+		require.NoError(t, err)
+		second, err := f.svc.Watch(t.Context(), person, mailapi.WatchRequest{Workspace: "boss", AfterSeq: first.NextSeq})
+		require.NoError(t, err)
+		assert.Equal(t, []string{note.ID, dec.ID}, append(watchIDs(first), watchIDs(second)...))
+	})
 	t.Run("an ancestor watches a descendant", func(t *testing.T) {
 		f := newFixture(t)
 		a := f.note(t, "grand", "parent", "x")
