@@ -934,6 +934,23 @@ mod tests {
     }
 
     #[test]
+    fn any_item_stands_in_when_an_older_ws_says_no_blocked_at() {
+        let mut feed = loop_blocked_item("r", false, true);
+        feed.items[0].created_at = "2026-12-01T10:00:00Z".to_string();
+        let watcher = Watcher::default();
+        let mut run = entry("r", Status::NeedsInput);
+        run.loop_run = Some(WsLoopRun {
+            loop_name: "deps-bump".to_string(),
+            attention: Some("blocked".to_string()),
+            blocked_at: None,
+        });
+        watcher.observe(&[entry("r", Status::Working)], 0);
+        watcher.observe(std::slice::from_ref(&run), 4_000);
+        watcher.observe_feed(&Answer::Feed(&feed, &[]));
+        assert_eq!(watcher.observe(&[run], 8_000).events, []);
+    }
+
+    #[test]
     fn observe_returns_loop_events_after_regular_ones() {
         let watcher = Watcher::default();
         let mut run = entry("r", Status::NeedsInput);

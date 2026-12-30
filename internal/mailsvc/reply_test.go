@@ -301,6 +301,22 @@ func TestServiceReply_approves(t *testing.T) {
 			assert.False(t, f.appr.ApproveCalls()[0].D.Allow, name)
 		}
 	})
+	t.Run("nobody allows a request whose data can't be read", func(t *testing.T) {
+		for name, data := range map[string]string{
+			"cut off":                  `{"input":"echo"`,
+			"not an object":            `"echo"`,
+			"a mark that is no bool":   `{"input_truncated":"yes"}`,
+			"a repeated truncated key": `{"input_truncated":true,"input_truncated":false}`,
+		} {
+			f := newFixture(t)
+			q := approvalAsk(f, data)
+			before := len(f.mem.appends)
+			_, err := f.svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: q.ID, Allow: new(true)})
+			assertCode(t, err, mailapi.CodeUsage)
+			assert.Len(t, f.mem.appends, before, "nothing is stored: %s", name)
+			assert.Empty(t, f.appr.ApproveCalls(), name)
+		}
+	})
 	t.Run("the person decides only a request that went up the tree on this machine", func(t *testing.T) {
 		remote := mail.Party{Kind: mail.PartyAgent, Workspace: "kid", Environment: "linux-server"}
 		for name, ends := range map[string]struct{ from, to mail.Party }{

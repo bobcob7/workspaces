@@ -670,6 +670,22 @@ mod tests {
     }
 
     #[test]
+    fn blocked_runs_keeps_the_newest_time_whatever_the_order() {
+        let at = |id: &str, created_at: &str| FeedItem {
+            created_at: created_at.to_string(),
+            ..item(id, "loop_blocked")
+        };
+        let runs = blocked_runs(&feed(vec![
+            at("m-1", "2026-12-01T10:00:00Z"),
+            at("m-2", "2026-12-08T10:00:00Z"),
+            at("m-3", "2026-12-04T10:00:00Z"),
+        ]));
+        let newest = crate::stats::time::parse_utc_ms("2026-12-08T10:00:00Z");
+        assert!(newest.is_some());
+        assert_eq!(runs.get("w1"), Some(&newest));
+    }
+
+    #[test]
     fn step_skips_quiet_closed_and_unknown_items() {
         let quiet = FeedItem {
             quiet: true,

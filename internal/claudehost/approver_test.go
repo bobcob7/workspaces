@@ -2,6 +2,7 @@ package claudehost
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"strings"
 	"testing"
@@ -285,6 +286,27 @@ func TestLoop_parentID(t *testing.T) {
 				claudeRun: runner.ClaudeRun{Policy: tc.policy, Approver: tc.approver},
 			}
 			assert.Equal(t, tc.want, l.parentID())
+		})
+	}
+}
+
+func TestLoop_inputClipped(t *testing.T) {
+	const secret = "s3cretval"
+	shrink := strings.NewReplacer(strings.Repeat(secret, 10), "[redacted]").Replace
+	grow := strings.NewReplacer("k", "[redacted]").Replace
+	for name, tc := range map[string]struct {
+		redact func(string) string
+		input  string
+		want   bool
+	}{
+		"exactly the limit is shown whole":            {shrink, strings.Repeat("x", textLimit), false},
+		"one byte over the limit is clipped":          {shrink, strings.Repeat("x", textLimit+1), true},
+		"redaction brings a long input within limits": {shrink, strings.Repeat("x", textLimit-20) + strings.Repeat(secret, 10), false},
+		"redaction takes a short input over them":     {grow, strings.Repeat("x", textLimit-1) + "k", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := &loop{redact: tc.redact}
+			assert.Equal(t, tc.want, l.inputClipped(jsontext.Value(tc.input)))
 		})
 	}
 }
