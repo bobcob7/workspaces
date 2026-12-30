@@ -105,7 +105,9 @@ describe.each(kinds)("an item of a $runner agent", ({ runner, terminal }) => {
   });
 
   it.each(["waiting", "held"] as const)("says an ended agent won't see a %s answer", (delivery) => {
-    question(answered(runner, delivery, true));
+    // Listed, so a button to open it would show if the card offered one.
+    question(answered(runner, delivery, true), storeWith(runner).store);
+    expect(screen.queryByRole("button", { name: label })).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("You answered Wait");
     expect(screen.getByRole("status")).toHaveTextContent(UNREAD);
     expect(screen.queryByText(/yet/)).not.toBeInTheDocument();
@@ -134,6 +136,16 @@ describe.each(kinds)("an item of a $runner agent", ({ runner, terminal }) => {
     });
     expect(store.getState().terminals.items).toHaveLength(terminal ? 1 : 0);
     expect(api.feedRead).not.toHaveBeenCalled();
+  });
+
+  it("says a blocked agent has ended, with no advice to message it, only Dismiss", () => {
+    const { store } = storeWith(runner);
+    const item = feedItem({ type: "blocked_action", runner, agentEnded: true, blocked: blocked() });
+    renderWithStore(<BlockedCard item={item} />, store);
+    expect(screen.getByRole("status")).toHaveTextContent("This agent has ended.");
+    expect(screen.queryByText(/Send the agent a message/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: label })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeEnabled();
   });
 
   it("labels the button of an untrusted folder for it", () => {

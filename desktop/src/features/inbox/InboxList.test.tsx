@@ -51,6 +51,23 @@ describe("InboxList", () => {
     expect(screen.getByRole("group", { name: "Waiting for you" })).toBeInTheDocument();
   });
 
+  it.each([
+    ["waiting", true, "Agent ended"],
+    ["held", true, "Agent ended"],
+    ["read", true, null],
+    ["waiting", false, "Not picked up yet"],
+  ] as const)("marks a %s answer of an agent that ended (%s) with %s", (delivery, agentEnded, mark) => {
+    const answer = { text: "y", at: "2026-10-18T09:00:00Z", by: "person", delivery, held_reason: "" };
+    const item = feedItem({ runner: "ws", agentEnded, open: false, closed: "answered", answer });
+    renderWithStore(<InboxList />, storeWith({ status: "ready", items: [item] }));
+    const row = screen.getByRole("option");
+    if (mark === null) {
+      expect(row).not.toHaveTextContent(/yet|Agent ended/);
+    } else {
+      expect(row).toHaveTextContent(mark);
+    }
+  });
+
   it("groups open items, newest first, above the earlier ones", () => {
     renderWithStore(<InboxList />, storeWith({ status: "ready", items }));
     const waiting = screen.getByRole("group", { name: "Waiting for you" });

@@ -1,5 +1,5 @@
 import { createAction, createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import { toAppError, type FeedItem, type FeedItemType, type FeedState } from "../../api";
+import { toAppError, type FeedAnswer, FeedItem, type FeedItemType, type FeedState } from "../../api";
 import { createRefreshQueue } from "../../refetch";
 import type { RootState } from "../../store";
 import { createAppThunk } from "../../thunk";
@@ -201,6 +201,10 @@ export const blockedFor = (items: readonly FeedItem[], workspaceId: string): rea
  * it again, though the item still says its delivery is held.
  */
 export const maybeSent = (item: FeedItem): boolean => item.blocked?.allow_refused === "maybe_sent";
+
+/** Whether `item`'s agent ended with the answer still on its way, so it will never see it. */
+export const neverSeen = (agentEnded: boolean, delivery: FeedAnswer["delivery"] | undefined): boolean =>
+  agentEnded && (delivery === "waiting" || delivery === "held");
 
 /**
  * Whether another action was blocked in `item`'s workspace after it. A closed one counts too:

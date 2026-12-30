@@ -18,6 +18,7 @@ const refusedText: Readonly<Record<string, string>> = {
   hidden_characters: "The command has hidden characters, so it can't be allowed from here.",
   no_reviewer: "Claude Code couldn't check this action, so it can't be allowed from here.",
   blocked_again: "It was blocked again after you allowed it.",
+  unreadable_record: "ws couldn't read this agent's session record, so it can't be allowed from here.",
 };
 
 const noTerminalText =
@@ -176,9 +177,15 @@ export const BlockedCard = ({ item }: { readonly item: FeedItem }): JSX.Element 
               {blocked !== null && blocked.held_reason !== "" && <p className={styles.muted}>{plainText(blocked.held_reason)}</p>}
             </>
           )}
-          {item.open && blocked !== null && !blocked.allow && !unsure && (
+          {item.open && blocked !== null && !blocked.allow && !unsure && !item.agentEnded && (
             <Alert severity="warning" role="presentation">
               {refusal(blocked.allow_refused)}
+            </Alert>
+          )}
+          {/* Nothing can act on it any more, so there is no advice to give. */}
+          {item.open && item.agentEnded && (
+            <Alert severity="info" role="presentation">
+              This agent has ended.
             </Alert>
           )}
           {item.open && blocked !== null && blocked.allow && newer && delivery === "" && (
@@ -204,7 +211,7 @@ export const BlockedCard = ({ item }: { readonly item: FeedItem }): JSX.Element 
               Allow this action
             </Button>
           )}
-          {openSession !== null && (
+          {openSession !== null && !(item.open && item.agentEnded) && (
             <Button variant="outlined" onClick={openSession.open}>
               {openSession.label}
             </Button>

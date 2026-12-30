@@ -4,7 +4,7 @@ import { toAppError, type AppError, type FeedAnswer, type FeedItem } from "../..
 import { useAppDispatch, useAppSelector } from "../../store";
 import { PHONE_QUERY } from "../../styles/breakpoints";
 import { Tag } from "../../ui/Tag";
-import { dismissItem, draftChanged, fetchFeed } from "./inboxSlice";
+import { dismissItem, draftChanged, fetchFeed, neverSeen } from "./inboxSlice";
 import { plainText } from "./agentText";
 import { ItemCard } from "./MessageCard";
 import { useOpenSession } from "./openSession";
@@ -39,8 +39,7 @@ const Answered = ({
 }): JSX.Element => {
   const openSession = useOpenSession(workspace, runner);
   const held = answer.delivery === "held";
-  // It ended with the answer still on its way.
-  const unread = agentEnded && (held || answer.delivery === "waiting");
+  const unread = neverSeen(agentEnded, answer.delivery);
   return (
     <>
       <div className={styles.row}>

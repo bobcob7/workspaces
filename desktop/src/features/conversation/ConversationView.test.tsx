@@ -166,6 +166,16 @@ describe("ConversationView disclosures and states", () => {
     await userEvent.click(screen.getByRole("button", { name: "Terminal" }));
     expect(onShowTerminal).toHaveBeenCalled();
   });
+
+  it("offers no Terminal when a later read of an agent without one fails", async () => {
+    const readTranscript = vi
+      .fn()
+      .mockResolvedValueOnce({ items, next: 100, reset: false, dropped: 0, found: true })
+      .mockRejectedValue(new Error("transcript moved"));
+    renderWith(readTranscript, { terminal: false });
+    expect(await screen.findByText("transcript moved", undefined, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Terminal" })).not.toBeInTheDocument();
+  });
 });
 
 describe("ConversationView jump to latest", () => {

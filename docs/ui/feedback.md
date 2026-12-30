@@ -34,7 +34,8 @@ toast.
 | Sending an answer | Options, field and `Send` are all disabled; `Send` shows its spinner |
 | Answered | The card shows the answer and "Not picked up yet" or "Not delivered yet" (with `Open session`); nothing once read |
 | The agent ended with a question open | The card has no options or field: "This agent has ended. It won't see an answer." and `Dismiss`, which only the person can use. Typed text stays, disabled, with "Your text wasn't sent." A failure says "Couldn't dismiss the question: …" and keeps the card. Once dismissed: "You dismissed this question." The waiting banner leaves it out |
-| The agent ended before reading an answer | "This agent has ended. It won't see your answer." in place of the delivery |
+| The agent ended before reading an answer | "This agent has ended. It won't see your answer." in place of the delivery. The list row says "Agent ended" |
+| The agent ended with a blocked action open | The card says "This agent has ended." in place of why it can't be allowed, with only `Dismiss` |
 | The agent has no terminal (`claude-headless`, `ws`) | `Open session` reads `Open agent`, which opens the conversation and doesn't attach. A blocked action says "This agent has no terminal, so the action can't be allowed from here. Send the agent a message to tell it what to do." The conversation shows no `Attach` and nothing about a terminal |
 | Already answered, or withdrawn, while open | An inline alert says what happened; the typed text is kept |
 | A link to an item that isn't in the feed | The item is read by itself and shown. When `ws` no longer has it: "This item is no longer here". Another failure: "Couldn't load the item", with `Retry` |
