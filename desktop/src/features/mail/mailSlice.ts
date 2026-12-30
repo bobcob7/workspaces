@@ -64,12 +64,20 @@ export interface MailSend extends MailTarget {
   readonly replyTo?: string | null;
 }
 
+/** Raises each warning of a sent message: the message is stored, but something it was meant to do may not have happened. */
+const raiseWarnings = (sent: MailSent, dispatch: (action: ReturnType<typeof noticeShown>) => void): void => {
+  for (const message of sent.warnings) {
+    dispatch(noticeShown({ severity: "warning", message }));
+  }
+};
+
 /** Sends a message from the person to a workspace; a failure is a toast. */
 export const sendMail = createAppThunk<MailSent, MailSend>(
   "mail/send",
   async ({ workspaceId, environment = localEnvironment, kind, text, replyTo = null }, { dispatch, extra, rejectWithValue }) => {
     try {
       const sent = await extra.api.mailSend(workspaceId, environment, kind, text, replyTo);
+      raiseWarnings(sent, dispatch);
       void dispatch(fetchMail({ workspaceId, environment }));
       return sent;
     } catch (err: unknown) {
@@ -93,6 +101,7 @@ export const replyMail = createAppThunk<MailSent, MailReply>(
   async ({ workspaceId, environment = localEnvironment, id, text, allow }, { dispatch, extra, rejectWithValue }) => {
     try {
       const sent = await extra.api.mailReply(id, text, allow);
+      raiseWarnings(sent, dispatch);
       void dispatch(fetchMail({ workspaceId, environment }));
       return sent;
     } catch (err: unknown) {

@@ -348,6 +348,8 @@ export interface MailSent {
   readonly kind: string;
   readonly state: string;
   readonly duplicate: boolean;
+  /** What `ws` did not do, such as telling a child that stopped waiting. */
+  readonly warnings: readonly string[];
 }
 
 /** What kind of thing a feed item is (design section 8). A newer `ws` may send others. */
