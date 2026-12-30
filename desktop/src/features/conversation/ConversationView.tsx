@@ -30,6 +30,8 @@ export interface ConversationViewProps {
   readonly workspaceId: string | null;
   readonly status: Status;
   readonly detail: string | null;
+  /** False for a daemon runner, which has no terminal to point to. */
+  readonly terminal: boolean;
   readonly onShowTerminal: () => void;
   /** The workspace whose linked artifacts the strip lists; null shows no strip (ADR 0084). */
   readonly linkWorkspaceId?: string | null;
@@ -260,6 +262,7 @@ export const ConversationView = ({
   workspaceId,
   status,
   detail,
+  terminal,
   onShowTerminal,
   linkWorkspaceId = null,
   mailWorkspaceId = null,
@@ -388,13 +391,15 @@ export const ConversationView = ({
           <Banner
             severity="warning"
             action={
-              <Button size="small" onClick={onShowTerminal}>
-                Attach
-              </Button>
+              terminal ? (
+                <Button size="small" onClick={onShowTerminal}>
+                  Attach
+                </Button>
+              ) : undefined
             }
           >
             {`${name ?? "This agent"} needs input. `}
-            <span>A permission prompt or question shows only in the terminal.</span>
+            {terminal && <span>A permission prompt or question shows only in the terminal.</span>}
           </Banner>
         </div>
       )}
@@ -402,19 +407,25 @@ export const ConversationView = ({
         <div className={styles.column}>
           {failed && rows.length === 0 && (
             <ErrorState title="Couldn't load the conversation" detail={conversation.error?.message} onRetry={retry}>
-              The agent's own output is in the terminal.{" "}
-              <Button size="small" onClick={onShowTerminal}>
-                Terminal
-              </Button>
+              {terminal && (
+                <>
+                  The agent's own output is in the terminal.{" "}
+                  <Button size="small" onClick={onShowTerminal}>
+                    Terminal
+                  </Button>
+                </>
+              )}
             </ErrorState>
           )}
           {failed && rows.length > 0 && (
             <Banner
               severity="warning"
               action={
-                <Button size="small" onClick={onShowTerminal}>
-                  Terminal
-                </Button>
+                terminal ? (
+                  <Button size="small" onClick={onShowTerminal}>
+                    Terminal
+                  </Button>
+                ) : undefined
               }
             >
               {conversation.error?.message}

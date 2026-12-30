@@ -3,12 +3,12 @@ import { Button } from "@mui/material";
 import type { FeedItem } from "../../api";
 import { plainText } from "./agentText";
 import { ItemCard } from "./MessageCard";
-import { useOpenSession } from "./openSession";
+import { hasTerminal, useOpenSession } from "./openSession";
 import styles from "./Inbox.module.css";
 
 /** A folder ws couldn't trust: Claude asks about it in the agent's terminal. */
 export const UntrustedCard = ({ item }: { readonly item: FeedItem }): JSX.Element => {
-  const openSession = useOpenSession(item.workspace);
+  const openSession = useOpenSession(item.workspace, item.runner);
   const { untrusted } = item;
   return (
     <ItemCard
@@ -28,8 +28,9 @@ export const UntrustedCard = ({ item }: { readonly item: FeedItem }): JSX.Elemen
       <div className={styles.reply}>
         {!item.open && <span className={styles.muted}>This is resolved.</span>}
         {item.open && openSession !== null && (
-          <Button variant="contained" className={styles.start} onClick={openSession}>
-            Open terminal
+          <Button variant="contained" className={styles.start} onClick={openSession.open}>
+            {/* Claude asks about a folder in its terminal, so the button names that. */}
+            {hasTerminal(item.runner) ? "Open terminal" : openSession.label}
           </Button>
         )}
       </div>

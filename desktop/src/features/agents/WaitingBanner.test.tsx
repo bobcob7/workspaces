@@ -121,4 +121,18 @@ describe("WaitingBanner", () => {
     renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([older]) } }));
     expect(screen.queryByRole("button", { name: /dismiss|close/i })).not.toBeInTheDocument();
   });
+
+  it.each(["", "claude", "claude-headless", "ws"])("says the same for runner %j", (runner) => {
+    renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([question({ runner })]) } }));
+    expect(screen.getByText("Waiting for answer")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Answer" })).toBeInTheDocument();
+  });
+
+  it.each(["", "claude", "claude-headless", "ws"])("leaves out a question of an ended %j agent", (runner) => {
+    const ended = { ...older, runner, agentEnded: true };
+    renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([ended, middle]) } }));
+    expect(screen.getByText("Waiting for answer")).toBeInTheDocument();
+    expect(screen.getByText("Merge now?")).toBeInTheDocument();
+    expect(screen.queryByText("Run the tests?")).not.toBeInTheDocument();
+  });
 });
