@@ -4,7 +4,7 @@ import { toAppError, type AppError, type FeedAnswer, type FeedItem } from "../..
 import { useAppDispatch, useAppSelector } from "../../store";
 import { PHONE_QUERY } from "../../styles/breakpoints";
 import { Tag } from "../../ui/Tag";
-import { draftChanged } from "./inboxSlice";
+import { dismissItem, draftChanged, fetchFeed } from "./inboxSlice";
 import { plainText } from "./agentText";
 import { ItemCard } from "./MessageCard";
 import { useOpenSession } from "./openSession";
@@ -19,35 +19,43 @@ export interface QuestionCardProps {
 const closedText: Readonly<Record<string, string>> = {
   withdrawn: "Withdrawn by the agent.",
   expired: "This question expired.",
+  read: "You dismissed this question.",
 };
 
 /** The person's answer and how far it got. */
 const Answered = ({
   workspace,
+  runner,
+  agentEnded,
   answer,
   cut,
 }: {
   readonly workspace: string;
+  readonly runner: string;
+  readonly agentEnded: boolean;
   readonly answer: FeedAnswer;
   /** The answer's text may be cut, so it doesn't show. */
   readonly cut: boolean;
 }): JSX.Element => {
-  const openSession = useOpenSession(workspace);
+  const openSession = useOpenSession(workspace, runner);
   const held = answer.delivery === "held";
+  // It ended with the answer still on its way.
+  const unread = agentEnded && (held || answer.delivery === "waiting");
   return (
     <>
       <div className={styles.row}>
         <span className={styles.muted}>{answer.by === "person" ? "You answered" : `${plainText(answer.by)} answered`}</span>{" "}
         {!cut && <strong className={styles.text}>{plainText(answer.text)}</strong>}{" "}
-        {held && <Tag tone="warning">Not delivered yet</Tag>}
-        {(answer.delivery === "waiting" || answer.delivery === "notified") && <Tag>Not picked up yet</Tag>}
+        {!unread && held && <Tag tone="warning">Not delivered yet</Tag>}
+        {!unread && (answer.delivery === "waiting" || answer.delivery === "notified") && <Tag>Not picked up yet</Tag>}
       </div>
-      {held && (
+      {unread && <p className={styles.muted}>This agent has ended. It won't see your answer.</p>}
+      {!unread && held && (
         <>
           {answer.held_reason !== "" && <p className={styles.muted}>{plainText(answer.held_reason)}</p>}
           {openSession !== null && (
-            <Button variant="outlined" className={styles.start} onClick={openSession}>
-              Open session
+            <Button variant="outlined" className={styles.start} onClick={openSession.open}>
+              {openSession.label}
             </Button>
           )}
         </>
@@ -64,6 +72,8 @@ export const QuestionCard = ({ item, onAnswer }: QuestionCardProps): JSX.Element
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
   const [failure, setFailure] = useState<AppError | null>(null);
+  const [dismissing, setDismissing] = useState(false);
+  const [dismissFailure, setDismissFailure] = useState<AppError | null>(null);
   // Set before the first render that disables the buttons, so a double tap sends one.
   const inFlight = useRef(false);
   const statusRef = useRef<HTMLDivElement | null>(null);
@@ -92,6 +102,20 @@ export const QuestionCard = ({ item, onAnswer }: QuestionCardProps): JSX.Element
     }
   };
 
+  const dismiss = async (): Promise<void> => {
+    setDismissing(true);
+    setDismissFailure(null);
+    const result = await dispatch(dismissItem(item.id));
+    if (dismissItem.rejected.match(result)) {
+      setDismissFailure(toAppError(result.payload ?? result.error));
+    } else {
+      // The button goes once the feed closes the question.
+      statusRef.current?.focus();
+    }
+    void dispatch(fetchFeed());
+    setDismissing(false);
+  };
+
   // Disabling or removing the focused button drops the focus; put it where the outcome is.
   useEffect(() => {
     if (sending || focusAfterSend.current === null) {
@@ -108,7 +132,9 @@ export const QuestionCard = ({ item, onAnswer }: QuestionCardProps): JSX.Element
   const beaten = taken || (!sending && answer !== null && draft !== "" && draft !== answer.text);
   const closed = !item.open && answer === null && !taken;
   const unsent = draft === "" ? "" : " Your text wasn't sent.";
-  const answerable = item.open && answer === null && !taken;
+  // Nothing can answer a question whose agent has ended; the person can only dismiss it.
+  const ended = item.agentEnded && item.open && answer === null && !taken;
+  const answerable = item.open && answer === null && !taken && !ended;
   const disabled = sending || item.truncated || !answerable;
   const cannotSend = disabled || draft.trim() === "";
 
@@ -142,12 +168,30 @@ export const QuestionCard = ({ item, onAnswer }: QuestionCardProps): JSX.Element
               {`${closedText[item.closed ?? ""] ?? "This question is closed."}${unsent}`}
             </Alert>
           )}
+          {ended && (
+            <Alert severity="info" role="presentation">
+              {`This agent has ended. It won't see an answer.${unsent}`}
+            </Alert>
+          )}
+          {ended && dismissFailure !== null && (
+            <Alert severity="error" role="presentation">
+              Couldn't dismiss the question: {plainText(dismissFailure.message)}
+            </Alert>
+          )}
           {failure !== null && !taken && answerable && (
             <Alert severity="error" role="presentation">
               Couldn't send the answer: {plainText(failure.message)}
             </Alert>
           )}
-          {!beaten && answer !== null && <Answered workspace={item.workspace} answer={answer} cut={item.truncated && item.answer !== null} />}
+          {!beaten && answer !== null && (
+            <Answered
+              workspace={item.workspace}
+              runner={item.runner}
+              agentEnded={item.agentEnded}
+              answer={answer}
+              cut={item.truncated && item.answer !== null}
+            />
+          )}
         </div>
         {answerable && item.options.length > 0 && (
           <div className={styles.options} role="group" aria-label="Options">
@@ -181,6 +225,11 @@ export const QuestionCard = ({ item, onAnswer }: QuestionCardProps): JSX.Element
               Send
             </Button>
           </form>
+        )}
+        {ended && (
+          <Button variant="outlined" className={styles.start} loading={dismissing} onClick={() => void dismiss()}>
+            Dismiss
+          </Button>
         )}
       </div>
     </ItemCard>

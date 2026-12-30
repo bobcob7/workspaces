@@ -20,8 +20,13 @@ const refusedText: Readonly<Record<string, string>> = {
   blocked_again: "It was blocked again after you allowed it.",
 };
 
+const noTerminalText =
+  "This agent has no terminal, so the action can't be allowed from here. Send the agent a message to tell it what to do.";
+
 const refusal = (reason: string): string =>
-  `${refusedText[reason] ?? "It can't be allowed from here."} Open the session to decide there.`;
+  reason === "no_terminal"
+    ? noTerminalText
+    : `${refusedText[reason] ?? "It can't be allowed from here."} Open the session to decide there.`;
 
 const maybeSentText =
   "Your approval may already have reached Claude, so the command may have run. " +
@@ -74,7 +79,7 @@ const Waiting = ({ blocked }: { readonly blocked: FeedBlocked }): JSX.Element =>
 export const BlockedCard = ({ item }: { readonly item: FeedItem }): JSX.Element => {
   const dispatch = useAppDispatch();
   const store = useAppStore();
-  const openSession = useOpenSession(item.workspace);
+  const openSession = useOpenSession(item.workspace, item.runner);
   const newer = useAppSelector((s) => blockedSince(s.inbox.items, item));
   const { box, end, seen, check } = useSeenToEnd();
   const [sending, setSending] = useState(false);
@@ -200,8 +205,8 @@ export const BlockedCard = ({ item }: { readonly item: FeedItem }): JSX.Element 
             </Button>
           )}
           {openSession !== null && (
-            <Button variant="outlined" onClick={openSession}>
-              Open session
+            <Button variant="outlined" onClick={openSession.open}>
+              {openSession.label}
             </Button>
           )}
           {/* Not while an approval is on its way: closing the item would drop it. */}

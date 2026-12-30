@@ -22,7 +22,7 @@ const show = (status: Status = "idle", onShowTerminal = vi.fn()): ReturnType<typ
     .mockResolvedValue({ items: [], next: 100, reset: false, dropped: 0, found: true });
   const store = testStore({ api: fakeApi({ readTranscript }) });
   renderWithStore(
-    <ConversationView sessionId="s1" workspaceId={null} status={status} detail="Running tests" onShowTerminal={onShowTerminal} />,
+    <ConversationView sessionId="s1" workspaceId={null} status={status} detail="Running tests" terminal onShowTerminal={onShowTerminal} />,
     store,
   );
   return store;
@@ -61,7 +61,7 @@ describe("ConversationView", () => {
 describe("ConversationView disclosures and states", () => {
   const renderWith = (
     readTranscript: NonNullable<Parameters<typeof fakeApi>[0]>["readTranscript"],
-    overrides: { readonly status?: Status; readonly onShowTerminal?: () => void } = {},
+    overrides: { readonly status?: Status; readonly onShowTerminal?: () => void; readonly terminal?: boolean } = {},
   ): void => {
     const store = testStore({ api: fakeApi({ readTranscript }) });
     renderWithStore(
@@ -70,6 +70,7 @@ describe("ConversationView disclosures and states", () => {
         workspaceId={null}
         status={overrides.status ?? "idle"}
         detail={null}
+        terminal={overrides.terminal ?? true}
         onShowTerminal={overrides.onShowTerminal ?? vi.fn()}
       />,
       store,
@@ -130,11 +131,25 @@ describe("ConversationView disclosures and states", () => {
     const store = testStore({ api: fakeApi({ readTranscript: page(items), listEntries }) });
     await store.dispatch(fetchEntries());
     renderWithStore(
-      <ConversationView sessionId="s1" workspaceId={null} status="needsInput" detail={null} onShowTerminal={vi.fn()} />,
+      <ConversationView sessionId="s1" workspaceId={null} status="needsInput" detail={null} terminal onShowTerminal={vi.fn()} />,
       store,
     );
     expect(await screen.findByText("fix-login needs input.")).toBeInTheDocument();
     expect(screen.queryByText("This agent needs input.")).toBeNull();
+  });
+
+  it("says only that the agent needs input, with no Attach, when it has no terminal", async () => {
+    renderWith(page(items), { status: "needsInput", terminal: false });
+    expect(await screen.findByText("This agent needs input.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Attach" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/terminal/)).not.toBeInTheDocument();
+  });
+
+  it("points to no terminal when the first read of an agent without one fails", async () => {
+    renderWith(vi.fn().mockRejectedValue(new Error("transcript moved")), { terminal: false });
+    expect(await screen.findByText("Couldn't load the conversation")).toBeInTheDocument();
+    expect(screen.queryByText(/terminal/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Terminal" })).not.toBeInTheDocument();
   });
 
   it("keeps the rows and shows a warning banner with Terminal when a later read fails", async () => {
@@ -184,7 +199,7 @@ describe("ConversationView jump to latest", () => {
       });
     const store = testStore({ api: fakeApi({ readTranscript }) });
     renderWithStore(
-      <ConversationView sessionId="s1" workspaceId={null} status="idle" detail={null} onShowTerminal={vi.fn()} />,
+      <ConversationView sessionId="s1" workspaceId={null} status="idle" detail={null} terminal onShowTerminal={vi.fn()} />,
       store,
     );
     const log = await screen.findByRole("log", { name: "Conversation" });
@@ -215,7 +230,7 @@ describe("ConversationView stays on the latest message", () => {
   it("keeps following when its pane shrinks, instead of reading the browser's scroll event as scrolling up", async () => {
     const readTranscript = vi.fn().mockResolvedValue({ items, next: 100, reset: false, dropped: 0, found: true });
     renderWithStore(
-      <ConversationView sessionId="s1" workspaceId={null} status="idle" detail={null} onShowTerminal={vi.fn()} />,
+      <ConversationView sessionId="s1" workspaceId={null} status="idle" detail={null} terminal onShowTerminal={vi.fn()} />,
       testStore({ api: fakeApi({ readTranscript }) }),
     );
     const log = await screen.findByRole("log", { name: "Conversation" });
@@ -272,7 +287,7 @@ describe("ConversationView messages and approvals", () => {
       mailList: vi.fn().mockResolvedValue(mail),
     });
     renderWithStore(
-      <ConversationView sessionId="s1" workspaceId="w1" status="idle" detail={null} onShowTerminal={vi.fn()} mailWorkspaceId="w1" />,
+      <ConversationView sessionId="s1" workspaceId="w1" status="idle" detail={null} terminal onShowTerminal={vi.fn()} mailWorkspaceId="w1" />,
       testStore({ api }),
     );
     return api;
@@ -387,7 +402,7 @@ describe("ConversationView messages and approvals", () => {
     const mailList = vi.fn().mockResolvedValueOnce([queued]).mockResolvedValue([{ ...queued, state: "delivered" }]);
     const api = fakeApi({ readTranscript, mailList });
     renderWithStore(
-      <ConversationView sessionId="s1" workspaceId="w1" status="idle" detail={null} onShowTerminal={vi.fn()} mailWorkspaceId="w1" />,
+      <ConversationView sessionId="s1" workspaceId="w1" status="idle" detail={null} terminal onShowTerminal={vi.fn()} mailWorkspaceId="w1" />,
       testStore({ api }),
     );
     const pending = await screen.findByRole("group", { name: "Pending message to w1" });
@@ -406,7 +421,7 @@ describe("ConversationView messages and approvals", () => {
       mailList: vi.fn().mockRejectedValue({ code: "daemon_unavailable", message: "no daemon" }),
     });
     renderWithStore(
-      <ConversationView sessionId="s1" workspaceId="w1" status="idle" detail={null} onShowTerminal={vi.fn()} mailWorkspaceId="w1" />,
+      <ConversationView sessionId="s1" workspaceId="w1" status="idle" detail={null} terminal onShowTerminal={vi.fn()} mailWorkspaceId="w1" />,
       testStore({ api }),
     );
     expect(await screen.findByText(/the ws daemon is not running/i)).toBeInTheDocument();
@@ -422,7 +437,7 @@ describe("ConversationView messages and approvals", () => {
   it("shows no message box and reads no mail without a mail workspace", async () => {
     const readTranscript = vi.fn().mockResolvedValue({ items, next: 100, reset: false, dropped: 0, found: true });
     const api = fakeApi({ readTranscript });
-    renderWithStore(<ConversationView sessionId="s1" workspaceId={null} status="idle" detail={null} onShowTerminal={vi.fn()} />, testStore({ api }));
+    renderWithStore(<ConversationView sessionId="s1" workspaceId={null} status="idle" detail={null} terminal onShowTerminal={vi.fn()} />, testStore({ api }));
     await screen.findByText("Fix the login");
     expect(screen.queryByRole("textbox", { name: "Message" })).not.toBeInTheDocument();
     expect(api.mailList).not.toHaveBeenCalled();

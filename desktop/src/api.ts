@@ -412,6 +412,10 @@ export interface FeedItem {
   readonly answer: FeedAnswer | null;
   readonly blocked: FeedBlocked | null;
   readonly untrusted: FeedUntrusted | null;
+  /** "claude", "claude-headless" or "ws"; "" from an older `ws`: treat it as "claude". */
+  readonly runner: string;
+  /** The agent has exited and can't be started again. Always false for "claude". */
+  readonly agentEnded: boolean;
 }
 
 /** The watcher's last snapshot of the feed. */

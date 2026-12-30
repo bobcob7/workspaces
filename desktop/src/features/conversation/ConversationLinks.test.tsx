@@ -33,7 +33,7 @@ const show = (items: readonly ConversationItem[], overrides: Parameters<typeof f
   const api = fakeApi({ readTranscript, artifactList: vi.fn(async () => [pitch]), ...overrides });
   const store = testStore({ api });
   renderWithStore(
-    <ConversationView sessionId="s1" workspaceId={null} status="idle" detail={null} onShowTerminal={vi.fn()} linkWorkspaceId={linkWorkspaceId} />,
+    <ConversationView sessionId="s1" workspaceId={null} status="idle" detail={null} terminal onShowTerminal={vi.fn()} linkWorkspaceId={linkWorkspaceId} />,
     store,
   );
   return { store, api };

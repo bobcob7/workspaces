@@ -427,6 +427,7 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
               workspaceId={isRunner ? entry.workspaceId : null}
               status={entry.status}
               detail={entry.detail}
+              terminal={!isRunner}
               onShowTerminal={() => dispatch(agentViewChosen("terminal"))}
               linkWorkspaceId={remote ? null : entry.workspaceId}
               mailWorkspaceId={isRunner ? entry.workspaceId : null}

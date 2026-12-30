@@ -181,10 +181,11 @@ export const selectionOf = ({ selected, items, loaded }: InboxState): Selection 
 
 /**
  * A workspace's open questions, oldest first, which is what its waiting banner is for (design section 12).
+ * An ended agent isn't waiting, so its questions are left out, though the Inbox keeps them.
  * Returns a new array each call, so select it with a shallow comparison. */
 export const waitingFor = (items: readonly FeedItem[], workspaceId: string): readonly FeedItem[] =>
   items
-    .filter((item) => item.type === "question" && item.open && item.workspace === workspaceId)
+    .filter((item) => item.type === "question" && item.open && !item.agentEnded && item.workspace === workspaceId)
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
 
 /**
