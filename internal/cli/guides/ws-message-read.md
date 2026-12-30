@@ -5,7 +5,10 @@ ws message read <MESSAGE-ID>... [--json]
 ```
 
 Marks feed items as read, so they leave the open feed. It closes a
-`message`, `loop_blocked`, `untrusted` or `blocked_action` item. Give at
+`message`, `loop_blocked`, `untrusted` or `blocked_action` item. A `question`
+closes too, as `read`, when its agent has ended (`agent_ended`) and it was asked
+of you; while the agent lives, a question stays open and can still be answered.
+Only you can do this: an agent gets `person_only`. Give at
 most 100 ids. Every id is found and checked before any is marked: an unknown
 id is `no_message`, a child's question (`via` `child`), which isn't addressed
 to you, is `not_in_tree`, and either marks nothing. A repeated id counts once.

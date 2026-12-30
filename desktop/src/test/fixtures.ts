@@ -97,6 +97,8 @@ export const feedItem = (overrides: Partial<FeedItem> = {}): FeedItem => ({
   answer: null,
   blocked: null,
   untrusted: null,
+  runner: "claude",
+  agentEnded: false,
   ...overrides,
 });
 

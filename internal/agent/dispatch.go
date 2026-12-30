@@ -9,6 +9,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/agent/tools"
 	"github.com/bobcob7/workspaces/internal/llm"
+	"github.com/bobcob7/workspaces/internal/mail"
 )
 
 // Nudge reasons (reference.md, "nudge").
@@ -44,6 +45,13 @@ func (r *run) handleCall(ctx context.Context, call llm.ToolCall) *exitInfo {
 		return ex
 	}
 	res, err := r.agent.cfg.Tools.Call(WithToolCallID(ctx, call.ID), call.Name, call.Arguments)
+	// Waiting for a person or agent doesn't use the time budget.
+	r.started = r.started.Add(res.Waited)
+	// An ask that succeeded brought a new message, and the preamble has the
+	// model ask the same question again, so it isn't a repeat.
+	if call.Name == "ask" && err == nil {
+		r.repeatSig, r.repeats = "", 0
+	}
 	return r.answer(call, res, err)
 }
 
@@ -77,7 +85,8 @@ func (r *run) invalid(call llm.ToolCall, cause error) *exitInfo {
 }
 
 // countRepeat counts calls with the same name and arguments in a row. The
-// third gets a nudge after its result; the fifth ends the run.
+// third gets a nudge after its result; the fifth ends the run. handleCall
+// starts the count again after a successful ask.
 func (r *run) countRepeat(call llm.ToolCall) *exitInfo {
 	signature := call.Name + "\x00" + call.Arguments
 	if signature == r.repeatSig {
@@ -194,7 +203,10 @@ func (r *run) schemaFor(name string) map[string]any {
 	return nil
 }
 
+// frameResult wraps a tool's output, which may be anyone's: ws tags in it are
+// escaped, so it can't pass for a message.
 func frameResult(name, server, text string) string {
+	text = mail.EscapeTags(text)
 	if server == "" {
 		return "<tool_result tool=\"" + name + "\">" + text + "</tool_result>"
 	}

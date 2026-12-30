@@ -1,6 +1,7 @@
 package mailsvc
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -20,11 +21,14 @@ var testNow = time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
 
 // fakeTree is a Tree over a parent map. "remote" is a granter table.
 type fakeTree struct {
-	parents  map[string]string // child -> parent; roots are absent values ""
-	envs     map[string]string
-	granters map[string][2]string // root -> {workspace, environment}
-	loops    map[string]bool
-	hidden   map[string]bool
+	runners    map[string]string // id -> runner; claude when unset
+	ended      map[string]bool
+	unreadable map[string]bool
+	parents    map[string]string // child -> parent; roots are absent values ""
+	envs       map[string]string
+	granters   map[string][2]string // root -> {workspace, environment}
+	loops      map[string]bool
+	hidden     map[string]bool
 	// snapshots counts Snapshot calls; snapshotErr, when set, fails them.
 	snapshots   int
 	snapshotErr error
@@ -91,7 +95,7 @@ func (f *fakeTree) LoopRun(id string) bool { return f.loops[id] }
 
 func (f *fakeTree) Describe(id string) (WorkspaceInfo, bool) {
 	parent, ok := f.parents[id]
-	return WorkspaceInfo{Name: id, Parent: parent, Hidden: f.hidden[id]}, ok
+	return WorkspaceInfo{Name: id, Parent: parent, Hidden: f.hidden[id], Runner: cmp.Or(f.runners[id], RunnerClaude), Ended: f.ended[id], Unreadable: f.unreadable[id]}, ok
 }
 
 func (f *fakeTree) Environment(id string) string { return f.envs[id] }

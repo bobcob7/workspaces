@@ -57,15 +57,26 @@ func hookCommand(exe string) string {
 // sessionHooks are the hooks of the background Claude session of ws: none for
 // a workspace made for another machine, whose person isn't here.
 func (a *App) sessionHooks(ws *workspace.Workspace) map[string]any {
+	hooks, err := permissionHooksFor(ws)
+	if err != nil {
+		a.warned = append(a.warned, fmt.Sprintf("blocked actions of this agent won't be reported: %v", err))
+	}
+	return hooks
+}
+
+// permissionHooksFor are the hooks of a Claude session of ws, as sessionHooks
+// has them, but returns the error instead of warning, for a caller that may
+// not write the App's warnings.
+func permissionHooksFor(ws *workspace.Workspace) (map[string]any, error) {
 	if ws.Environment != "" {
-		return nil
+		//nolint:nilnil // nil hooks are the answer for a workspace made for another machine, not a missing value.
+		return nil, nil
 	}
 	exe, err := os.Executable()
 	if err != nil {
-		a.warned = append(a.warned, fmt.Sprintf("blocked actions of this agent won't be reported: %v", err))
-		return nil
+		return nil, err
 	}
-	return permissionHooks(exe)
+	return permissionHooks(exe), nil
 }
 
 // newMachineHookCmd is the commands Claude Code runs, not an agent: hidden

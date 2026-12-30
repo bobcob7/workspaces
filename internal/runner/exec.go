@@ -18,6 +18,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/agent/tools"
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/llm"
+	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/proc"
 	"github.com/bobcob7/workspaces/internal/telemetry"
 )
@@ -47,6 +48,9 @@ type Input struct {
 	// Mail is the daemon's mail service, which the run reads its inbox through
 	// (ws runner children); nil reads none.
 	Mail mailClient
+	// AsksThroughWS gives the run its ask and send_message tools, with Mail;
+	// false for a workspace of another machine.
+	AsksThroughWS bool
 	// Sleep waits between retries; nil waits on the wall clock.
 	Sleep func(ctx context.Context, d time.Duration) error
 }
@@ -86,10 +90,14 @@ func (c runClock) Sleep(ctx context.Context, d time.Duration) error {
 	return agent.SystemClock{}.Sleep(ctx, d)
 }
 
+// loopRunSentence ends a loop run's system prompt.
+const loopRunSentence = "Nobody answers during a scheduled run. If you need an answer, call record_result with BLOCKED and your question as the report."
+
 // session is one process run's state.
 type session struct {
 	in        Input
-	mailSeq   int64 // the highest seq of a message the daemon listed to this run
+	mailSeq   int64           // the highest seq of a message the daemon listed to this run
+	seen      map[string]bool // ids of the messages a resumed run's history holds
 	run       Run
 	logOut    io.Writer
 	logFile   *os.File
@@ -409,6 +417,9 @@ func (s *session) resumeHistory() ([]llm.Message, int, error) {
 		return nil, 0, fmt.Errorf("reading transcript: %w", err)
 	}
 	history = dropUnanswered(history)
+	if s.seen, err = takenMessages(s.in.Files.Transcript(), history); err != nil {
+		return nil, 0, err
+	}
 	s.prior = resumePrior(s.prior, &s.run)
 	s.writeEvent(step, "restart", restartEvent{Restarts: s.restarts, Reason: "resume", TraceID: s.run.TraceID})
 	return history, step, nil
@@ -546,9 +557,18 @@ func (s *session) systemPrompt(toolset agent.Toolset) (string, error) {
 		Deferred:     deferred,
 		Unavailable:  s.mcpFailed(),
 		Instructions: instructions,
+		Asks:         s.asks(),
+		Sends:        s.mails(),
+		MailTo:       s.mailTo(),
 	})
-	if err != nil || s.in.SessionInstructions == "" {
-		return prompt, err
+	if err != nil {
+		return "", err
+	}
+	if s.run.Loop != "" {
+		prompt += "\n" + loopRunSentence + "\n"
+	}
+	if s.in.SessionInstructions == "" {
+		return prompt, nil
 	}
 	return prompt + "\n" + s.in.SessionInstructions + "\n", nil
 }
@@ -560,8 +580,18 @@ func (s *session) mcpFailed() []string {
 	return s.mcp.failed
 }
 
+// verdicts are those record_result takes, pass then fail, and BLOCKED for a
+// loop run.
+func verdicts(run *Run) []string {
+	out := append(append([]string{}, run.Pass...), run.Fail...)
+	if run.Loop != "" {
+		out = append(out, machine.VerdictBlocked)
+	}
+	return out
+}
+
 func verdictList(run *Run) string {
-	return strings.Join(append(append([]string{}, run.Pass...), run.Fail...), " or ")
+	return strings.Join(verdicts(run), " or ")
 }
 
 // provider is the endpoint's provider, wrapped in telemetry. The token is

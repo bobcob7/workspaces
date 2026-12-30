@@ -1093,9 +1093,10 @@ func (s *Supervisor) finish(files runner.Files, run *runner.Run, exit, message s
 }
 
 // recordedVerdict is the verdict the run already has: result.toml's with a
-// parent, else status.json's. "" when there is none.
+// parent or a loop, as runner.Files.Record stores it, else status.json's. ""
+// when there is none.
 func (s *Supervisor) recordedVerdict(files runner.Files, run *runner.Run) (string, error) {
-	if run.Parent == "" {
+	if run.Parent == "" && run.Loop == "" {
 		st, err := files.ReadStatus()
 		if errors.Is(err, fs.ErrNotExist) || (err == nil && st.Verdict == nil) {
 			return "", nil

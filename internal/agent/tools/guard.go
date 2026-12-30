@@ -60,6 +60,9 @@ func resolveExisting(p string) (string, error) {
 	}
 }
 
+// errWSRefused is CheckCommand's refusal of a ws command.
+var errWSRefused = errors.New(`command refused: ws may only run "ws machine result", "ws machine progress set|step|show", "ws machine artifact" or "ws machine wiki"`)
+
 // CheckCommand refuses: a word "ws" not followed by an allowed ws command;
 // "claude"; "sudo"; "git push" with -f/--force/--force-with-lease to a ref
 // other than branch; "git push" to main or master. Words: strings.Fields
@@ -97,7 +100,7 @@ func checkWS(words []string) error {
 			continue
 		}
 		if !isAllowedWS(words[i+1:]) {
-			return errors.New(`command refused: ws may only run "ws machine result", "ws machine progress set|step|show", "ws machine artifact" or "ws machine wiki"`)
+			return errWSRefused
 		}
 	}
 	return nil

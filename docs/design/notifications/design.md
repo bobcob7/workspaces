@@ -654,6 +654,7 @@ The service sets `allow`. `allow_refused` is the first reason that applies:
 | `no_reviewer` | The reason starts with "Auto mode could not evaluate" or contains "Classifier unavailable" |
 | `blocked_again` | The last approval in this workspace was for the same command, or one for it may have been typed |
 | `maybe_sent` | Shown on the item itself once its approval may have been typed |
+| `unreadable_record` | `ws` can't read the workspace's session record, so how its agent runs is unknown. A spent item stays `maybe_sent`; one whose approval waits keeps its delivery, with `allow` false |
 
 Two reports with the same `tool_use_id` are one item. At most 20 blocked items
 per workspace are open; an older one is closed as `read`.

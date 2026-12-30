@@ -285,8 +285,8 @@ func testLoopRunner(t *testing.T) {
 	assert.Equal(t, "done", statusExit(env.readStatus(t, started.Workspace)))
 	history := runWS(t, env, "loop", "history", "--json", "loop-runner")
 	assert.Contains(t, history.Stdout, started.Session)
-	_, err := os.Stat(filepath.Join(env.runnerDir(started.Workspace), "report.md"))
-	require.NoError(t, err, "a run without a parent writes runner/report.md")
+	assert.FileExists(t, filepath.Join(env.configDir, "state", started.Workspace, "machine", started.Workspace, "report.md"), "a loop run's report is in the result store")
+	assert.NoFileExists(t, filepath.Join(env.runnerDir(started.Workspace), "report.md"))
 	assert.Contains(t, gitOut(t, env, repoIn(started.Path), "log", "--oneline", "-1"), "feat: add hello")
 }
 

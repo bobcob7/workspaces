@@ -18,10 +18,16 @@ const refusedText: Readonly<Record<string, string>> = {
   hidden_characters: "The command has hidden characters, so it can't be allowed from here.",
   no_reviewer: "Claude Code couldn't check this action, so it can't be allowed from here.",
   blocked_again: "It was blocked again after you allowed it.",
+  unreadable_record: "ws couldn't read this agent's session record, so it can't be allowed from here.",
 };
 
+const noTerminalText =
+  "This agent has no terminal, so the action can't be allowed from here. Send the agent a message to tell it what to do.";
+
 const refusal = (reason: string): string =>
-  `${refusedText[reason] ?? "It can't be allowed from here."} Open the session to decide there.`;
+  reason === "no_terminal"
+    ? noTerminalText
+    : `${refusedText[reason] ?? "It can't be allowed from here."} Open the session to decide there.`;
 
 const maybeSentText =
   "Your approval may already have reached Claude, so the command may have run. " +
@@ -74,7 +80,7 @@ const Waiting = ({ blocked }: { readonly blocked: FeedBlocked }): JSX.Element =>
 export const BlockedCard = ({ item }: { readonly item: FeedItem }): JSX.Element => {
   const dispatch = useAppDispatch();
   const store = useAppStore();
-  const openSession = useOpenSession(item.workspace);
+  const openSession = useOpenSession(item.workspace, item.runner);
   const newer = useAppSelector((s) => blockedSince(s.inbox.items, item));
   const { box, end, seen, check } = useSeenToEnd();
   const [sending, setSending] = useState(false);
@@ -171,9 +177,15 @@ export const BlockedCard = ({ item }: { readonly item: FeedItem }): JSX.Element 
               {blocked !== null && blocked.held_reason !== "" && <p className={styles.muted}>{plainText(blocked.held_reason)}</p>}
             </>
           )}
-          {item.open && blocked !== null && !blocked.allow && !unsure && (
+          {item.open && blocked !== null && !blocked.allow && delivery === "" && !unsure && !item.agentEnded && (
             <Alert severity="warning" role="presentation">
               {refusal(blocked.allow_refused)}
+            </Alert>
+          )}
+          {/* Nothing can act on it any more, so there is no advice to give. */}
+          {item.open && item.agentEnded && (
+            <Alert severity="info" role="presentation">
+              This agent has ended.
             </Alert>
           )}
           {item.open && blocked !== null && blocked.allow && newer && delivery === "" && (
@@ -199,9 +211,9 @@ export const BlockedCard = ({ item }: { readonly item: FeedItem }): JSX.Element 
               Allow this action
             </Button>
           )}
-          {openSession !== null && (
-            <Button variant="outlined" onClick={openSession}>
-              Open session
+          {openSession !== null && !(item.open && item.agentEnded) && (
+            <Button variant="outlined" onClick={openSession.open}>
+              {openSession.label}
             </Button>
           )}
           {/* Not while an approval is on its way: closing the item would drop it. */}

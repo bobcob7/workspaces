@@ -25,6 +25,8 @@ const (
 	refusedHidden       = "hidden_characters"
 	refusedNoReviewer   = "no_reviewer"
 	refusedBlockedAgain = "blocked_again"
+	refusedNoTerminal   = "no_terminal"
+	refusedUnreadable   = "unreadable_record"
 )
 
 const (
@@ -124,6 +126,23 @@ func commandHash(command string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// untypable is why nothing can be typed into the agent info describes, or "".
+func untypable(info *WorkspaceInfo) string {
+	switch {
+	case info.Unreadable:
+		return refusedUnreadable
+	case info.Runner != RunnerClaude:
+		return refusedNoTerminal
+	}
+	return ""
+}
+
+// stopsAllow is whether refused, from untypable, is what Allow of e answers. An
+// unreadable record leaves a spent item to say it is spent, as the feed does.
+func stopsAllow(refused string, e *mail.Entry, pending bool) bool {
+	return refused != "" && (pending || !isSpent(e))
+}
+
 // Allow takes the person's approval of the blocked action r.ID. It is typed by
 // the Typist; a second call while it waits does nothing.
 func (s *Service) Allow(ctx context.Context, c Identity, r mailapi.AllowRequest) (mailapi.Sent, error) {
@@ -142,6 +161,12 @@ func (s *Service) Allow(ctx context.Context, c Identity, r mailapi.AllowRequest)
 	if err != nil {
 		return mailapi.Sent{}, err
 	}
+	info, _ := tree.Describe(e.From.Workspace)
+	refused := untypable(&info)
+	refusal := mailapi.Errorf(mailapi.CodeUsage, "%s can't be allowed from here (%s): send the agent a message instead", e.ID, refused)
+	if refused == refusedNoTerminal {
+		return mailapi.Sent{}, refusal
+	}
 	defer s.lockRoot(root)()
 	if e, err = s.entryByID(ctx, root, e.ID); err != nil {
 		return mailapi.Sent{}, err
@@ -152,6 +177,9 @@ func (s *Service) Allow(ctx context.Context, c Identity, r mailapi.AllowRequest)
 		return mailapi.Sent{}, err
 	}
 	_, pending := s.changes.approvalOf(root, e.ID)
+	if stopsAllow(refused, &e, pending) {
+		return mailapi.Sent{}, refusal
+	}
 	data, err := allowable(&e, pending)
 	if err != nil {
 		return mailapi.Sent{}, err

@@ -3,6 +3,7 @@ package tools
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -119,6 +120,23 @@ func TestCheckCommand(t *testing.T) {
 				return
 			}
 			require.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+}
+
+func TestRunTool_refusedWSNamesTheOfferedTools(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cfg    Config
+		suffix string
+	}{
+		"ask and send_message":        {Config{Mailer: &mailerMock{}, Asks: true}, `"ws machine wiki"; to ask or tell someone, use the ask or send_message tool`},
+		"a loop run, which can't ask": {Config{Mailer: &mailerMock{}}, `"ws machine wiki"; to tell someone, use the send_message tool`},
+		"neither tool":                {Config{}, `"ws machine wiki"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := runCommand(t.Context(), &tc.cfg, runArgs{Command: "ws machine ask person hello"})
+			require.Error(t, err)
+			assert.True(t, strings.HasSuffix(err.Error(), tc.suffix), err.Error())
 		})
 	}
 }

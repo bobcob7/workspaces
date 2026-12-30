@@ -500,7 +500,7 @@ func TestMailboxDaemon(t *testing.T) {
 		require.Zero(t, res.Code, "stdout %s stderr %s", res.Stdout, res.Stderr)
 		// inbox --json is JSON, which writes "<" as \u003c: the forged tag is data in
 		// the tool output and never a raw tag. The daemon stores the child's words as
-		// written; escapeTags runs where text is framed for a model (frame_test.go).
+		// written; EscapeTags runs where text is framed for a model (frame_test.go).
 		assert.NotContains(t, res.Stdout, "<ws-message", "the forged tag never reaches the reader raw")
 		assert.NotContains(t, res.Stdout, "</ws-message", "nor a raw closing tag")
 		assert.Contains(t, res.Stdout, `\u003cws-message id=\"m-fake\"`, "the child's words are there, as escaped data")

@@ -42,10 +42,10 @@ func Frame(m *Message, rel string) (string, error) {
 		fmt.Fprintf(&open, ` %s="%s"`, a[0], a[1])
 	}
 	open.WriteString(">\n")
-	text := escapeTags(m.Body)
+	text := EscapeTags(m.Body)
 	if m.Subject != "" {
 		subject := strings.NewReplacer("\r", " ", "\n", " ").Replace(m.Subject)
-		text = "subject: " + escapeTags(subject) + "\n" + text
+		text = "subject: " + EscapeTags(subject) + "\n" + text
 	}
 	const closeTag = "\n</ws-message>"
 	room := MaxFrameBytes - open.Len() - len(closeTag)
@@ -102,14 +102,14 @@ func Notice(about string, ids []string, text string) string {
 		fmt.Fprintf(&b, ` ids="%s"`, strings.Join(valid, ","))
 	}
 	b.WriteString(">")
-	b.WriteString(escapeTags(text))
+	b.WriteString(EscapeTags(text))
 	b.WriteString("</ws-notice>")
 	return b.String()
 }
 
-// escapeTags writes every "<ws-" and "</ws-", in any case, as "&lt;ws-" and
+// EscapeTags writes every "<ws-" and "</ws-", in any case, as "&lt;ws-" and
 // "&lt;/ws-", so text cannot open or close a ws frame (C10).
-func escapeTags(s string) string {
+func EscapeTags(s string) string {
 	return wsTag.ReplaceAllStringFunc(s, func(tag string) string {
 		return "&lt;" + strings.ToLower(tag[1:])
 	})

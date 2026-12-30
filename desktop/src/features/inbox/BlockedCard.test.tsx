@@ -140,6 +140,7 @@ describe("BlockedCard", () => {
     ["too_long", "The command is too long to show whole, so it can't be allowed from here. Open the session to decide there."],
     ["hidden_characters", "The command has hidden characters, so it can't be allowed from here. Open the session to decide there."],
     ["no_reviewer", "Claude Code couldn't check this action, so it can't be allowed from here. Open the session to decide there."],
+    ["unreadable_record", "ws couldn't read this agent's session record, so it can't be allowed from here. Open the session to decide there."],
     ["something_new", "It can't be allowed from here. Open the session to decide there."],
   ])("says why %s can't be allowed, and offers no button", (reason, text) => {
     show(item({}, { allow: false, allow_refused: reason }));
@@ -152,6 +153,12 @@ describe("BlockedCard", () => {
     expect(screen.getByText("Not delivered yet")).toBeInTheDocument();
     expect(screen.getByText("Claude is showing a dialog.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Allow this action" })).not.toBeInTheDocument();
+  });
+
+  it("gives no refusal for an approval that waits while it can't be offered", () => {
+    show(item({}, { allow: false, delivery: "waiting" }));
+    expect(screen.getByText("Not typed yet")).toBeInTheDocument();
+    expect(screen.queryByText(/can't be allowed from here/)).not.toBeInTheDocument();
   });
 
   const unsure: Partial<FeedBlocked> = {

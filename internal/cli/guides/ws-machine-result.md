@@ -50,6 +50,9 @@ record `BLOCKED` to ask a person for help: `--file` is required and holds
 the question. Its outcome is `blocked`. Only a later `ws machine result`
 clears it. The question (its first 32 KiB) is also listed in the person's
 feed; a daemon that isn't running is started, and if it can't be, that is only a warning. Anywhere else `BLOCKED` is `result_invalid`.
+This holds for both runners. A `ws` runner's loop run can also call
+`record_result` with `BLOCKED`, the question as the report; that way never
+starts a daemon, and gives up after 1 minute without one.
 
 ## Flags
 

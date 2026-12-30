@@ -60,6 +60,8 @@ type FeedItem struct {
 	ID            string         `json:"id"`
 	Workspace     string         `json:"workspace"`
 	WorkspaceName string         `json:"workspace_name"`
+	Runner        string         `json:"runner"`      // "claude", "claude-headless" or "ws"
+	AgentEnded    bool           `json:"agent_ended"` // it has exited and can't be started again
 	ParentName    string         `json:"parent_name"` // of the workspace's parent, for via child
 	Loop          string         `json:"loop"`        // the loop's name, for loop_blocked
 	Type          string         `json:"type"`

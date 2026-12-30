@@ -8,8 +8,10 @@ Lists what the person is told or asked: open questions and approval
 requests, messages from agents, loop runs that are blocked, actions Claude
 Code denied (`blocked_action`) and folders `ws` couldn't record trust for
 (`untrusted`). A
-denial is reported by a hook `ws` adds to its background Claude sessions on
-this machine, so a `claude-headless` or `ws` runner agent's isn't listed. An
+denial is reported by a hook `ws` adds to its Claude sessions on this machine.
+A `claude-headless` agent's `blocked_action` is listed when the auto mode
+classifier denied it; a denial by another policy isn't, and a `ws` runner
+agent has no such item. An
 `untrusted` item appears when `ws` can't record trust for a session's folder,
 and closes when it next can. It is made only when the daemon is running, and not for a
 start made from an agent's session, so a feed without one doesn't mean that
@@ -30,7 +32,7 @@ does that.
 
 ```json
 {"version":"5f2c…","items":[{"id":"m-01JFA3C7XK3M9V0T8R4Q6W2B1D","workspace":"fix-login-d8efb24f",
-  "workspace_name":"Fix login","parent_name":"","loop":"","type":"question","via":"person","title":"Merge now?","body":"Merge now?",
+  "workspace_name":"Fix login","runner":"claude","agent_ended":false,"parent_name":"","loop":"","type":"question","via":"person","title":"Merge now?","body":"Merge now?",
   "truncated":false,"options":["Yes","Wait"],"quiet":false,"open":true,"closed":null,
   "created_at":"2026-12-08T10:05:00Z","closed_at":null,"answer":null,"blocked":null,"untrusted":null}],
  "warnings":[]}
@@ -43,6 +45,23 @@ nobody answered for 10 minutes. `version` is the feed's version: pass it as
 asking child's parent, for `via` `child`; `loop` is the loop's name, for
 `loop_blocked`; both are empty otherwise. A held answer says why in
 `answer.held_reason`.
+
+`runner` says how the item's agent runs: `claude`, `claude-headless` or `ws`.
+`agent_ended` is true when it has exited and can't be started again; it is never
+true for `claude`, which `ws` can resume. An exit writes no mail, so it can show
+up to 25 seconds late. An open question of an ended agent stays open until you
+mark it read (`ws message read`), which closes it as `read`; an ended child's
+open question isn't listed. `answer.delivery` `read` means the answer is in the
+agent's input, for `claude-headless` and `ws`; for `claude`, `notified` means it
+was told of it.
+
+A `blocked_action` of an agent that isn't `claude` can't be allowed:
+`blocked.allow` is false and `blocked.allow_refused` is `no_terminal`, as it has
+no terminal to type into. Send the agent a message instead. One whose session
+record `ws` can't read is `unreadable_record`: it shows as `claude`, but `ws`
+can't tell how it runs, so it isn't typed into. Meanwhile one that may have been
+typed is still `maybe_sent`, and one whose approval waits keeps its `delivery`
+and `held_reason`, with `allow` false and an empty `allow_refused`.
 
 The `body` of a `blocked_action` item is empty: the command is
 `blocked.command`, which is never cut.

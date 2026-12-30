@@ -10,7 +10,7 @@ import { List, ListRow } from "../../ui/List";
 import { ListSkeleton } from "../../ui/ListSkeleton";
 import { StatusDot, type DotStatus } from "../../ui/StatusDot";
 import { useNow } from "../../ui/useNow";
-import { fetchFeed, itemOpened, maybeSent } from "./inboxSlice";
+import { fetchFeed, itemOpened, maybeSent, neverSeen } from "./inboxSlice";
 import { plainText } from "./agentText";
 import { askerName } from "./asker";
 import styles from "./Inbox.module.css";
@@ -57,6 +57,9 @@ const pending = (item: FeedItem): string | null => {
       return "Not delivered yet";
     }
     return blocked?.delivery === "waiting" ? "Not typed yet" : null;
+  }
+  if (neverSeen(item.agentEnded, answer?.delivery)) {
+    return "Agent ended";
   }
   if (answer?.delivery === "held") {
     return "Not delivered yet";

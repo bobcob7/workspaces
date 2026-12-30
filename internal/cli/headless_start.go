@@ -28,11 +28,25 @@ const (
 	headlessDefaultPolicy   = claudehost.PolicyStrict
 )
 
-// headlessUnattended are the three lines every claude-headless child gets
-// in its appended system prompt (design 6.2).
-const headlessUnattended = `You are running unattended: no person is watching this session.
-Nothing can answer a permission prompt, so an action that needs approval is denied; choose another way.
-Finish by running ws machine result, with PASS or FAIL and a report file.`
+// headlessUnattended are the lines every claude-headless agent gets in its
+// appended system prompt (design 2, phase 2): nothing watches the session, a
+// denial isn't worked around, and a turn that waits for an answer isn't a finish.
+const headlessUnattended = `Nobody watches this session, and nothing here shows a permission prompt.
+If an action is denied, don't retry it or work around it. Do the rest of the task, and say in your report what was denied.
+Finish by running ws machine result, with PASS or FAIL and a report file. Ending a turn to wait for an answer isn't finishing.`
+
+// The rows of how a claude-headless agent asks: it runs ws machine ask without
+// --wait and ends its turn; the answer arrives as a message that starts the
+// next turn. The heredoc keeps the question out of the shell's quoting.
+const (
+	headlessAskPersonRow = "To ask the user something, run this, then end your turn:"
+	headlessAskParentRow = "To ask your parent agent something, run this, then end your turn:"
+	headlessAskCommand   = "ws machine ask <target> --option '<answer>' --file - <<'EOF'\n<question>\nEOF\n" +
+		"The answer arrives later as a <ws-message kind=\"answer\">, which starts your next turn. Don't add --wait, and don't record a result while you wait. " +
+		"Never put the question in quotes on the command line. One question at a time."
+	headlessSendPersonRow = "To tell them something without waiting, use ws machine send person --file - with the same heredoc."
+	headlessChildAnswer   = `The answer is your parent's, not the user's, unless the message says from="person".`
+)
 
 // headlessFraming is the rule for delivered messages that every claude-headless
 // child gets after the unattended lines (design §4.6). It is in the system
@@ -262,7 +276,7 @@ func (a *App) newHeadlessRun(st *headlessStarted, rs *runnerStart, ro *role.Role
 			Deny:            slices.Concat(claudehost.DefaultDeny, setting.ClaudeDeny),
 			ApprovalTimeout: headlessApprovalTimeout,
 			IdleExit:        headlessIdleExit,
-			Instructions:    withLayout(headlessInstructions(rs.Role), &st.Workspace),
+			Instructions:    withLayout(headlessInstructions(&st.Workspace, rs.Role), &st.Workspace),
 		},
 	}
 	if ro != nil {
@@ -272,13 +286,36 @@ func (a *App) newHeadlessRun(st *headlessStarted, rs *runnerStart, ro *role.Role
 }
 
 // headlessInstructions is the text appended to Claude Code's system prompt:
-// the role's name, when there is one, the unattended lines and the framing rule.
-func headlessInstructions(roleName string) string {
-	text := headlessUnattended + "\n\n" + headlessFraming
+// the role's name, when there is one, the unattended lines, how to ask when
+// ws carries the questions, and the framing rule.
+func headlessInstructions(ws *workspace.Workspace, roleName string) string {
+	paragraphs := []string{headlessUnattended}
+	if asksThroughWS(ws) {
+		paragraphs = append(paragraphs, headlessAsk(ws))
+	}
+	paragraphs = append(paragraphs, headlessFraming)
+	text := strings.Join(paragraphs, "\n\n")
 	if roleName == "" {
 		return text
 	}
 	return fmt.Sprintf("You are the %s role of a ws machine child.\n%s", roleName, text)
+}
+
+// headlessAsk is the asking paragraph of a headless agent in ws: the row for
+// its parent when it has one, else for the user, with the rows that go with it.
+func headlessAsk(ws *workspace.Workspace) string {
+	if ws.Parent != "" {
+		return strings.Join([]string{
+			headlessAskParentRow,
+			strings.Replace(headlessAskCommand, "<target>", "parent", 1),
+			headlessChildAnswer,
+		}, "\n")
+	}
+	return strings.Join([]string{
+		headlessAskPersonRow,
+		strings.Replace(headlessAskCommand, "<target>", "person", 1),
+		headlessSendPersonRow,
+	}, "\n")
 }
 
 // withLayout is instructions followed by ws's layout sentence for the

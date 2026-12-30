@@ -4,7 +4,9 @@
 package runner
 
 import (
+	"context"
 	"github.com/bobcob7/workspaces/internal/machine"
+	"github.com/bobcob7/workspaces/internal/mail"
 	"sync"
 	"time"
 )
@@ -300,5 +302,319 @@ func (mock *resultStoreMock) WriteResultCalls() []struct {
 	mock.lockWriteResult.RLock()
 	calls = mock.calls.WriteResult
 	mock.lockWriteResult.RUnlock()
+	return calls
+}
+
+// Ensure, that mailClientMock does implement mailClient.
+// If this is not the case, regenerate this file with moq.
+var _ mailClient = &mailClientMock{}
+
+// mailClientMock is a mock implementation of mailClient.
+//
+//	func TestSomethingThatUsesmailClient(t *testing.T) {
+//
+//		// make and configure a mocked mailClient
+//		mockedmailClient := &mailClientMock{
+//			AskFunc: func(ctx context.Context, to string, question string, key string, options []string) (bool, error) {
+//				panic("mock out the Ask method")
+//			},
+//			DeliveredFunc: func(ctx context.Context, id string) error {
+//				panic("mock out the Delivered method")
+//			},
+//			InboxFunc: func(ctx context.Context, afterSeq int64, wait time.Duration) ([]mail.Entry, error) {
+//				panic("mock out the Inbox method")
+//			},
+//			ReportBlockedFunc: func(ctx context.Context, loop string, question string) error {
+//				panic("mock out the ReportBlocked method")
+//			},
+//			SendFunc: func(ctx context.Context, to string, text string, key string) error {
+//				panic("mock out the Send method")
+//			},
+//		}
+//
+//		// use mockedmailClient in code that requires mailClient
+//		// and then make assertions.
+//
+//	}
+type mailClientMock struct {
+	// AskFunc mocks the Ask method.
+	AskFunc func(ctx context.Context, to string, question string, key string, options []string) (bool, error)
+
+	// DeliveredFunc mocks the Delivered method.
+	DeliveredFunc func(ctx context.Context, id string) error
+
+	// InboxFunc mocks the Inbox method.
+	InboxFunc func(ctx context.Context, afterSeq int64, wait time.Duration) ([]mail.Entry, error)
+
+	// ReportBlockedFunc mocks the ReportBlocked method.
+	ReportBlockedFunc func(ctx context.Context, loop string, question string) error
+
+	// SendFunc mocks the Send method.
+	SendFunc func(ctx context.Context, to string, text string, key string) error
+
+	// calls tracks calls to the methods.
+	calls struct {
+		// Ask holds details about calls to the Ask method.
+		Ask []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// To is the to argument value.
+			To string
+			// Question is the question argument value.
+			Question string
+			// Key is the key argument value.
+			Key string
+			// Options is the options argument value.
+			Options []string
+		}
+		// Delivered holds details about calls to the Delivered method.
+		Delivered []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID string
+		}
+		// Inbox holds details about calls to the Inbox method.
+		Inbox []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// AfterSeq is the afterSeq argument value.
+			AfterSeq int64
+			// Wait is the wait argument value.
+			Wait time.Duration
+		}
+		// ReportBlocked holds details about calls to the ReportBlocked method.
+		ReportBlocked []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Loop is the loop argument value.
+			Loop string
+			// Question is the question argument value.
+			Question string
+		}
+		// Send holds details about calls to the Send method.
+		Send []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// To is the to argument value.
+			To string
+			// Text is the text argument value.
+			Text string
+			// Key is the key argument value.
+			Key string
+		}
+	}
+	lockAsk           sync.RWMutex
+	lockDelivered     sync.RWMutex
+	lockInbox         sync.RWMutex
+	lockReportBlocked sync.RWMutex
+	lockSend          sync.RWMutex
+}
+
+// Ask calls AskFunc.
+func (mock *mailClientMock) Ask(ctx context.Context, to string, question string, key string, options []string) (bool, error) {
+	if mock.AskFunc == nil {
+		panic("mailClientMock.AskFunc: method is nil but mailClient.Ask was just called")
+	}
+	callInfo := struct {
+		Ctx      context.Context
+		To       string
+		Question string
+		Key      string
+		Options  []string
+	}{
+		Ctx:      ctx,
+		To:       to,
+		Question: question,
+		Key:      key,
+		Options:  options,
+	}
+	mock.lockAsk.Lock()
+	mock.calls.Ask = append(mock.calls.Ask, callInfo)
+	mock.lockAsk.Unlock()
+	return mock.AskFunc(ctx, to, question, key, options)
+}
+
+// AskCalls gets all the calls that were made to Ask.
+// Check the length with:
+//
+//	len(mockedmailClient.AskCalls())
+func (mock *mailClientMock) AskCalls() []struct {
+	Ctx      context.Context
+	To       string
+	Question string
+	Key      string
+	Options  []string
+} {
+	var calls []struct {
+		Ctx      context.Context
+		To       string
+		Question string
+		Key      string
+		Options  []string
+	}
+	mock.lockAsk.RLock()
+	calls = mock.calls.Ask
+	mock.lockAsk.RUnlock()
+	return calls
+}
+
+// Delivered calls DeliveredFunc.
+func (mock *mailClientMock) Delivered(ctx context.Context, id string) error {
+	if mock.DeliveredFunc == nil {
+		panic("mailClientMock.DeliveredFunc: method is nil but mailClient.Delivered was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		ID  string
+	}{
+		Ctx: ctx,
+		ID:  id,
+	}
+	mock.lockDelivered.Lock()
+	mock.calls.Delivered = append(mock.calls.Delivered, callInfo)
+	mock.lockDelivered.Unlock()
+	return mock.DeliveredFunc(ctx, id)
+}
+
+// DeliveredCalls gets all the calls that were made to Delivered.
+// Check the length with:
+//
+//	len(mockedmailClient.DeliveredCalls())
+func (mock *mailClientMock) DeliveredCalls() []struct {
+	Ctx context.Context
+	ID  string
+} {
+	var calls []struct {
+		Ctx context.Context
+		ID  string
+	}
+	mock.lockDelivered.RLock()
+	calls = mock.calls.Delivered
+	mock.lockDelivered.RUnlock()
+	return calls
+}
+
+// Inbox calls InboxFunc.
+func (mock *mailClientMock) Inbox(ctx context.Context, afterSeq int64, wait time.Duration) ([]mail.Entry, error) {
+	if mock.InboxFunc == nil {
+		panic("mailClientMock.InboxFunc: method is nil but mailClient.Inbox was just called")
+	}
+	callInfo := struct {
+		Ctx      context.Context
+		AfterSeq int64
+		Wait     time.Duration
+	}{
+		Ctx:      ctx,
+		AfterSeq: afterSeq,
+		Wait:     wait,
+	}
+	mock.lockInbox.Lock()
+	mock.calls.Inbox = append(mock.calls.Inbox, callInfo)
+	mock.lockInbox.Unlock()
+	return mock.InboxFunc(ctx, afterSeq, wait)
+}
+
+// InboxCalls gets all the calls that were made to Inbox.
+// Check the length with:
+//
+//	len(mockedmailClient.InboxCalls())
+func (mock *mailClientMock) InboxCalls() []struct {
+	Ctx      context.Context
+	AfterSeq int64
+	Wait     time.Duration
+} {
+	var calls []struct {
+		Ctx      context.Context
+		AfterSeq int64
+		Wait     time.Duration
+	}
+	mock.lockInbox.RLock()
+	calls = mock.calls.Inbox
+	mock.lockInbox.RUnlock()
+	return calls
+}
+
+// ReportBlocked calls ReportBlockedFunc.
+func (mock *mailClientMock) ReportBlocked(ctx context.Context, loop string, question string) error {
+	if mock.ReportBlockedFunc == nil {
+		panic("mailClientMock.ReportBlockedFunc: method is nil but mailClient.ReportBlocked was just called")
+	}
+	callInfo := struct {
+		Ctx      context.Context
+		Loop     string
+		Question string
+	}{
+		Ctx:      ctx,
+		Loop:     loop,
+		Question: question,
+	}
+	mock.lockReportBlocked.Lock()
+	mock.calls.ReportBlocked = append(mock.calls.ReportBlocked, callInfo)
+	mock.lockReportBlocked.Unlock()
+	return mock.ReportBlockedFunc(ctx, loop, question)
+}
+
+// ReportBlockedCalls gets all the calls that were made to ReportBlocked.
+// Check the length with:
+//
+//	len(mockedmailClient.ReportBlockedCalls())
+func (mock *mailClientMock) ReportBlockedCalls() []struct {
+	Ctx      context.Context
+	Loop     string
+	Question string
+} {
+	var calls []struct {
+		Ctx      context.Context
+		Loop     string
+		Question string
+	}
+	mock.lockReportBlocked.RLock()
+	calls = mock.calls.ReportBlocked
+	mock.lockReportBlocked.RUnlock()
+	return calls
+}
+
+// Send calls SendFunc.
+func (mock *mailClientMock) Send(ctx context.Context, to string, text string, key string) error {
+	if mock.SendFunc == nil {
+		panic("mailClientMock.SendFunc: method is nil but mailClient.Send was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		To   string
+		Text string
+		Key  string
+	}{
+		Ctx:  ctx,
+		To:   to,
+		Text: text,
+		Key:  key,
+	}
+	mock.lockSend.Lock()
+	mock.calls.Send = append(mock.calls.Send, callInfo)
+	mock.lockSend.Unlock()
+	return mock.SendFunc(ctx, to, text, key)
+}
+
+// SendCalls gets all the calls that were made to Send.
+// Check the length with:
+//
+//	len(mockedmailClient.SendCalls())
+func (mock *mailClientMock) SendCalls() []struct {
+	Ctx  context.Context
+	To   string
+	Text string
+	Key  string
+} {
+	var calls []struct {
+		Ctx  context.Context
+		To   string
+		Text string
+		Key  string
+	}
+	mock.lockSend.RLock()
+	calls = mock.calls.Send
+	mock.lockSend.RUnlock()
 	return calls
 }

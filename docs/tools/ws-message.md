@@ -25,20 +25,28 @@ ws message allow <MESSAGE-ID> --sha256 <HASH> [--json]
   (`blocked_action`) and folders `ws` couldn't record trust for (`untrusted`, one
   open item per workspace, closed when `ws` next records it). A
   `blocked_action` item comes from the `PermissionDenied` hook `ws` adds to its
-  background Claude sessions on this machine
-  ([ws claude](ws-claude.md)). It is the desktop app's feed (`Mail.Feed`). With
+  Claude sessions on this machine ([ws claude](ws-claude.md)); a
+  `claude-headless` agent's is listed when the auto mode classifier denied it.
+  Each item has `runner` (`claude`, `claude-headless` or `ws`) and
+  `agent_ended` (it has exited and can't be started again; never for `claude`).
+  It is the desktop app's feed (`Mail.Feed`). With
   `--wait` it blocks up to 30s until the feed is no longer the `--version` you
   pass; its `version`
   is what to pass next time. A child's question nobody answered for 10 minutes
   is listed with `via` `child` and its parent's name in `parent_name`; a
-  blocked loop's name is in `loop`. A body and an answer's text are cut at
+  blocked loop's name is in `loop`. An ended child's open question isn't
+  listed. `answer.delivery` is `read` once the answer is in the input of a
+  `claude-headless` or `ws` agent, and `notified` once a `claude` agent is told
+  of it. A body and an answer's text are cut at
   4 KiB, and a very large feed is cut further (`ws llm message feed`).
 - `item` shows one item with its whole body, even a closed one that the feed
   no longer lists. A `blocked_action` item's `body` is empty: its command is
   `blocked.command`, printed with its hash and reason without `--json`. An id that never was an item, or whose workspace was
   removed, is `no_message`.
 - `read` marks feed items as read (`Mail.Receipt`), so they leave the open
-  feed. It closes a `message`, `loop_blocked`, `untrusted` or `blocked_action` item. Up to 100 ids; an
+  feed. It closes a `message`, `loop_blocked`, `untrusted` or `blocked_action` item,
+  and a `question` asked of you whose agent has ended; a live agent's question
+  stays open. Up to 100 ids; an
   unknown id, or a child's question (`not_in_tree`), marks nothing.
 
 - `allow` approves a `blocked_action` item (`Mail.Allow`), so the agent runs
@@ -48,7 +56,10 @@ ws message allow <MESSAGE-ID> --sha256 <HASH> [--json]
   One that may have reached Claude is never offered or typed again
   (`maybe_sent`). It is refused for an item that can't be allowed
   (`blocked.allow_refused`: `not_bash`, `subagent`, `too_long`,
-  `hidden_characters`, `no_reviewer`, `blocked_again`, `maybe_sent`), that is
+  `hidden_characters`, `no_reviewer`, `blocked_again`, `maybe_sent`,
+  `no_terminal` for an agent that isn't `claude`, and `unreadable_record` when
+  `ws` can't read the workspace's session record, so how its agent runs is
+  unknown), that is
   closed, or that another blocked action of the workspace followed.
 - `send` stores the message from `person`, so the agent reads it as the
   person's. The default kind is `instruction`. `--kind question` asks the

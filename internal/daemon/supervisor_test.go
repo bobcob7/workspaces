@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bobcob7/workspaces/internal/config"
+	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/runner"
 	"github.com/bobcob7/workspaces/internal/session"
 )
@@ -795,6 +796,37 @@ func TestSupervisor_Watch(t *testing.T) {
 		assert.Equal(t, "FAIL", *st.Verdict)
 		assert.FileExists(t, filepath.Join(f.files.Dir, "usage.json"))
 		assert.FileExists(t, filepath.Join(f.files.Dir, "report.md"))
+	})
+	t.Run("a crashed loop run keeps the verdict it recorded in the result store", func(t *testing.T) {
+		f := newSessionFixture(t)
+		run, err := f.files.ReadRun()
+		require.NoError(t, err)
+		run.Loop = "nightly"
+		require.NoError(t, f.files.WriteRun(&run))
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		store := &RunnerRecordsMock{
+			LineageFunc: func(string) (string, []string, error) { return "ws-1", nil, nil },
+			ReadFunc: func(string, string) (machine.Record, error) {
+				return machine.Record{Result: &machine.Result{Verdict: "BLOCKED"}}, nil
+			},
+			DirFunc:         func(string, string) string { return t.TempDir() },
+			WriteResultFunc: func(string, string, *machine.Result, []byte) error { return nil },
+		}
+		sup := f.supervisor(f.starter(), func(c *SupervisorConfig) {
+			c.Store = store
+			c.Backoff = []time.Duration{}
+		})
+		require.NoError(t, sup.Reconcile(t.Context()))
+		delete(f.procs.alive, 7)
+		sup.poll(t.Context())
+		require.True(t, sup.Idle())
+		assert.Empty(t, store.WriteResultCalls(), "the recorded verdict was overwritten")
+		st := f.readStatus()
+		require.NotNil(t, st.Exit)
+		assert.Equal(t, "crashed", *st.Exit)
+		require.NotNil(t, st.Verdict)
+		assert.Equal(t, "BLOCKED", *st.Verdict)
 	})
 	t.Run("a resume that fails waits a full backoff before the next attempt", func(t *testing.T) {
 		f := newSessionFixture(t)

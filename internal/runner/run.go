@@ -49,6 +49,7 @@ type Run struct {
 	// Kind is "" for the ws runner, or KindClaudeHeadless.
 	Kind   string     `toml:"kind,omitempty"`
 	Claude *ClaudeRun `toml:"claude,omitempty"`
+	Loop   string     `toml:"loop,omitempty"` // the loop this is a run of
 }
 
 // KindClaudeHeadless is Run.Kind of a run hosted by a headless claude.

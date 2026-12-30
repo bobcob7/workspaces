@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -25,7 +26,7 @@ type fakeMail struct {
 	receipts   []string
 }
 
-func (f *fakeMail) Inbox(_ context.Context, afterSeq int64) ([]mail.Entry, error) {
+func (f *fakeMail) Inbox(_ context.Context, afterSeq int64, _ time.Duration) ([]mail.Entry, error) {
 	f.inboxCalls = append(f.inboxCalls, afterSeq)
 	if f.inboxErr != nil {
 		return nil, f.inboxErr
@@ -47,6 +48,14 @@ func (f *fakeMail) Delivered(_ context.Context, id string) error {
 	f.receipts = append(f.receipts, id)
 	return f.receiptErr
 }
+
+func (*fakeMail) Ask(context.Context, string, string, string, []string) (bool, error) {
+	return true, nil
+}
+
+func (*fakeMail) Send(context.Context, string, string, string) error { return nil }
+
+func (*fakeMail) ReportBlocked(context.Context, string, string) error { return nil }
 
 // add queues a message to ws-1 from from and returns it.
 func (f *fakeMail) add(from mail.Party, kind mail.Kind, body string) mail.Entry {
@@ -130,7 +139,7 @@ func TestSession_inboxCursor(t *testing.T) {
 // its kind or state: a daemon that cannot be trusted to filter.
 type listsAll struct{ *fakeMail }
 
-func (l *listsAll) Inbox(_ context.Context, afterSeq int64) ([]mail.Entry, error) {
+func (l *listsAll) Inbox(_ context.Context, afterSeq int64, _ time.Duration) ([]mail.Entry, error) {
 	var out []mail.Entry
 	for i := range l.entries {
 		if l.entries[i].Seq > afterSeq {
