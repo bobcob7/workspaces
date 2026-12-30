@@ -292,7 +292,7 @@ func TestServiceReply_approves(t *testing.T) {
 			before := len(f.mem.appends)
 			_, err := f.svc.Reply(t.Context(), c.by, mailapi.ReplyRequest{Workspace: c.workspace, ID: q.ID, Allow: new(true)})
 			assertCode(t, err, mailapi.CodeUsage)
-			assert.ErrorContains(t, err, "deny", name)
+			require.ErrorContains(t, err, "deny", name)
 			assert.Len(t, f.mem.appends, before, "nothing is stored: %s", name)
 			assert.Empty(t, f.appr.ApproveCalls(), name)
 			_, err = f.svc.Reply(t.Context(), c.by, mailapi.ReplyRequest{Workspace: c.workspace, ID: q.ID, Allow: new(false)})
