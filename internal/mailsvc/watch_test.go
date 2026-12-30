@@ -109,7 +109,7 @@ func TestServiceWatch(t *testing.T) {
 			if !appended {
 				appended = true
 				note = f.mem.add(mail.Message{Kind: mail.KindNote, From: agentParty("kid"), To: agentParty("boss")}, mail.StateQueued) //nolint:contextcheck // the fake's add takes no context.
-				dec = f.mem.add(decisionOn(&req, mail.Party{Kind: mail.PartyPerson}), mail.StateQueued) //nolint:contextcheck // as above.
+				dec = f.mem.add(decisionOn(&req, mail.Party{Kind: mail.PartyPerson}), mail.StateQueued)                                //nolint:contextcheck // as above.
 			}
 			return got, err
 		}
