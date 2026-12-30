@@ -334,3 +334,35 @@ describe("watchMail", () => {
     expect(store.getState().mail.watch["local/a"]).toBeUndefined();
   });
 });
+
+describe("a request that was answered", () => {
+  const request = message({ id: "m-9", seq: 9, kind: "approval_request", state: "delivered" });
+  const answered = async (mailReply: () => Promise<typeof sent>) => {
+    const store = testStore({ api: fakeApi({ mailReply: vi.fn(mailReply), mailList: vi.fn(() => new Promise<MailMessage[]>(() => undefined)) }) });
+    store.dispatch(mailBatchApplied({ key: "local/child", messages: [request], nextSeq: 9 }));
+    store.dispatch(mailBatchApplied({ key: "local/parent", messages: [request, message({ id: "m-1" })], nextSeq: 9 }));
+    await store.dispatch(replyMail({ workspaceId: "parent", id: "m-9", text: "", allow: true }));
+    return store;
+  };
+  const states = (store: Awaited<ReturnType<typeof answered>>, key: string) =>
+    store.getState().mail.byWorkspace[key]?.messages.map((m) => [m.id, m.state]);
+
+  it("is marked answered in every list that holds it, and nothing else is", async () => {
+    const store = await answered(() => Promise.resolve(sent));
+    expect(states(store, "local/parent")).toEqual([["m-1", "queued"], ["m-9", "answered"]]);
+    expect(states(store, "local/child")).toEqual([["m-9", "answered"]]);
+  });
+
+  it("is marked so after already_answered too, and not after another failure", async () => {
+    const taken = await answered(() => Promise.reject({ code: "already_answered", message: "gone" }));
+    expect(states(taken, "local/child")).toEqual([["m-9", "answered"]]);
+    const failed = await answered(() => Promise.reject({ code: "daemon_unavailable", message: "no daemon" }));
+    expect(states(failed, "local/child")).toEqual([["m-9", "delivered"]]);
+  });
+
+  it("is not reopened by a copy read before the answer", async () => {
+    const store = await answered(() => Promise.resolve(sent));
+    store.dispatch(fetchMail.fulfilled({ key: "local/child", messages: [request] }, "late", { workspaceId: "child" }));
+    expect(states(store, "local/child")).toEqual([["m-9", "answered"]]);
+  });
+});

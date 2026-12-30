@@ -314,6 +314,27 @@ describe("ConversationView messages and approvals", () => {
     expect(api.mailReply).toHaveBeenCalledWith("m-9", "", true);
   });
 
+  // The parent's list holds its child's request and never the decision, which goes from the person to the child.
+  it.each([
+    ["Allow", () => Promise.resolve({ id: "m-10", seq: 10, thread: "m-9", kind: "decision", state: "queued", duplicate: false })],
+    ["Deny", () => Promise.resolve({ id: "m-10", seq: 10, thread: "m-9", kind: "decision", state: "queued", duplicate: false })],
+    ["Allow", () => Promise.reject({ code: "already_answered", message: "decided already" })],
+  ])("removes the parent's card after %s, though the list still holds the request", async (button, answer) => {
+    const request = { ...approval, from: { kind: "agent", workspace: "child", environment: "" }, to: { kind: "agent", workspace: "w1", environment: "" } };
+    const api = renderRunner([], [request]);
+    vi.mocked(api.mailReply).mockImplementation(answer);
+    await userEvent.click(await screen.findByRole("button", { name: button }));
+    await vi.waitFor(() => expect(screen.queryByRole("group", { name: "Approval requested" })).not.toBeInTheDocument());
+  });
+
+  it("keeps the card when the decision could not be sent", async () => {
+    const api = renderRunner([], [approval]);
+    vi.mocked(api.mailReply).mockRejectedValue({ code: "daemon_unavailable", message: "no daemon" });
+    await userEvent.click(await screen.findByRole("button", { name: "Allow" }));
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Allow" })).toBeEnabled());
+    expect(screen.getByRole("group", { name: "Approval requested" })).toBeInTheDocument();
+  });
+
   it("denies an approval", async () => {
     const api = renderRunner([], [approval]);
     await userEvent.click(await screen.findByRole("button", { name: "Deny" }));

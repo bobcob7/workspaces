@@ -1,4 +1,4 @@
-import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
+import { createAction, createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { toAppError, type MailBatch, type MailMessage, type MailSent } from "../../api";
 import { createAppThunk } from "../../thunk";
 import { noticeShown } from "../ui/uiSlice";
@@ -93,22 +93,33 @@ export const replyMail = createAppThunk<MailSent, MailReply>(
   async ({ workspaceId, environment = localEnvironment, id, text, allow }, { dispatch, extra, rejectWithValue }) => {
     try {
       const sent = await extra.api.mailReply(id, text, allow);
+      // The answer may not come back in this list: a child's request on its parent's tab is one.
+      dispatch(mailAnswered(id));
       void dispatch(fetchMail({ workspaceId, environment }));
       return sent;
     } catch (err: unknown) {
       const error = toAppError(err);
+      if (error.code === "already_answered") {
+        dispatch(mailAnswered(id));
+      }
       dispatch(noticeShown({ severity: "error", message: error.message }));
       return rejectWithValue(error);
     }
   },
 );
 
-/** Merges messages into a list by id: a message is replaced only by a copy with a higher or equal seq; ordered by seq. */
+/** The answer to a message was taken, so it waits no longer. */
+const mailAnswered = createAction<string>("mail/answered");
+
+/**
+ * Merges messages into a list by id: a message is replaced only by a copy with a higher or equal seq; ordered by seq.
+ * An answered message stays answered: a state change keeps the seq, so a copy read before the answer looks as new.
+ */
 const mergeMessages = (known: readonly MailMessage[], incoming: readonly MailMessage[]): MailMessage[] => {
   const merged = new Map(known.map((message) => [message.id, message]));
   for (const message of incoming) {
     const have = merged.get(message.id);
-    if (have === undefined || message.seq >= have.seq) {
+    if (have === undefined || (message.seq >= have.seq && have.state !== "answered")) {
       merged.set(message.id, message);
     }
   }
@@ -211,6 +222,14 @@ const mailSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
+      .addCase(mailAnswered, (state, action) => {
+        for (const mail of Object.values(state.byWorkspace)) {
+          const message = mail.messages.find((m) => m.id === action.payload);
+          if (message !== undefined) {
+            Object.assign(message, { state: "answered" });
+          }
+        }
+      })
       .addCase(fetchMail.pending, (state, action) => {
         const key = mailKey(action.meta.arg.workspaceId, action.meta.arg.environment);
         const current = state.byWorkspace[key];
