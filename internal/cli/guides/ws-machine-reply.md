@@ -16,7 +16,8 @@ question's thread.
   (`input_truncated` in its data) can only be denied: an allow is `usage`.
   Ask the child to make a smaller call.
 - A question can be answered once. A second reply is `already_answered`.
-  The person may have answered a child's question after 10 minutes.
+  The person may have answered a child's question after 10 minutes, or decided
+  a child's approval request to you at any time.
 
 Send text that quotes anything you didn't write on stdin, with `--file -` and a
 quoted heredoc, `<<'EOF'`: inside double quotes the shell runs backticks and
