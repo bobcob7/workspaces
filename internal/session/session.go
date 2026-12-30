@@ -175,5 +175,8 @@ var (
 	ErrNoApproval = errors.New("no approval is pending with that id")
 	// ErrNotApprover is a decision from someone the session does not take it from.
 	ErrNotApprover = errors.New("not the approver of this session")
-	ErrUnsupported = errors.New("the provider doesn't support this")
+	// ErrInputNotShown is an allow of a tool call whose input was cut where it
+	// was shown: only a deny is taken.
+	ErrInputNotShown = errors.New("the tool input is too long to show whole, so it can only be denied")
+	ErrUnsupported   = errors.New("the provider doesn't support this")
 )

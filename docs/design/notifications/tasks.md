@@ -888,13 +888,15 @@ func (s *Service) Report(ctx context.Context, c Identity, r mailapi.ReportReques
   `note`, and builds `data` itself.
 - `loop_blocked` only from a workspace that `Tree.LoopRun` confirms.
 - `runMachineResult` calls it after a `BLOCKED` result is stored. The report text
-  is cut to 32 KiB. If the daemon can't be reached, it is a warning and the exit
-  status doesn't change.
+  is cut to 32 KiB. A daemon that is down is started; if it can't be reached,
+  it is a warning and the exit status doesn't change.
 
 **Accept when**
 
-- `BLOCKED` gives one item, with the loop's name; recording it again replaces
-  nothing and adds none (idempotency key `loop_blocked:<workspace>`).
+- `BLOCKED` gives one item, with the loop's name; recording the
+  same question again while the item is open adds none, and a new question, or
+  one asked again after it was read, is a new item. A new item closes the run's
+  earlier open ones.
 - `PASS` and `FAIL` give none.
 
 **Verify:** V-mail, V-daemon, V-cli, V-lint.

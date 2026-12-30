@@ -120,7 +120,7 @@ func isDuration(s string) bool {
 // daemon again after each call that times out. A daemon that goes away is
 // started again and tried every waitRetryEvery for up to waitDaemonLimit; the
 // question stays stored either way.
-func (a *App) waitClosed(ctx context.Context, caller mailapi.Caller, out *mailSentJSON) error {
+func (a *App) waitClosed(ctx context.Context, caller mailapi.Caller, out *mailAskJSON) error {
 	req := mailapi.WaitRequest{Caller: caller, ID: out.ID, WaitMS: mail.MaxAskWait.Milliseconds()}
 	var goneSince time.Time
 	for {
@@ -150,7 +150,7 @@ func (a *App) waitClosed(ctx context.Context, caller mailapi.Caller, out *mailSe
 				item := itemJSON(waited.Entry)
 				out.Answer = &item
 			}
-			out.Closed = optional(waited.Closed)
+			out.TimedOut, out.Closed = new(false), optional(waited.Closed)
 			a.refreshState(ctx, caller, out)
 			return nil
 		default:
@@ -161,7 +161,7 @@ func (a *App) waitClosed(ctx context.Context, caller mailapi.Caller, out *mailSe
 
 // refreshState puts the question's state now in out. A failure leaves the
 // state it had when it was stored.
-func (a *App) refreshState(ctx context.Context, caller mailapi.Caller, out *mailSentJSON) {
+func (a *App) refreshState(ctx context.Context, caller mailapi.Caller, out *mailAskJSON) {
 	look := mailapi.InboxRequest{Caller: caller, ID: out.ID, All: true}
 	cur, err := callMail(ctx, a, mailCall{}, func(c mailClient) (mailapi.Inbox, error) { return c.MailInbox(ctx, look) })
 	if err == nil && len(cur.Messages) == 1 {

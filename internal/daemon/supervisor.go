@@ -957,6 +957,9 @@ func headlessError(id string, err error) error {
 	if errors.Is(err, session.ErrNoApproval) {
 		return &RemoteError{Code: "no_approval", Message: fmt.Sprintf("runner %s has no approval pending with that id", id)}
 	}
+	if errors.Is(err, session.ErrInputNotShown) {
+		return &RemoteError{Code: "input_not_shown", Message: fmt.Sprintf("runner %s: %v", id, err)}
+	}
 	return err
 }
 

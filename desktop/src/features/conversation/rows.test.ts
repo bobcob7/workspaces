@@ -94,6 +94,18 @@ describe("pendingApprovals", () => {
   });
 });
 
+describe("pendingApprovals between agents", () => {
+  const child = { kind: "agent", workspace: "w", environment: "" };
+  const parent = { kind: "agent", workspace: "p", environment: "" };
+
+  it("drops a request once its decision arrives, as the watch doesn't send the request again", () => {
+    const request = mail({ id: "a", from: child, to: parent });
+    const decision = mail({ id: "d", seq: 2, kind: "decision", from: { ...parent, kind: "person", workspace: "" }, to: child, replyTo: "a" });
+    expect(pendingApprovals([request]).map((m) => m.id)).toEqual(["a"]);
+    expect(pendingApprovals([request, decision])).toEqual([]);
+  });
+});
+
 describe("toRows with mail", () => {
   const person = { kind: "person", workspace: "", environment: "" };
   const agent = { kind: "agent", workspace: "w", environment: "" };

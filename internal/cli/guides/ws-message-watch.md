@@ -5,7 +5,9 @@ ws message watch <WORKSPACE> [--after-seq N] [--wait DUR] [--json]
 ```
 
 Reads the messages to or from a workspace on this machine whose seq is
-greater than `--after-seq`, oldest first, in one call to the daemon. With
+greater than `--after-seq`, oldest first, in one call to the daemon. It also
+lists the decisions on approval requests to the workspace, whoever made them,
+so that a viewer sees the request settled. With
 `--wait` it blocks until a message arrives or the wait passes. It marks
 nothing as read. The live view is built on it: keep the `next_seq` of each
 answer and pass it as `--after-seq` on the next call.

@@ -23,7 +23,7 @@ export const message = (overrides: Partial<MailMessage> = {}): MailMessage => ({
   ...overrides,
 });
 
-const sent = { id: "m-2", seq: 2, thread: "m-2", kind: "instruction", state: "queued", duplicate: false };
+const sent = { id: "m-2", seq: 2, thread: "m-2", kind: "instruction", state: "queued", duplicate: false, warnings: [] as string[] };
 
 describe("mailKey", () => {
   it("joins the environment and the workspace", () => {
@@ -332,5 +332,28 @@ describe("watchMail", () => {
     await run;
     expect(store.getState().mail.byWorkspace["local/a"]).toBeUndefined();
     expect(store.getState().mail.watch["local/a"]).toBeUndefined();
+  });
+});
+
+describe("the warnings of a sent message", () => {
+  const warnings = ["kid is no longer waiting on this request", "the daemon is old"];
+  const api = () =>
+    fakeApi({
+      mailReply: vi.fn(async () => ({ ...sent, warnings })),
+      mailSend: vi.fn(async () => ({ ...sent, warnings })),
+    });
+  const raised = (store: ReturnType<typeof testStore>) => store.getState().ui.toasts.map((t) => [t.severity, t.message]);
+  const each = warnings.map((warning) => ["warning", warning]);
+
+  it("are each raised as a warning notice after a reply", async () => {
+    const store = testStore({ api: api() });
+    await store.dispatch(replyMail({ workspaceId: "a", id: "m-1", text: "", allow: true }));
+    expect(raised(store)).toEqual(each);
+  });
+
+  it("are each raised as a warning notice after a send", async () => {
+    const store = testStore({ api: api() });
+    await store.dispatch(sendMail({ workspaceId: "a", kind: "note", text: "hi" }));
+    expect(raised(store)).toEqual(each);
   });
 });

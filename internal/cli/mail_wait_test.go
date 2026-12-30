@@ -92,8 +92,8 @@ func TestMailWait_forever(t *testing.T) {
 		code, out := runMail(t, f.mockedApp, "ask", "parent", "--wait", "x?")
 		require.Equal(t, exitOK, code, f.stderr.String())
 		assert.Equal(t, "v2", jsonObject(t, out["answer"])["body"])
-		assert.NotContains(t, out, "timed_out")
-		assert.NotContains(t, out, "closed")
+		assert.Equal(t, false, out["timed_out"])
+		assertNullFields(t, out, "closed")
 		assert.Equal(t, 3, calls)
 	})
 	for _, closed := range []string{"withdrawn", "expired"} {
@@ -109,8 +109,20 @@ func TestMailWait_forever(t *testing.T) {
 			require.Equal(t, exitOK, code, f.stderr.String())
 			assert.Equal(t, closed, out["closed"])
 			assert.Nil(t, out["answer"])
-			assert.NotContains(t, out, "timed_out")
+			assert.Equal(t, false, out["timed_out"])
 			assert.Len(t, f.client.MailWaitCalls(), 1)
+		})
+	}
+	for _, closed := range []string{"withdrawn", "expired"} {
+		t.Run("a "+closed+" question has not timed out before --wait DUR passed", func(t *testing.T) {
+			f := newFakeWait(t, func(context.Context, mailapi.WaitRequest) (mailapi.Waited, error) {
+				return mailapi.Waited{TimedOut: true, Closed: closed}, nil
+			})
+			code, out := runMail(t, f.mockedApp, "ask", "parent", "--wait=5m", "x?")
+			require.Equal(t, exitOK, code, f.stderr.String())
+			assert.Equal(t, closed, out["closed"])
+			assert.Nil(t, out["answer"])
+			assert.Equal(t, false, out["timed_out"])
 		})
 	}
 	t.Run("the daemon going away for 30 s, then answering, prints the answer", func(t *testing.T) {

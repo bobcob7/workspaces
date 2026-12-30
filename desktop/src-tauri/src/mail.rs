@@ -74,6 +74,9 @@ pub struct MailSent {
     pub state: String,
     #[serde(default)]
     pub duplicate: bool,
+    /// What `ws` did not do, such as telling a child that stopped waiting.
+    #[serde(default)]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -786,6 +789,20 @@ mod tests {
         assert_eq!(
             code(reply(&runner, ID, "yes", None).await),
             "already_answered"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_reply_keeps_the_warnings_for_the_app() {
+        let warned = SENT.replace(
+            r#""warnings":[]"#,
+            r#""warnings":["w2 is no longer waiting on this request"]"#,
+        );
+        let (_dir, runner) = fake_ws(&format!("echo '{warned}'"));
+        let sent = reply(&runner, ID, "", Some(true)).await.unwrap();
+        assert_eq!(
+            serde_json::to_value(&sent).unwrap()["warnings"],
+            serde_json::json!(["w2 is no longer waiting on this request"])
         );
     }
 

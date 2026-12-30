@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"sort"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
 	"github.com/bobcob7/workspaces/internal/agent"
@@ -229,7 +228,10 @@ func (o *agentOperations) agentSend(ctx context.Context, args *envproto.SendArgs
 	if err != nil {
 		return nil, err
 	}
-	unlock := o.lockSession(s.ID)
+	unlock, err := o.app.lockSend(ctx, ws.ID)
+	if err != nil {
+		return nil, err
+	}
 	defer unlock()
 	sessions, err := o.agentSessions(ctx)
 	if err != nil {
@@ -259,27 +261,6 @@ func (o *agentOperations) agentSend(ctx context.Context, args *envproto.SendArgs
 		return nil, err
 	}
 	return json.Marshal(envproto.AgentSendResult{Workspace: ws.ID, Session: s.ID, Sent: true})
-}
-
-// lockSession takes the send lock of the Claude Code session id, so messages
-// to one session are typed one at a time. It returns the unlock.
-func (o *agentOperations) lockSession(id string) func() {
-	mu := o.sessionLock(id)
-	mu.Lock()
-	return mu.Unlock
-}
-
-// sessionLock is the send lock of the Claude Code session id, made on first use.
-func (o *agentOperations) sessionLock(id string) *sync.Mutex {
-	o.locksMu.Lock()
-	defer o.locksMu.Unlock()
-	if o.sendLocks == nil {
-		o.sendLocks = map[string]*sync.Mutex{}
-	}
-	if o.sendLocks[id] == nil {
-		o.sendLocks[id] = &sync.Mutex{}
-	}
-	return o.sendLocks[id]
 }
 
 // agentStop stops the workspace's Claude Code session. One that has already

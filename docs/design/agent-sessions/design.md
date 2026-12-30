@@ -634,7 +634,7 @@ built on `dontAsk`; see ADR 0093 D6 and
 | `auto` (opt-in) | `--permission-mode auto --permission-prompts none` | Claude Code's classifier decides; it does not enforce the allow list for the file tools; `ws machine spawn` warns |
 | `accept-edits` (opt-in) | `--permission-mode acceptEdits --permission-prompts none` | edits and file-system commands in the workspace run; other approvals denied; warns |
 | `bypass` (opt-in) | `--permission-mode bypassPermissions` | everything runs, only the deny rules hold (only for roles the owner marks; refused for roles that push); warns |
-| `ask` | `--permission-mode manual --permission-prompt-tool stdio` | the daemon answers `allow` if the tool+input matches an `allow` rule, `deny` if it matches `deny`, else parks the session `needs_approval` until `Approve` or `approval_timeout` (then deny, `by: timeout`) |
+| `ask` | `--permission-mode manual --permission-prompt-tool stdio` | the daemon answers `allow` if the tool+input matches an `allow` rule, `deny` if it matches `deny`, else parks the session `needs_approval` until `Approve` or `approval_timeout` (then deny, `by: timeout`). `Approve` refuses to allow an input over 2 KiB (`input_not_shown`), which nobody was shown whole |
 
 The policy name is in `status.json` as `permission_policy`, in `ws machine
 spawn` output, and in `ws machine children` and `wait` for a headless

@@ -50,7 +50,7 @@ type mailItemJSON struct {
 	ExpiresAt *time.Time      `json:"expires_at"`
 }
 
-// mailSentJSON is the output of send, ask and reply.
+// mailSentJSON is the output of send and reply, and part of ask's.
 type mailSentJSON struct {
 	ID        string        `json:"id"`
 	Seq       int64         `json:"seq"`
@@ -60,9 +60,17 @@ type mailSentJSON struct {
 	State     mail.State    `json:"state"`
 	Duplicate bool          `json:"duplicate"`
 	Answer    *mailItemJSON `json:"answer"`
-	TimedOut  bool          `json:"timed_out,omitempty"`
-	Closed    *string       `json:"closed,omitempty"`
 	Warnings  []string      `json:"warnings"`
+}
+
+// mailAskJSON is the output of ask.
+type mailAskJSON struct {
+	mailSentJSON
+	// TimedOut is whether the wait passed with the question still open; null
+	// without a wait.
+	TimedOut *bool `json:"timed_out"`
+	// Closed is why the question takes no answer any more, or null.
+	Closed *string `json:"closed"`
 }
 
 // mailInboxJSON is the output of inbox.
@@ -308,7 +316,7 @@ func (a *App) runMachineAsk(ctx context.Context, targetArg string, opts *mailAsk
 	if err != nil {
 		return err
 	}
-	out := a.sentJSON(&sent)
+	out := mailAskJSON{mailSentJSON: a.sentJSON(&sent)}
 	switch {
 	case opts.wait.forever:
 		err = a.waitClosed(ctx, caller, &out)
@@ -324,15 +332,15 @@ func (a *App) runMachineAsk(ctx context.Context, targetArg string, opts *mailAsk
 // finishAsk waits for the answer to the question out describes, and puts it,
 // or the timeout, and the question's new state in out. A daemon that goes away
 // meanwhile is daemon_unavailable naming the question, which stays stored.
-func (a *App) finishAsk(ctx context.Context, caller mailapi.Caller, out *mailSentJSON, wait time.Duration) error {
+func (a *App) finishAsk(ctx context.Context, caller mailapi.Caller, out *mailAskJSON, wait time.Duration) error {
 	req := mailapi.WaitRequest{Caller: caller, ID: out.ID, WaitMS: wait.Milliseconds()}
 	waited, err := callMail(ctx, a, mailCall{id: out.ID}, func(c mailClient) (mailapi.Waited, error) { return c.MailWait(ctx, req) })
 	if err != nil {
 		return err
 	}
-	if waited.Entry == nil {
-		out.TimedOut = true
-	} else {
+	// A closed question ends the wait early: it is not a timeout.
+	out.TimedOut = new(waited.Entry == nil && waited.Closed == "")
+	if waited.Entry != nil {
 		item := itemJSON(waited.Entry)
 		out.Answer = &item
 	}

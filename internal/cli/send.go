@@ -4,14 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/bobcob7/workspaces/internal/claude"
 	"github.com/bobcob7/workspaces/internal/lifetime"
-	"github.com/bobcob7/workspaces/internal/lockfile"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -112,11 +110,7 @@ func sendError(err error) error {
 
 // lockSend takes workspace id's send lock: one typist at a time per session.
 func (a *App) lockSend(ctx context.Context, id string) (unlock func(), err error) {
-	unlock, err = lockfile.Exclusive(ctx, filepath.Join(a.paths.State, id, "send.lock"))
-	if err != nil {
-		return nil, fmt.Errorf("locking the session of %s: %w", id, err)
-	}
-	return unlock, nil
+	return lifetime.LockSend(ctx, a.paths.State, id)
 }
 
 // typeInto is typeWith for a command, whose warnings the App keeps.
@@ -126,9 +120,11 @@ func (a *App) typeInto(ctx context.Context, ws *workspace.Workspace, s *claude.S
 
 // typeWith types message into s, the Claude Code session of ws: it writes the
 // trust the session needs (ADR 0101), routes the session to its config
-// directory (ADR 0085), and sends. Everything that types into a session goes
-// through here; the caller holds the session's send lock. A trust that can't
-// be written is a warning, as the folder may be trusted already.
+// directory (ADR 0085), and sends. Everything in this package that types into a
+// session goes through here; ws continue's lifetime.Manager.send does the same
+// steps itself, so a new step before a send is needed in both. The caller holds
+// the session's send lock. A trust that can't be written is a warning, as the
+// folder may be trusted already.
 func (a *App) typeWith(ctx context.Context, ws *workspace.Workspace, s *claude.Session, message string, warn func(...string)) error {
 	trustErr := trustKeeper{app: a, warn: warn}.EnsureTrust(ctx, ws)
 	if trustErr != nil {

@@ -552,6 +552,7 @@ mod tests {
         e.loop_run = Some(WsLoopRun {
             loop_name: "deps-bump".to_string(),
             attention: attention.map(str::to_string),
+            blocked_at: None,
         });
         e
     }

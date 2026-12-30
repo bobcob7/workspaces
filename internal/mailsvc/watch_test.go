@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/mailapi"
 )
 
@@ -19,6 +20,16 @@ func watchIDs(w mailapi.Watched) []string {
 		out = append(out, w.Messages[i].ID)
 	}
 	return out
+}
+
+func agentParty(ws string) mail.Party { return mail.Party{Kind: mail.PartyAgent, Workspace: ws} }
+
+// decisionOn is by's allow of request req.
+func decisionOn(req *mail.Entry, by mail.Party) mail.Message {
+	return mail.Message{
+		Kind: mail.KindDecision, From: by, To: req.From, ReplyTo: req.ID,
+		Decision: &mail.Decision{RequestID: req.ID, Allow: true},
+	}
 }
 
 func TestServiceWatch(t *testing.T) {
@@ -46,6 +57,67 @@ func TestServiceWatch(t *testing.T) {
 		_, err := f.svc.Watch(t.Context(), person, mailapi.WatchRequest{Workspace: "boss"})
 		require.NoError(t, err)
 		assert.Empty(t, f.store.ReceiptCalls())
+	})
+	t.Run("the decision on an approval request to the workspace is in its watch, whoever decided", func(t *testing.T) {
+		for name, by := range map[string]mail.Party{"the person": {Kind: mail.PartyPerson}, "a grandparent": {Kind: mail.PartyAgent, Workspace: "top"}} {
+			t.Run(name, func(t *testing.T) {
+				f := newFixture(t)
+				req := f.mem.add(mail.Message{Kind: mail.KindApprovalRequest, From: agentParty("kid"), To: agentParty("boss")}, mail.StateRead)
+				other := f.mem.add(mail.Message{Kind: mail.KindApprovalRequest, From: agentParty("grand"), To: agentParty("kid")}, mail.StateRead)
+				question := f.mem.add(mail.Message{Kind: mail.KindQuestion, From: agentParty("kid"), To: agentParty("boss")}, mail.StateRead)
+				dec := f.mem.add(decisionOn(&req, by), mail.StateQueued)
+				f.mem.add(decisionOn(&other, by), mail.StateQueued)
+				got, err := f.svc.Watch(t.Context(), person, mailapi.WatchRequest{Workspace: "boss"})
+				require.NoError(t, err)
+				assert.Equal(t, []string{req.ID, question.ID, dec.ID}, watchIDs(got))
+				assert.Equal(t, dec.Seq, got.NextSeq)
+				later, err := f.svc.Watch(t.Context(), person, mailapi.WatchRequest{Workspace: "boss", AfterSeq: question.Seq})
+				require.NoError(t, err)
+				assert.Equal(t, []string{dec.ID}, watchIDs(later), "after the request has been read past")
+			})
+		}
+	})
+	t.Run("a decision is paged by limit in seq order, past decisions of other workspaces", func(t *testing.T) {
+		f := newFixture(t)
+		req := f.mem.add(mail.Message{Kind: mail.KindApprovalRequest, From: agentParty("kid"), To: agentParty("boss")}, mail.StateRead)
+		other := f.mem.add(mail.Message{Kind: mail.KindApprovalRequest, From: agentParty("grand"), To: agentParty("kid")}, mail.StateRead)
+		for range maxListLimit {
+			f.mem.add(decisionOn(&other, mail.Party{Kind: mail.PartyPerson}), mail.StateQueued)
+		}
+		dec := f.mem.add(decisionOn(&req, mail.Party{Kind: mail.PartyPerson}), mail.StateQueued)
+		last := f.mem.add(mail.Message{Kind: mail.KindNote, From: agentParty("kid"), To: agentParty("boss")}, mail.StateQueued)
+		var seen []string
+		after := int64(0)
+		for {
+			got, err := f.svc.Watch(t.Context(), person, mailapi.WatchRequest{Workspace: "boss", AfterSeq: after, Limit: 1})
+			require.NoError(t, err)
+			if len(got.Messages) == 0 {
+				break
+			}
+			require.Len(t, got.Messages, 1)
+			seen, after = append(seen, got.Messages[0].ID), got.NextSeq
+		}
+		assert.Equal(t, []string{req.ID, dec.ID, last.ID}, seen)
+	})
+	t.Run("a note and a decision appended between the store reads are both returned", func(t *testing.T) {
+		f := newFixture(t)
+		req := f.mem.add(mail.Message{Kind: mail.KindApprovalRequest, From: agentParty("kid"), To: agentParty("boss")}, mail.StateRead)
+		var note, dec mail.Entry
+		appended := false
+		f.store.QueryFunc = func(ctx context.Context, root string, q mail.Query) ([]mail.Entry, error) {
+			got, err := f.mem.query(ctx, root, q)
+			if !appended {
+				appended = true
+				note = f.mem.add(mail.Message{Kind: mail.KindNote, From: agentParty("kid"), To: agentParty("boss")}, mail.StateQueued) //nolint:contextcheck // the fake's add takes no context.
+				dec = f.mem.add(decisionOn(&req, mail.Party{Kind: mail.PartyPerson}), mail.StateQueued)                                //nolint:contextcheck // as above.
+			}
+			return got, err
+		}
+		first, err := f.svc.Watch(t.Context(), person, mailapi.WatchRequest{Workspace: "boss", AfterSeq: req.Seq})
+		require.NoError(t, err)
+		second, err := f.svc.Watch(t.Context(), person, mailapi.WatchRequest{Workspace: "boss", AfterSeq: first.NextSeq})
+		require.NoError(t, err)
+		assert.Equal(t, []string{note.ID, dec.ID}, append(watchIDs(first), watchIDs(second)...))
 	})
 	t.Run("an ancestor watches a descendant", func(t *testing.T) {
 		f := newFixture(t)

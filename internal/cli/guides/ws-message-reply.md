@@ -6,7 +6,8 @@ ws message reply <MESSAGE-ID> [--file <path> | --file - | <TEXT>] [--allow | --d
 
 Answers a question, or decides an approval request, sent to you, as the
 person. You can also answer a question a child asked its parent once it is 10
-minutes old and unanswered, which `ws message feed` lists with `via` `child`. The reply goes back to the agent that asked, and joins the
+minutes old and unanswered, which `ws message feed` lists with `via` `child`, and decide a child's approval
+request to its parent at any time. The reply goes back to the agent that asked, and joins the
 question's thread. A question takes one answer.
 
 ## Flags
@@ -36,6 +37,7 @@ one of them. Any other message that isn't addressed to you is `no_message`.
 | Inside an agent's workspace, or `WS_AGENT_WORKSPACE` set | `person_only` | 4 |
 | No such message, or it isn't yours to answer | `no_message` | 3 |
 | No text for a question, or no `--allow`/`--deny` for an approval request | `usage` | 2 |
+| `--allow` of an approval request whose tool input is too long to show whole: only `--deny` | `usage` | 2 |
 | The message is not a question or approval request, is expired or cancelled, or `--allow`/`--deny` on a question | `not_a_question` | 4 |
 | The message is already answered | `already_answered` | 4 |
 | The ws daemon is not running: nothing was stored. Ask the person to start it (the desktop app does), then retry; with `details.idempotency_key` the reply may have been stored: run `ws message list` | `daemon_unavailable` | 1 |

@@ -221,6 +221,8 @@ const ApprovalCard = ({ message, workspaceId, environment }: ApprovalCardProps):
   const data = typeof message.data === "object" && message.data !== null ? (message.data as Record<string, unknown>) : {};
   const tool = typeof data.tool === "string" ? data.tool : message.subject;
   const input = typeof data.input === "string" ? data.input : "";
+  // Allow runs the whole input, so it's offered only when all of it is shown.
+  const truncated = data.input_truncated === true;
   const decide = async (allow: boolean): Promise<void> => {
     setDeciding(true);
     try {
@@ -233,10 +235,13 @@ const ApprovalCard = ({ message, workspaceId, environment }: ApprovalCardProps):
     <div className={styles.approval} role="group" aria-label="Approval requested">
       <strong>{tool}</strong>
       {input !== "" && <pre className={styles.approvalInput}>{input}</pre>}
+      {truncated && <div className={styles.warning}>The input is too long to show whole, so it can't be allowed. The rest is cut.</div>}
       <div className={styles.approvalActions}>
-        <Button size="small" variant="contained" disabled={deciding} onClick={() => void decide(true)}>
-          Allow
-        </Button>
+        {!truncated && (
+          <Button size="small" variant="contained" disabled={deciding} onClick={() => void decide(true)}>
+            Allow
+          </Button>
+        )}
         <Button size="small" color="error" disabled={deciding} onClick={() => void decide(false)}>
           Deny
         </Button>

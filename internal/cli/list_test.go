@@ -811,6 +811,7 @@ func TestApp_runListLoopRuns(t *testing.T) {
 		assert.Equal(t, "deps-bump", got.Workspaces[0].LoopRun.Loop)
 		require.NotNil(t, got.Workspaces[0].LoopRun.Attention)
 		assert.Equal(t, "blocked", *got.Workspaces[0].LoopRun.Attention)
+		assert.Contains(t, e.stdout.String(), `"blocked_at":"`+formatTime(testNow())+`"`, "when the verdict was recorded")
 		assert.Zero(t, got.HiddenCount)
 	})
 	t.Run("a blocked run's name says so in the table", func(t *testing.T) {
@@ -829,6 +830,7 @@ func TestApp_runListLoopRuns(t *testing.T) {
 		require.Len(t, got.Workspaces, 1)
 		require.NotNil(t, got.Workspaces[0].LoopRun.Attention)
 		assert.Equal(t, "needs_attention", *got.Workspaces[0].LoopRun.Attention)
+		assert.Contains(t, e.stdout.String(), `"blocked_at":null`, "nothing was recorded")
 	})
 	t.Run("a working run asks nothing", func(t *testing.T) {
 		e := newListApp([]lifetime.Entry{run(lifetime.StateWorking, false)}, nil)

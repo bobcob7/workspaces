@@ -75,6 +75,16 @@ type Party struct {
 	Role        string `json:"role,omitempty"`
 }
 
+// ApprovalData is the data of an approval_request. InputTruncated says Input
+// is only the start of the call's input, so nobody may allow the call: an allow
+// runs the whole input.
+type ApprovalData struct {
+	Tool           string `json:"tool"`
+	Input          string `json:"input"`
+	InputTruncated bool   `json:"input_truncated,omitzero"`
+	RequestID      string `json:"request_id"`
+}
+
 // Decision is the payload of a KindDecision message.
 type Decision struct {
 	RequestID string `json:"request_id"`

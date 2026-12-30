@@ -1284,6 +1284,9 @@ func (l *loop) approve(d *session.Decision) error {
 	if err != nil {
 		return err
 	}
+	if d.Allow && l.inputClipped(l.ask.input) {
+		return session.ErrInputNotShown
+	}
 	message := d.Message
 	if !d.Allow && message == "" {
 		message = "denied by a person"

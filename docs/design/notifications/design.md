@@ -78,7 +78,7 @@ Where the spec left room, this design chose:
 | 2 | A child "asks its parent" | `ask person` from a child is refused with `use_parent`, and the message gives the command to run. It isn't redirected silently |
 | 3 | "After 10 minutes" | Applies to a question to any ancestor on this machine. The person's answer and the parent's race; the first one wins |
 | 4 | "On another machine: phase 3" | A workspace made for another machine is refused with `person_unavailable`, and keeps AskUserQuestion |
-| 5 | A loop run "ends as blocked with its question listed" | The question is the report of `ws machine result BLOCKED`. It is an item that closes when read |
+| 5 | A loop run "ends as blocked with its question listed" | The question is the report of `ws machine result BLOCKED`. It is an item that closes when read, or when the run asks a different question |
 | 6 | "The exact command" | **Allow this action** is offered only for a Bash command the app can show whole. For another tool, a command over 32 KiB, one with hidden characters, or one from a subagent, only **Open session** |
 | 7 | "If it is blocked again" | The same command blocked in the same workspace after an approval |
 | 8 | "Holds the message, tries again" | An answer notice is retried until Claude records it, at most 3 times if Claude doesn't. An approval is retried for 10 minutes, then offered again, because it says "just blocked" |
@@ -444,8 +444,8 @@ ws machine ask  person [--subject S] [--option O]... [--wait[=DUR]] [TEXT]
 ws machine withdraw <ID>
 ```
 
-`ask` prints the object it prints today. With `--wait` it gains `closed`:
-`"withdrawn"` or `"expired"`, and leaves it out when the question isn't closed.
+`ask` prints the object it prints today, with `closed`: `"withdrawn"`,
+`"expired"`, or `null` when the question isn't closed.
 
 `--wait` and pflag: `NoOptDefVal` allows the bare form but then reads
 `--wait 5m` as the flag plus an argument, which would break today's form. So
@@ -457,8 +457,9 @@ flags.
 `--wait=forever` calls `Mail.Wait` in a loop of 9 min 30 s:
 
 - An answer: print it, exit 0.
-- `closed` set: print it, exit 0. `Mail.Wait` returns at once for a closed
-  question, so a loop that looks only at `timed_out` would spin.
+- `closed` set: print it, exit 0, with `timed_out` `false`, as `--wait DUR`
+  does too. `Mail.Wait` returns at once for a closed question, so a loop that
+  looks only at its own `TimedOut` would spin.
 - The daemon is gone: start it again and retry every 5 s for up to 10 minutes,
   then `daemon_unavailable`. The question stays stored.
 
@@ -488,7 +489,12 @@ inbox.
   It writes a `cancelled` receipt. Answered already: `already_answered`.
 - `Receipt` accepts the person, with `Workspace` naming the tree as `Reply`
   does, and only for state `read` on a message to the person.
-- `Reply`: the addressee check gets one exception, `lateForPerson(q, now)`.
+- `Reply`: the addressee check gets two exceptions, `lateForPerson(q, now)` and a
+  child's approval request to an ancestor, which the person may decide at once.
+  Such a decision is neither to nor from the ancestor, so a watch of a workspace
+  also lists the decisions on approval requests to it.
+  Whoever decides, an allow of a request whose input was cut
+  (`input_truncated`, over 2 KiB) is refused: an allow runs the whole input.
 - Reply and withdraw read the state, then append. Two at once could both pass
   the check, so both run under one lock per root in `mailsvc`.
 
@@ -721,7 +727,12 @@ nothing. **The first run ever** marks everything as seen.
 
 While an agent has an open question, the listing's own "needs input" and "done"
 events for it are dropped, or each question would alert twice, unless the
-question is quiet or the agent is showing a prompt or dialog.
+question is quiet or the agent is showing a prompt or dialog. In the same way a
+blocked loop run's item stands in for the listing's own alert for that run,
+but only the item of this block: one made no earlier than the run's
+`loop_run.blocked_at`. An item from an earlier block stands in for nothing, so a
+report that failed leaves the listing to alert (which ADR 0057 does once per run
+while the app runs).
 
 | Item | Title | Body |
 |---|---|---|

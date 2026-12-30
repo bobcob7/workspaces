@@ -8,7 +8,7 @@ import { hintLine } from "../artifacts/references";
 import { lastNotice } from "../ui/uiSlice";
 import { MessageComposer } from "./MessageComposer";
 
-const sent = { id: "m-2", seq: 2, thread: "m-2", kind: "instruction", state: "queued", duplicate: false };
+const sent = { id: "m-2", seq: 2, thread: "m-2", kind: "instruction", state: "queued", duplicate: false, warnings: [] as string[] };
 
 const setup = (
   mailSend = vi.fn(async () => sent),

@@ -3,6 +3,8 @@ package lifetime
 import (
 	"context"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -82,6 +84,77 @@ func TestManager_Continue(t *testing.T) {
 		_, err := f.m.Continue(t.Context(), ContinueOptions{All: true})
 		require.NoError(t, err)
 		assert.Equal(t, []string{"trust /cfg/workspaces/a", "route s1 /x", "send s1"}, f.events)
+	})
+	t.Run("waits for the send lock of the session before typing", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.agent("a", "s1")
+		f.listed("s1", "/cfg/workspaces/a")
+		f.limited("s1", testNow().Add(-time.Hour))
+		unlock, err := lockfile.Exclusive(t.Context(), filepath.Join(f.stateDir, "a", "send.lock"))
+		require.NoError(t, err)
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		defer cancel()
+		got, err := f.m.Continue(ctx, ContinueOptions{All: true})
+		require.NoError(t, err)
+		assert.Empty(t, f.sent(), "typed while another typist held the lock")
+		require.ErrorIs(t, got[0].Err, context.DeadlineExceeded)
+		assert.Empty(t, got[0].Action)
+		unlock()
+		got, err = f.m.Continue(t.Context(), ContinueOptions{All: true})
+		require.NoError(t, err)
+		assert.Equal(t, ActionContinued, got[0].Action)
+		assert.Equal(t, []string{"s1"}, f.sent())
+		_, free, err := lockfile.TryExclusive(filepath.Join(f.stateDir, "a", "send.lock"))
+		require.NoError(t, err)
+		assert.True(t, free, "the lock is released after typing")
+	})
+	t.Run("a session another typist gave a turn while it waited for the send lock is left alone", func(t *testing.T) {
+		t.Parallel()
+		for name, turn := range map[string]func(*fixture){
+			"now working": func(f *fixture) { f.sessions[0].Status = "busy" },
+			"turn over":   func(f *fixture) { delete(f.limits, "s1") },
+		} {
+			f := newFixture(t)
+			f.agent("a", "s1")
+			f.listed("s1", "/cfg/workspaces/a")
+			f.limited("s1", testNow().Add(-time.Hour))
+			unlock, err := lockfile.Exclusive(t.Context(), filepath.Join(f.stateDir, "a", "send.lock"))
+			require.NoError(t, err)
+			// The first read of the limit is the check made before the lock.
+			read, checked := f.claude.UsageLimitFunc, make(chan struct{})
+			var once sync.Once
+			var mu sync.Mutex
+			f.claude.UsageLimitFunc = func(s *claude.Session, msg string) (*claude.Limit, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				defer once.Do(func() { close(checked) })
+				return read(s, msg)
+			}
+			list := f.claude.AgentsFunc
+			f.claude.AgentsFunc = func(ctx context.Context, o claude.ListOptions) ([]claude.Session, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				got, err := list(ctx, o)
+				return slices.Clone(got), err
+			}
+			done := make(chan []Continued)
+			go func() {
+				got, cerr := f.m.Continue(t.Context(), ContinueOptions{All: true})
+				assert.NoError(t, cerr, name)
+				done <- got
+			}()
+			<-checked
+			mu.Lock()
+			turn(f)
+			mu.Unlock()
+			unlock()
+			got := <-done
+			require.Len(t, got, 1, name)
+			assert.Empty(t, f.sent(), name)
+			assert.Empty(t, got[0].Action, name)
+			assert.NoError(t, got[0].Err, name)
+		}
 	})
 	t.Run("a trust error is a warning and continue is still sent", func(t *testing.T) {
 		t.Parallel()

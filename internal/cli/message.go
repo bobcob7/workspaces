@@ -477,7 +477,7 @@ type replyPlace struct {
 
 // replyTarget finds message id in the feed first, so a reply to a child's
 // question past 10 minutes works too. An id that isn't in the feed is looked
-// for among the messages to the person, as before.
+// for among the messages to the person and the approval requests of agents.
 func (a *App) replyTarget(ctx context.Context, id string) (replyPlace, error) {
 	item, err := a.feedItem(ctx, id)
 	switch {
@@ -486,23 +486,31 @@ func (a *App) replyTarget(ctx context.Context, id string) (replyPlace, error) {
 	case !hasErrorCode(err, codeNoMessage):
 		return replyPlace{}, err
 	}
-	q, err := a.personMessage(ctx, id)
+	q, err := a.answerable(ctx, id)
 	if err != nil {
 		return replyPlace{}, err
 	}
 	return replyPlace{id: q.ID, workspace: q.From.Workspace, question: q.Kind == mail.KindQuestion}, nil
 }
 
-// personMessage is message id when it is addressed to the person. Any other
-// message is no_message, so ids of other mail aren't probed.
-func (a *App) personMessage(ctx context.Context, id string) (mailapi.Entry, error) {
-	found, err := a.personMessages(ctx, nil, false, a.now())
+// answerable is message id when it is addressed to the person, or is an approval
+// request between agents: the daemon says whether the person may decide it. Any
+// other message is no_message, so ids of other mail aren't probed.
+func (a *App) answerable(ctx context.Context, id string) (mailapi.Entry, error) {
+	scope, _, err := a.personScope(nil)
 	if err != nil {
 		return mailapi.Entry{}, err
 	}
-	for i := range found {
-		if found[i].ID == id && found[i].To.Kind == mail.PartyPerson {
-			return found[i], nil
+	for _, ws := range scope {
+		entries, err := a.watchWorkspace(ctx, ws)
+		if err != nil {
+			return mailapi.Entry{}, err
+		}
+		for i := range entries {
+			e := &entries[i]
+			if e.ID == id && (e.To.Kind == mail.PartyPerson || e.Kind == mail.KindApprovalRequest) {
+				return *e, nil
+			}
 		}
 	}
 	return mailapi.Entry{}, newError(codeNoMessage, fmt.Errorf("no message %s addressed to you: %w", id, mail.ErrNoMessage))

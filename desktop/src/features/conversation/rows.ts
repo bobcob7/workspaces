@@ -18,7 +18,8 @@ const notYetEvent = new Set(["queued", "held", "cancelled"]);
  * Pairs each tool call with its result, which the transcript records later.
  * A result whose call was dropped is left out. A message from the person
  * that is still queued, held or cancelled follows as a pending row, until
- * the transcript has the row of its own (matched by message id).
+ * the transcript has the row of its own (matched by message id). A decision
+ * never gets one, so it has no pending row either.
  */
 export const toRows = (items: readonly ConversationItem[], mail: readonly MailMessage[] = []): readonly Row[] => {
   const results = new Map<string, ToolResult>();
@@ -45,7 +46,7 @@ export const toRows = (items: readonly ConversationItem[], mail: readonly MailMe
     }
   }
   const pending = mail
-    .filter((message) => message.from.kind === "person" && notYetEvent.has(message.state) && !seen.has(message.id))
+    .filter((message) => message.from.kind === "person" && message.kind !== "decision" && notYetEvent.has(message.state) && !seen.has(message.id))
     .toSorted((a, b) => a.seq - b.seq);
   for (const message of pending) {
     rows.push({ kind: "pending", message });
@@ -56,9 +57,14 @@ export const toRows = (items: readonly ConversationItem[], mail: readonly MailMe
 /** The states of an approval request that no longer waits for the person. */
 const settled = new Set(["answered", "expired", "cancelled"]);
 
-/** The approval requests that still wait for a decision. */
-export const pendingApprovals = (messages: readonly MailMessage[]): readonly MailMessage[] =>
-  messages.filter((message) => message.kind === "approval_request" && !settled.has(message.state));
+/**
+ * The approval requests that still wait for a decision. A request keeps the state it was read with, so one is also
+ * decided once its decision is there.
+ */
+export const pendingApprovals = (messages: readonly MailMessage[]): readonly MailMessage[] => {
+  const decided = new Set(messages.filter((message) => message.kind === "decision").map((message) => message.replyTo));
+  return messages.filter((message) => message.kind === "approval_request" && !settled.has(message.state) && !decided.has(message.id));
+};
 
 /** The questions and approval requests to the person that still wait for an answer. */
 export const openForPerson = (messages: readonly MailMessage[]): number =>
