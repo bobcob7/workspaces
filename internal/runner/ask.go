@@ -127,7 +127,10 @@ func (s *session) awaitMessage(ctx context.Context, ancestors []string) error {
 		}
 		if errors.Is(err, ErrMailAway) {
 			refusals = 0
-		} else if refusals++; refusals >= askMaxRefusals {
+		} else {
+			refusals++
+		}
+		if refusals >= askMaxRefusals {
 			return fmt.Errorf("waiting for a message: %w", err)
 		}
 		if text := err.Error(); text != logged {
