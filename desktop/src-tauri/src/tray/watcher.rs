@@ -840,11 +840,16 @@ mod tests {
     /// The listing's events for a run that is seen working, then blocked, with
     /// `feed` read before its block is announced.
     fn blocked_run_events(feed: &crate::feed::Feed) -> Vec<Event> {
+        raised_run_events("blocked", feed)
+    }
+
+    /// As `blocked_run_events`, for a run that raises `attention`.
+    fn raised_run_events(attention: &str, feed: &crate::feed::Feed) -> Vec<Event> {
         let watcher = Watcher::default();
         let mut run = entry("r", Status::NeedsInput);
         run.loop_run = Some(WsLoopRun {
             loop_name: "deps-bump".to_string(),
-            attention: Some("blocked".to_string()),
+            attention: Some(attention.to_string()),
             blocked_at: Some(BLOCKED_AT.to_string()),
         });
         watcher.observe(&[entry("r", Status::Working)], 0);
@@ -880,6 +885,28 @@ mod tests {
                 "{feed:?}"
             );
         }
+    }
+
+    #[test]
+    fn only_a_loop_blocked_item_stands_in_for_a_blocked_run() {
+        for kind in ["question", "message", "blocked_action", "untrusted"] {
+            let mut feed = loop_blocked_item("r", false, true);
+            feed.items[0].kind = kind.to_string();
+            assert_eq!(
+                blocked_run_events(&feed),
+                vec![event("r", Attention::Blocked)],
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_loop_blocked_item_does_not_stand_in_for_a_run_that_needs_attention() {
+        let feed = loop_blocked_item("r", false, true);
+        assert_eq!(
+            raised_run_events("needs_attention", &feed),
+            vec![event("r", Attention::RunNeedsAttention)]
+        );
     }
 
     #[test]
