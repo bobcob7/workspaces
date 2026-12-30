@@ -11,6 +11,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/gate"
 	"github.com/bobcob7/workspaces/internal/llm"
 	"github.com/bobcob7/workspaces/internal/llm/providers"
+	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/mcp"
 )
 
@@ -46,12 +47,12 @@ func (s *session) toolset(ctx context.Context) (agent.Toolset, error) {
 		Dir:      s.in.workDir(),
 		Root:     s.in.Workspace,
 		Branch:   s.run.Branch,
-		Verdicts: append(append([]string{}, s.run.Pass...), s.run.Fail...),
-		Recorder: &verdictRecorder{files: s.in.Files, run: s.run, store: s.in.Store},
+		Verdicts: verdicts(&s.run),
+		Recorder: &verdictRecorder{files: s.in.Files, run: s.run, store: s.in.Store, mail: s.in.Mail, log: s.log},
 		Shell:    gate.New(toolEnv),
 	}
 	if s.mails() {
-		cfg.Mailer, cfg.Asks, cfg.MailTo = s, true, s.mailTo()
+		cfg.Mailer, cfg.Asks, cfg.MailTo = s, s.asks(), s.mailTo()
 	}
 	builtin := tools.New(cfg)
 	mc, err := s.startMCP(ctx, builtin)
@@ -181,11 +182,24 @@ type verdictRecorder struct {
 	files Files
 	run   Run
 	store resultStore
+	mail  mailClient // nil: a blocked run isn't reported
+	log   *slog.Logger
 }
 
-// Record writes the verdict and report through Files.Record.
-func (r *verdictRecorder) Record(_ context.Context, verdict string, report []byte) error {
-	return r.files.Record(&r.run, r.store, verdict, report)
+// Record writes the verdict and report through Files.Record. A loop run's
+// BLOCKED is then reported to the person; a report that fails is logged, and
+// the result stays as it is.
+func (r *verdictRecorder) Record(ctx context.Context, verdict string, report []byte) error {
+	if err := r.files.Record(&r.run, r.store, verdict, report); err != nil {
+		return err
+	}
+	if verdict != machine.VerdictBlocked || r.run.Loop == "" || r.mail == nil {
+		return nil
+	}
+	if err := r.mail.ReportBlocked(ctx, r.run.Loop, string(report)); err != nil {
+		r.log.WarnContext(ctx, "reporting the blocked run", "error", err.Error())
+	}
+	return nil
 }
 
 // newProvider is the provider for the endpoint's api.

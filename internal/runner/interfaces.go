@@ -30,6 +30,8 @@ type mailClient interface {
 	Ask(ctx context.Context, to, question, key string, options []string) (open bool, err error)
 	// Send stores a message.
 	Send(ctx context.Context, to, text, key string) error
+	// ReportBlocked tells the person that this run of loop is blocked, and its question.
+	ReportBlocked(ctx context.Context, loop, question string) error
 	// Delivered records that message id was appended to the model's input.
 	Delivered(ctx context.Context, id string) error
 }

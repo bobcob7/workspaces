@@ -33,6 +33,7 @@ type runnerStart struct {
 	Vars               map[string]string // role vars; "BRANCH" feeds the push guard
 	Prompt             string            // the prompt after --, appended to the role's
 	Schema             []byte            // the result schema, nil for none (machine_result_schema.go)
+	Loop               string            // the loop's name; the run mark is written before the start
 }
 
 // runnerStarted is a ws runner agent that started.
@@ -80,6 +81,9 @@ func (a *App) startRunnerAgent(ctx context.Context, rs runnerStart) (runnerStart
 		return runnerStarted{}, domainError(err)
 	}
 	defer lock.Unlock()
+	if rs.Loop != "" {
+		a.writeRunMark(ws.ID, rs.Loop)
+	}
 	launch := runnerLaunch{session: runner.NewSessionID(), start: &rs, resolved: &resolved, prompt: prompt, ro: ro}
 	if err := a.launchRunner(ctx, client, &ws, &launch); err != nil {
 		a.discardRunner(ctx, ws.ID)
@@ -189,6 +193,7 @@ func (a *App) newRun(l *runnerLaunch) runner.Run {
 		Timeout:          r.Timeout,
 		MaxTokens:        r.MaxTokens,
 		Branch:           start.Vars["BRANCH"],
+		Loop:             start.Loop,
 		MCPServers:       r.MCPServers,
 		MCPTools:         r.MCPTools,
 		MCPDeny:          r.MCPDeny,

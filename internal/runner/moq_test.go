@@ -324,6 +324,9 @@ var _ mailClient = &mailClientMock{}
 //			InboxFunc: func(ctx context.Context, afterSeq int64, wait time.Duration) ([]mail.Entry, error) {
 //				panic("mock out the Inbox method")
 //			},
+//			ReportBlockedFunc: func(ctx context.Context, loop string, question string) error {
+//				panic("mock out the ReportBlocked method")
+//			},
 //			SendFunc: func(ctx context.Context, to string, text string, key string) error {
 //				panic("mock out the Send method")
 //			},
@@ -342,6 +345,9 @@ type mailClientMock struct {
 
 	// InboxFunc mocks the Inbox method.
 	InboxFunc func(ctx context.Context, afterSeq int64, wait time.Duration) ([]mail.Entry, error)
+
+	// ReportBlockedFunc mocks the ReportBlocked method.
+	ReportBlockedFunc func(ctx context.Context, loop string, question string) error
 
 	// SendFunc mocks the Send method.
 	SendFunc func(ctx context.Context, to string, text string, key string) error
@@ -377,6 +383,15 @@ type mailClientMock struct {
 			// Wait is the wait argument value.
 			Wait time.Duration
 		}
+		// ReportBlocked holds details about calls to the ReportBlocked method.
+		ReportBlocked []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Loop is the loop argument value.
+			Loop string
+			// Question is the question argument value.
+			Question string
+		}
 		// Send holds details about calls to the Send method.
 		Send []struct {
 			// Ctx is the ctx argument value.
@@ -389,10 +404,11 @@ type mailClientMock struct {
 			Key string
 		}
 	}
-	lockAsk       sync.RWMutex
-	lockDelivered sync.RWMutex
-	lockInbox     sync.RWMutex
-	lockSend      sync.RWMutex
+	lockAsk           sync.RWMutex
+	lockDelivered     sync.RWMutex
+	lockInbox         sync.RWMutex
+	lockReportBlocked sync.RWMutex
+	lockSend          sync.RWMutex
 }
 
 // Ask calls AskFunc.
@@ -516,6 +532,46 @@ func (mock *mailClientMock) InboxCalls() []struct {
 	mock.lockInbox.RLock()
 	calls = mock.calls.Inbox
 	mock.lockInbox.RUnlock()
+	return calls
+}
+
+// ReportBlocked calls ReportBlockedFunc.
+func (mock *mailClientMock) ReportBlocked(ctx context.Context, loop string, question string) error {
+	if mock.ReportBlockedFunc == nil {
+		panic("mailClientMock.ReportBlockedFunc: method is nil but mailClient.ReportBlocked was just called")
+	}
+	callInfo := struct {
+		Ctx      context.Context
+		Loop     string
+		Question string
+	}{
+		Ctx:      ctx,
+		Loop:     loop,
+		Question: question,
+	}
+	mock.lockReportBlocked.Lock()
+	mock.calls.ReportBlocked = append(mock.calls.ReportBlocked, callInfo)
+	mock.lockReportBlocked.Unlock()
+	return mock.ReportBlockedFunc(ctx, loop, question)
+}
+
+// ReportBlockedCalls gets all the calls that were made to ReportBlocked.
+// Check the length with:
+//
+//	len(mockedmailClient.ReportBlockedCalls())
+func (mock *mailClientMock) ReportBlockedCalls() []struct {
+	Ctx      context.Context
+	Loop     string
+	Question string
+} {
+	var calls []struct {
+		Ctx      context.Context
+		Loop     string
+		Question string
+	}
+	mock.lockReportBlocked.RLock()
+	calls = mock.calls.ReportBlocked
+	mock.lockReportBlocked.RUnlock()
 	return calls
 }
 

@@ -17,6 +17,8 @@ const (
 	// runnerRetryLimit is how long a write keeps trying to reach a daemon
 	// that went away.
 	runnerRetryLimit = 10 * time.Minute
+	// runnerReportLimit is how long a blocked run's report keeps trying.
+	runnerReportLimit = time.Minute
 	// runnerRetryFirst and runnerRetryMax bound the pause between those tries.
 	runnerRetryFirst = time.Second
 	runnerRetryMax   = 10 * time.Second
@@ -75,7 +77,7 @@ func (r *runnerMail) Inbox(ctx context.Context, afterSeq int64, wait time.Durati
 func (r *runnerMail) Ask(ctx context.Context, to, question, key string, options []string) (bool, error) {
 	req := mailapi.AskRequest{Caller: r.caller(), To: to, Body: question, Options: options, IdempotencyKey: key}
 	var sent mailapi.Sent
-	err := r.retry(ctx, func(client mailClient) (err error) {
+	err := r.retry(ctx, runnerRetryLimit, func(client mailClient) (err error) {
 		sent, err = client.MailAsk(ctx, req)
 		return err
 	})
@@ -89,7 +91,7 @@ func (r *runnerMail) Ask(ctx context.Context, to, question, key string, options 
 // Send stores a message to to, trying again while the daemon can't be reached.
 func (r *runnerMail) Send(ctx context.Context, to, text, key string) error {
 	req := mailapi.SendRequest{Caller: r.caller(), To: to, Body: text, IdempotencyKey: key}
-	err := r.retry(ctx, func(client mailClient) error {
+	err := r.retry(ctx, runnerRetryLimit, func(client mailClient) error {
 		_, err := client.MailSend(ctx, req)
 		return err
 	})
@@ -99,11 +101,30 @@ func (r *runnerMail) Send(ctx context.Context, to, text, key string) error {
 	return nil
 }
 
-// retry runs call against the daemon until it answers, for up to
-// runnerRetryLimit. It never starts a daemon, which would get the runner's
+// ReportBlocked tells the person that this run of loop is blocked, with its
+// question as the body, as ws machine result does. It tries for up to
+// runnerReportLimit and never starts a daemon.
+func (r *runnerMail) ReportBlocked(ctx context.Context, loop, question string) error {
+	ctx, cancel := context.WithTimeout(ctx, runnerReportLimit)
+	defer cancel()
+	req := mailapi.ReportRequest{
+		Caller: r.caller(), Type: mailapi.ItemLoopBlocked,
+		Title: fmt.Sprintf("Loop %s is blocked", loop), Body: reportBody([]byte(question)), Loop: loop,
+	}
+	err := r.retry(ctx, runnerReportLimit, func(client mailClient) error {
+		_, err := client.MailReport(ctx, req)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("reporting that loop %s is blocked: %w", loop, err)
+	}
+	return nil
+}
+
+// retry runs call against the daemon until it answers, for up to limit. It never starts a daemon, which would get the runner's
 // environment. A refusal is returned at once. The request's key makes a
 // second send harmless.
-func (r *runnerMail) retry(ctx context.Context, call func(mailClient) error) error {
+func (r *runnerMail) retry(ctx context.Context, limit time.Duration, call func(mailClient) error) error {
 	var goneSince time.Time
 	pause := runnerRetryFirst
 	for {
@@ -119,7 +140,7 @@ func (r *runnerMail) retry(ctx context.Context, call func(mailClient) error) err
 		if goneSince.IsZero() {
 			goneSince = r.now()
 		}
-		if r.now().Sub(goneSince) >= runnerRetryLimit {
+		if r.now().Sub(goneSince) >= limit {
 			return err
 		}
 		r.pause(ctx, pause)

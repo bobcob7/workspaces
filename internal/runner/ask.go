@@ -31,6 +31,11 @@ func (s *session) mails() bool {
 	return s.in.AsksThroughWS && s.in.Mail != nil
 }
 
+// asks is whether the run has the ask tool: nobody answers a loop run.
+func (s *session) asks() bool {
+	return s.mails() && s.run.Loop == ""
+}
+
 // addressee is who the run asks and tells: ws picks it, so the model can't
 // pick a wrong one.
 func (s *session) addressee() string {

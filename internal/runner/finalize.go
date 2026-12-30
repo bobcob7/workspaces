@@ -89,10 +89,10 @@ func Finalize(f Files, run *Run, exit, message string, out *FinalizeInput, store
 }
 
 // Record writes verdict and report: through store, as ws machine result
-// does, when run has a parent, else to runner/report.md. Either way the
-// verdict goes to status.json.
+// does, when run has a parent or is a loop's run, else to runner/report.md.
+// Either way the verdict goes to status.json.
 func (f Files) Record(run *Run, store resultStore, verdict string, report []byte) error {
-	if run.Parent == "" {
+	if !run.usesStore() {
 		if err := writeAtomic(f.path(reportFile), report); err != nil {
 			return fmt.Errorf("writing report: %w", err)
 		}
@@ -114,11 +114,17 @@ func (f Files) recordThroughStore(store resultStore, verdict string, report []by
 	return nil
 }
 
+// usesStore is whether the run's verdict is kept in the result store: its
+// parent reads it there, and so does the loop it is a run of.
+func (r *Run) usesStore() bool {
+	return r.Parent != "" || r.Loop != ""
+}
+
 // recordedVerdict is the verdict the run recorded: the model's own or the
-// finalizer's, from result.toml with a parent, else from status.json. ""
-// when there is none.
+// finalizer's, from result.toml with a parent or a loop, else from
+// status.json. "" when there is none.
 func (f Files) recordedVerdict(run *Run, store resultStore) (string, error) {
-	if run.Parent != "" {
+	if run.usesStore() {
 		root, _, err := store.Lineage(f.ID)
 		if err != nil {
 			return "", fmt.Errorf("finding %s's root: %w", f.ID, err)
