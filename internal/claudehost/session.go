@@ -63,6 +63,7 @@ type SessionConfig struct {
 	Run            runner.Run
 	Dir            string            // workspace dir
 	RunnerEnv      map[string]string // daemon env plus RunnerEnv (secrets.env)
+	Hooks          map[string]any    // the settings' hooks; nil for none
 	ConfigDir      string            // ws CONFIG_DIR, for the default token file
 	OwnerPID       int               // the daemon's pid, written as status.json pid
 	OwnerStartedAt time.Time
@@ -590,7 +591,7 @@ func (l *loop) prepare(policy policyFlag, perms *Permissions) error {
 	l.policy = policy
 	l.scope = newPathScope(cfg.Dir, cfg.ConfigDir, cfg.Files.Dir, cfg.RunnerEnv["WS_CLAUDE_TOKEN_FILE"])
 	settingsPath := filepath.Join(cfg.Files.Dir, settingsFile)
-	settings := Settings{Permissions: *perms, EnabledPlugins: DisabledBuiltinPlugins()}
+	settings := Settings{Permissions: *perms, EnabledPlugins: DisabledBuiltinPlugins(), Hooks: cfg.Hooks}
 	if err = writeAndVerify(settingsPath, &settings, WriteSettings); err != nil {
 		_ = l.stream.close()
 		_ = l.transcript.Close()

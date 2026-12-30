@@ -42,7 +42,7 @@ func HeadlessArgs(spec *HeadlessSpec) []string {
 	args := []string{
 		"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--replay-user-messages", "--setting-sources=", "--strict-mcp-config", "--disable-slash-commands",
-		"--tools=" + strings.Join(tools, ","),
+		"--tools=" + strings.Join(tools, ","), "--disallowedTools=AskUserQuestion",
 		"--settings", spec.SettingsFile,
 	}
 	if spec.Model != "" {
