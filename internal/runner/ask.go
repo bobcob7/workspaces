@@ -21,6 +21,10 @@ const (
 	// askRetryFirst and askRetryMax bound the pause after a failed poll.
 	askRetryFirst = time.Second
 	askRetryMax   = 10 * time.Second
+	// askMaxRefusals is how many polls in a row the daemon may refuse before
+	// the wait gives up. More than one, as a daemon that is shutting down fails
+	// the poll it cuts off.
+	askMaxRefusals = 3
 	// askMaxStores is how many closed questions of the same text a run steps
 	// over before it gives up.
 	askMaxStores = 20
@@ -104,10 +108,11 @@ func (s *session) storeQuestion(ctx context.Context, question string, options []
 }
 
 // awaitMessage polls the inbox until it lists a message to frame. A daemon
-// that is away is tried again; only ctx ends the wait.
+// that is away (ErrMailAway) is tried again until ctx ends. One that keeps
+// refusing ends the wait with its refusal.
 func (s *session) awaitMessage(ctx context.Context, ancestors []string) error {
 	clock := runClock{sleep: s.in.Sleep}
-	pause, logged := askRetryFirst, ""
+	pause, logged, refusals := askRetryFirst, "", 0
 	for {
 		entries, err := s.in.Mail.Inbox(ctx, s.mailSeq, askPollWait)
 		if ctx.Err() != nil {
@@ -117,8 +122,13 @@ func (s *session) awaitMessage(ctx context.Context, ancestors []string) error {
 			if s.hasMessage(entries, ancestors) {
 				return nil
 			}
-			pause = askRetryFirst
+			pause, refusals = askRetryFirst, 0
 			continue
+		}
+		if errors.Is(err, ErrMailAway) {
+			refusals = 0
+		} else if refusals++; refusals >= askMaxRefusals {
+			return fmt.Errorf("waiting for a message: %w", err)
 		}
 		if text := err.Error(); text != logged {
 			s.log.WarnContext(ctx, "waiting for a message", "error", text)

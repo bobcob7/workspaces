@@ -2,11 +2,14 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/mailapi"
+	"github.com/bobcob7/workspaces/internal/runner"
 )
 
 // runnerMailPage is how many messages the runner asks the daemon for at once
@@ -44,10 +47,14 @@ func (r *runnerMail) caller() mailapi.Caller {
 
 // Inbox lists the down-kind messages to the workspace above afterSeq, every
 // page of them. The daemon marks them delivered as it lists them. With wait it
-// blocks up to that long while there is none.
+// blocks up to that long while there is none. A failure that can pass by itself
+// is a runner.ErrMailAway.
 func (r *runnerMail) Inbox(ctx context.Context, afterSeq int64, wait time.Duration) ([]mail.Entry, error) {
 	client, err := r.dial(ctx, false)
 	if err != nil {
+		if hasErrorCode(err, codeDaemonUnavailable) {
+			return nil, fmt.Errorf("%w: %w", runner.ErrMailAway, err)
+		}
 		return nil, err
 	}
 	kinds := mail.DownKinds()
@@ -59,6 +66,9 @@ func (r *runnerMail) Inbox(ctx context.Context, afterSeq int64, wait time.Durati
 	for {
 		page, err := client.MailInbox(ctx, req)
 		if err != nil {
+			if isConnectionError(err) || isRateLimited(err) {
+				err = fmt.Errorf("%w: %w", runner.ErrMailAway, err)
+			}
 			return nil, fmt.Errorf("asking the daemon for the inbox: %w", err)
 		}
 		for i := range page.Messages {
@@ -70,6 +80,13 @@ func (r *runnerMail) Inbox(ctx context.Context, afterSeq int64, wait time.Durati
 		// Only the first page is waited for.
 		req.SinceSeq, req.WaitMS = page.NextSeq, 0
 	}
+}
+
+// isRateLimited is whether the daemon answered that it is busy, such as with
+// every long-poll taken.
+func isRateLimited(err error) bool {
+	remote, ok := errors.AsType[*daemon.RemoteError](err)
+	return ok && remote.Code == mailapi.CodeRateLimited
 }
 
 // Ask stores a question to to. A daemon that can't be reached is tried again;

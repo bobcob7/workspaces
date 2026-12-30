@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/bobcob7/workspaces/internal/machine"
@@ -9,6 +10,11 @@ import (
 )
 
 //go:generate go tool moq -out moq_test.go . processReader resultStore mailClient
+
+// ErrMailAway marks a mailClient.Inbox failure that can pass by itself, such as
+// a daemon that is restarting: a wait for mail tries again. Any other failure
+// is the daemon refusing.
+var ErrMailAway = errors.New("the mail service can't be reached for now")
 
 // processReader reads a process's start time, to tell a live runner from a
 // reused pid.

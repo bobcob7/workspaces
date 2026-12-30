@@ -151,7 +151,7 @@ func TestSession_Ask(t *testing.T) {
 			// The first look and six polls fail, one succeeds empty, one fails.
 			switch {
 			case polls <= 7 || polls == 9:
-				return nil, errors.New("the ws daemon is not running")
+				return nil, fmt.Errorf("%w: the ws daemon is not running", ErrMailAway)
 			case polls == 8:
 				return nil, nil
 			}
@@ -168,6 +168,54 @@ func TestSession_Ask(t *testing.T) {
 		sec := time.Second
 		assert.Equal(t, []time.Duration{sec, 2 * sec, 4 * sec, 8 * sec, 10 * sec, 10 * sec, sec}, pauses)
 		assert.Len(t, client.AskCalls(), 1)
+	})
+	// refusingSession is a session whose poll number n, from 1, fails with
+	// polled(n); nil lists the answer.
+	refusingSession := func(t *testing.T, polled func(n int) error) (*session, *int) {
+		t.Helper()
+		polls := 0
+		client := askMail()
+		client.InboxFunc = func(_ context.Context, _ int64, wait time.Duration) ([]mail.Entry, error) {
+			if wait == 0 {
+				return nil, nil
+			}
+			polls++
+			if err := polled(polls); err != nil {
+				return nil, err
+			}
+			return []mail.Entry{fakeEntry(1, askBoss, mail.KindAnswer)}, nil
+		}
+		s := askSession(t, client, nil)
+		s.in.Sleep = func(context.Context, time.Duration) error { return nil }
+		return s, &polls
+	}
+	t.Run("returns a refusal the daemon keeps answering with while it waits", func(t *testing.T) {
+		t.Parallel()
+		refused := errors.New("not_in_tree")
+		s, polls := refusingSession(t, func(n int) error {
+			if n > 20 {
+				return nil
+			}
+			return refused
+		})
+		_, err := s.Ask(t.Context(), "which?", nil)
+		require.ErrorIs(t, err, refused)
+		assert.Equal(t, 3, *polls)
+	})
+	t.Run("counts only refusals in a row, so one cut off by a restart is waited out", func(t *testing.T) {
+		t.Parallel()
+		s, polls := refusingSession(t, func(n int) error {
+			switch {
+			case n == 3 || n == 6:
+				return fmt.Errorf("%w: restarting", ErrMailAway)
+			case n < 9:
+				return errors.New("internal")
+			}
+			return nil
+		})
+		_, err := s.Ask(t.Context(), "which?", nil)
+		require.NoError(t, err)
+		assert.Equal(t, 9, *polls)
 	})
 	t.Run("the context ends the wait, and the wait is still reported", func(t *testing.T) {
 		t.Parallel()

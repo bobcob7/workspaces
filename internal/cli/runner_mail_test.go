@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/mailapi"
+	"github.com/bobcob7/workspaces/internal/runner"
 )
 
 func dialing(c mailClient, err error) func(context.Context, bool) (mailClient, error) {
@@ -114,6 +116,29 @@ func TestRunnerMail_InboxWait(t *testing.T) {
 	require.Len(t, calls, 2)
 	assert.Equal(t, int64(60000), calls[0].R.WaitMS)
 	assert.Zero(t, calls[1].R.WaitMS, "only the first page is waited for")
+}
+
+func TestRunnerMail_Inbox_away(t *testing.T) {
+	for name, tc := range map[string]struct {
+		dial, call error
+		away       bool
+	}{
+		"no daemon":                {dial: newError(codeDaemonUnavailable, errors.New("not running")), away: true},
+		"a dropped connection":     {call: errors.New("connection reset"), away: true},
+		"every long-poll is taken": {call: &daemon.RemoteError{Code: "rate_limited", Message: "busy"}, away: true},
+		"a refusal":                {call: &daemon.RemoteError{Code: "not_in_tree", Message: "who?"}},
+		"a failure in the daemon":  {call: &daemon.RemoteError{Code: "internal", Message: "broken"}},
+		"a dial that can't work":   {dial: newError(codeInternal, errors.New("no executable"))},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := &mailClientMock{MailInboxFunc: func(context.Context, mailapi.InboxRequest) (mailapi.Inbox, error) {
+				return mailapi.Inbox{}, tc.call
+			}}
+			_, err := (&runnerMail{workspace: "ws-1", dial: dialing(client, tc.dial)}).Inbox(t.Context(), 0, time.Minute)
+			require.ErrorIs(t, err, cmp.Or(tc.dial, tc.call))
+			assert.Equal(t, tc.away, errors.Is(err, runner.ErrMailAway))
+		})
+	}
 }
 
 // retryingMail is a runnerMail on a clock that only its pauses move, whose
