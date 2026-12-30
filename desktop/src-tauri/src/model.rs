@@ -140,6 +140,10 @@ pub struct WsLoopRun {
     /// "blocked" or "needs_attention"; null when nothing is asked.
     #[serde(default)]
     pub attention: Option<String>,
+    /// When a blocked run recorded it; null otherwise, and from an older `ws`.
+    /// Only the attention step reads it, so the frontend isn't sent it.
+    #[serde(default, skip_serializing)]
+    pub blocked_at: Option<String>,
 }
 
 /// What a review workspace reviews, from its `review.toml`.
@@ -850,6 +854,7 @@ mod tests {
             Some(WsLoopRun {
                 loop_name: "deps-bump".into(),
                 attention: Some("blocked".into()),
+                blocked_at: None,
             })
         );
     }

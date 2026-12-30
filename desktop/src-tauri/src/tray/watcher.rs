@@ -54,8 +54,28 @@ struct Inner {
     last_view: Option<TrayView>,
     /// The workspaces with an open question in the last feed.
     asking: BTreeSet<String>,
-    /// The workspaces of the blocked loop runs in the last feed.
-    blocked_runs: BTreeSet<String>,
+    /// The blocked loop runs' workspaces in the last feed, each with when its
+    /// newest item was made.
+    blocked_runs: BTreeMap<String, Option<i64>>,
+}
+
+/// Whether the feed's newest item of the blocked run `key`, made at `made`,
+/// reports the block the listing sees: it was made no earlier than that block
+/// was recorded, in whole seconds. An older `ws` doesn't say when, so any item
+/// stands in.
+fn stands_in(made: Option<&Option<i64>>, key: &str, entries: &[Entry]) -> bool {
+    let Some(made) = made else {
+        return false;
+    };
+    let since = entries
+        .iter()
+        .find(|e| e.key == key)
+        .and_then(|e| e.loop_run.as_ref()?.blocked_at.as_deref())
+        .and_then(crate::stats::time::parse_utc_ms);
+    match since {
+        Some(since) => made.is_some_and(|made| made / 1_000 >= since / 1_000),
+        None => true,
+    }
 }
 
 impl Watcher {
@@ -79,7 +99,8 @@ impl Watcher {
                 || entries.iter().any(|e| e.key == event.key && e.prompting)
         });
         loop_events.retain(|event| {
-            event.attention != Attention::Blocked || !inner.blocked_runs.contains(&event.key)
+            event.attention != Attention::Blocked
+                || !stands_in(inner.blocked_runs.get(&event.key), &event.key, entries)
         });
         inner.snapshot = snapshot;
         inner.loop_snapshot = loop_snapshot;
@@ -797,6 +818,9 @@ mod tests {
         }
     }
 
+    /// When the run of `blocked_run_events` recorded its BLOCKED.
+    const BLOCKED_AT: &str = "2026-12-08T10:00:00Z";
+
     fn loop_blocked_item(workspace: &str, quiet: bool, open: bool) -> crate::feed::Feed {
         crate::feed::Feed {
             version: String::new(),
@@ -807,6 +831,7 @@ mod tests {
                 kind: "loop_blocked".to_string(),
                 open,
                 quiet,
+                created_at: BLOCKED_AT.to_string(),
                 ..Default::default()
             }],
         }
@@ -815,11 +840,17 @@ mod tests {
     /// The listing's events for a run that is seen working, then blocked, with
     /// `feed` read before its block is announced.
     fn blocked_run_events(feed: &crate::feed::Feed) -> Vec<Event> {
+        raised_run_events("blocked", feed)
+    }
+
+    /// As `blocked_run_events`, for a run that raises `attention`.
+    fn raised_run_events(attention: &str, feed: &crate::feed::Feed) -> Vec<Event> {
         let watcher = Watcher::default();
         let mut run = entry("r", Status::NeedsInput);
         run.loop_run = Some(WsLoopRun {
             loop_name: "deps-bump".to_string(),
-            attention: Some("blocked".to_string()),
+            attention: Some(attention.to_string()),
+            blocked_at: Some(BLOCKED_AT.to_string()),
         });
         watcher.observe(&[entry("r", Status::Working)], 0);
         watcher.observe(std::slice::from_ref(&run), 4_000);
@@ -857,12 +888,76 @@ mod tests {
     }
 
     #[test]
+    fn only_a_loop_blocked_item_stands_in_for_a_blocked_run() {
+        for kind in ["question", "message", "blocked_action", "untrusted"] {
+            let mut feed = loop_blocked_item("r", false, true);
+            feed.items[0].kind = kind.to_string();
+            assert_eq!(
+                blocked_run_events(&feed),
+                vec![event("r", Attention::Blocked)],
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_loop_blocked_item_does_not_stand_in_for_a_run_that_needs_attention() {
+        let feed = loop_blocked_item("r", false, true);
+        assert_eq!(
+            raised_run_events("needs_attention", &feed),
+            vec![event("r", Attention::RunNeedsAttention)]
+        );
+    }
+
+    #[test]
+    fn an_item_of_an_earlier_block_does_not_stand_in_for_a_later_one() {
+        for open in [true, false] {
+            let mut feed = loop_blocked_item("r", false, open);
+            feed.items[0].created_at = "2026-12-08T09:59:59Z".to_string();
+            assert_eq!(
+                blocked_run_events(&feed),
+                vec![event("r", Attention::Blocked)],
+                "{open}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_item_stands_in_when_a_later_one_than_the_block_is_among_them() {
+        let mut feed = loop_blocked_item("r", false, true);
+        let mut old = feed.items[0].clone();
+        old.id = "m-0".to_string();
+        old.created_at = "2026-12-01T10:00:00Z".to_string();
+        feed.items[0].created_at = "2026-12-08T10:00:00.5Z".to_string();
+        feed.items.push(old);
+        assert_eq!(blocked_run_events(&feed), []);
+    }
+
+    #[test]
+    fn any_item_stands_in_when_an_older_ws_says_no_blocked_at() {
+        let mut feed = loop_blocked_item("r", false, true);
+        feed.items[0].created_at = "2026-12-01T10:00:00Z".to_string();
+        let watcher = Watcher::default();
+        let mut run = entry("r", Status::NeedsInput);
+        run.loop_run = Some(WsLoopRun {
+            loop_name: "deps-bump".to_string(),
+            attention: Some("blocked".to_string()),
+            blocked_at: None,
+        });
+        watcher.observe(&[entry("r", Status::Working)], 0);
+        watcher.observe(std::slice::from_ref(&run), 4_000);
+        watcher.observe_feed(&Answer::Feed(&feed, &[]));
+        assert_eq!(watcher.observe(&[run], 8_000).events, []);
+    }
+
+    #[test]
     fn observe_returns_loop_events_after_regular_ones() {
         let watcher = Watcher::default();
         let mut run = entry("r", Status::NeedsInput);
         run.loop_run = Some(WsLoopRun {
             loop_name: "deps-bump".to_string(),
             attention: Some("blocked".to_string()),
+            blocked_at: None,
         });
 
         watcher.observe(&[entry("a", Status::Working)], 0);
@@ -896,6 +991,7 @@ mod tests {
             loop_run: Some(WsLoopRun {
                 loop_name: "deps-bump".to_string(),
                 attention: attention.map(str::to_string),
+                blocked_at: None,
             }),
             status: if attention.is_some() {
                 Status::NeedsInput

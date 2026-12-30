@@ -1,6 +1,7 @@
 package claudehost
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 
@@ -31,13 +32,26 @@ func (l *loop) parentID() string {
 	return cfg.Run.Parent
 }
 
+// inputClipped reports whether input is too long to be shown whole, as the
+// approval request and the approval_request event carry it.
+func (l *loop) inputClipped(input jsontext.Value) bool {
+	return len(l.redact(string(input))) > textLimit
+}
+
 // askParent stores an approval_request for c to the parent and returns its id.
-// The input is redacted and clipped; the request id is claude's.
+// The input is redacted and clipped, and marked when it is clipped; the request
+// id is claude's.
 func (l *loop) askParent(c *claude.StreamControl, parent string) (string, error) {
-	data, err := json.Marshal(map[string]string{
-		"tool":       field(l.redact, c.Tool),
-		"input":      field(l.redact, string(c.Input)),
-		"request_id": c.RequestID,
+	clipped := l.inputClipped(c.Input)
+	body := "Approve or deny the " + field(l.redact, c.Tool) + " call with: ws machine reply <this id> --allow|--deny"
+	if clipped {
+		body = "The " + field(l.redact, c.Tool) + " call's input is too long to show whole, so it can't be allowed. Deny it with: ws machine reply <this id> --deny"
+	}
+	data, err := json.Marshal(mail.ApprovalData{
+		Tool:           field(l.redact, c.Tool),
+		Input:          field(l.redact, string(c.Input)),
+		InputTruncated: clipped,
+		RequestID:      c.RequestID,
 	})
 	if err != nil {
 		return "", fmt.Errorf("encoding the approval request: %w", err)
@@ -48,7 +62,7 @@ func (l *loop) askParent(c *claude.StreamControl, parent string) (string, error)
 		From:    mail.Party{Kind: mail.PartyAgent, Workspace: cfg.Files.ID, Role: cfg.Run.Role},
 		To:      mail.Party{Kind: mail.PartyAgent, Workspace: parent},
 		Subject: approvalSubject + ": " + field(l.redact, c.Tool),
-		Body:    "Approve or deny the " + field(l.redact, c.Tool) + " call with: ws machine reply <this id> --allow|--deny",
+		Body:    body,
 		Data:    data,
 	})
 	if err != nil {

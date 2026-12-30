@@ -282,6 +282,58 @@ func TestServiceReply_approves(t *testing.T) {
 		}
 		assert.Empty(t, f.appr.ApproveCalls())
 	})
+	t.Run("nobody allows a request whose input was cut, and it may still be denied", func(t *testing.T) {
+		for name, c := range map[string]struct {
+			by        Identity
+			workspace string
+		}{"the parent": {by: agent("boss")}, "the person": {by: Identity{Kind: mailapi.KindPerson}, workspace: "kid"}} {
+			f := newFixture(t)
+			q := approvalAsk(f, `{"tool":"Bash","input":"echo","input_truncated":true,"request_id":"req-1"}`)
+			before := len(f.mem.appends)
+			_, err := f.svc.Reply(t.Context(), c.by, mailapi.ReplyRequest{Workspace: c.workspace, ID: q.ID, Allow: new(true)})
+			assertCode(t, err, mailapi.CodeUsage)
+			require.ErrorContains(t, err, "deny", name)
+			assert.Len(t, f.mem.appends, before, "nothing is stored: %s", name)
+			assert.Empty(t, f.appr.ApproveCalls(), name)
+			_, err = f.svc.Reply(t.Context(), c.by, mailapi.ReplyRequest{Workspace: c.workspace, ID: q.ID, Allow: new(false)})
+			require.NoError(t, err, name)
+			require.Len(t, f.appr.ApproveCalls(), 1, name)
+			assert.False(t, f.appr.ApproveCalls()[0].D.Allow, name)
+		}
+	})
+	t.Run("nobody allows a request whose data can't be read", func(t *testing.T) {
+		for name, data := range map[string]string{
+			"cut off":                  `{"input":"echo"`,
+			"not an object":            `"echo"`,
+			"a mark that is no bool":   `{"input_truncated":"yes"}`,
+			"a repeated truncated key": `{"input_truncated":true,"input_truncated":false}`,
+		} {
+			f := newFixture(t)
+			q := approvalAsk(f, data)
+			before := len(f.mem.appends)
+			_, err := f.svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: q.ID, Allow: new(true)})
+			assertCode(t, err, mailapi.CodeUsage)
+			assert.Len(t, f.mem.appends, before, "nothing is stored: %s", name)
+			assert.Empty(t, f.appr.ApproveCalls(), name)
+		}
+	})
+	t.Run("the person decides only a request that went up the tree on this machine", func(t *testing.T) {
+		remote := mail.Party{Kind: mail.PartyAgent, Workspace: "kid", Environment: "linux-server"}
+		for name, ends := range map[string]struct{ from, to mail.Party }{
+			"a child on another environment":  {remote, agentParty("boss")},
+			"a parent on another environment": {agentParty("kid"), mail.Party{Kind: mail.PartyAgent, Workspace: "boss", Environment: "linux-server"}},
+			"one that went down the tree":     {agentParty("boss"), agentParty("kid")},
+			"one between siblings":            {agentParty("kid"), agentParty("kid2")},
+		} {
+			f := newFixture(t)
+			q := f.mem.add(mail.Message{Kind: mail.KindApprovalRequest, From: ends.from, To: ends.to, Data: jsontext.Value(`{"request_id":"req-1"}`)}, mail.StateRead)
+			before := len(f.mem.appends)
+			_, err := f.svc.Reply(t.Context(), Identity{Kind: mailapi.KindPerson}, mailapi.ReplyRequest{Workspace: "kid", ID: q.ID, Allow: new(true)})
+			assertCode(t, err, mailapi.CodeNoMessage)
+			assert.Len(t, f.mem.appends, before, name)
+			assert.Empty(t, f.appr.ApproveCalls(), name)
+		}
+	})
 	t.Run("a deny is handed over as a deny", func(t *testing.T) {
 		f := newFixture(t)
 		q := approvalAsk(f, `{"request_id":"req-2"}`)

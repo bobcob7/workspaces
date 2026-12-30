@@ -180,31 +180,9 @@ func (m *Manager) awakeOnce() func(ctx context.Context) bool {
 // continueOne reads c's session and its limit, and sends it
 // ContinueMessage if it's due and the machine is fully awake.
 func (m *Manager) continueOne(ctx context.Context, c *Continued, sessions []claude.Session, awake func(context.Context) bool, dryRun bool) {
-	s := findSession(sessions, c.SessionID)
-	if s == nil {
-		c.State = StateUnknown
-		return
-	}
-	if c.Err = m.inWorkspace(&c.Workspace, s); c.Err != nil {
-		return
-	}
-	now := m.now()
-	if c.State = stateOf(s, now); c.State != StateIdle {
-		return
-	}
-	limit, err := m.claude.UsageLimit(s, ContinueMessage)
-	if err != nil {
-		m.warn("not continuing workspace %s: %v", c.Workspace.ID, err)
-		return
-	}
-	if c.Limit = limit; limit == nil {
-		return
-	}
+	s := m.dueSession(c, sessions)
 	switch {
-	case limit.Tries >= maxTries:
-		c.Action = ActionGaveUp
-	case !due(limit, now):
-		c.Action = ActionWaiting
+	case s == nil:
 	case !awake(ctx):
 		c.Action = ActionAsleep
 	case dryRun:
@@ -212,6 +190,41 @@ func (m *Manager) continueOne(ctx context.Context, c *Continued, sessions []clau
 	default:
 		m.send(ctx, c, s)
 	}
+}
+
+// dueSession is c's session among sessions, if it's idle at a usage limit that
+// is due a ContinueMessage. Otherwise it is nil, and c says why.
+func (m *Manager) dueSession(c *Continued, sessions []claude.Session) *claude.Session {
+	c.Limit = nil
+	s := findSession(sessions, c.SessionID)
+	if s == nil {
+		c.State = StateUnknown
+		return nil
+	}
+	if c.Err = m.inWorkspace(&c.Workspace, s); c.Err != nil {
+		return nil
+	}
+	now := m.now()
+	if c.State = stateOf(s, now); c.State != StateIdle {
+		return nil
+	}
+	limit, err := m.claude.UsageLimit(s, ContinueMessage)
+	if err != nil {
+		m.warn("not continuing workspace %s: %v", c.Workspace.ID, err)
+		return nil
+	}
+	if c.Limit = limit; limit == nil {
+		return nil
+	}
+	switch {
+	case limit.Tries >= maxTries:
+		c.Action = ActionGaveUp
+	case !due(limit, now):
+		c.Action = ActionWaiting
+	default:
+		return s
+	}
+	return nil
 }
 
 // due reports whether, at now, limit has reset, with resetGrace to spare,
@@ -236,6 +249,9 @@ func LockSend(ctx context.Context, stateDir, id string) (unlock func(), err erro
 	return unlock, nil
 }
 
+// send types ContinueMessage into s under its send lock. Another typist may
+// have held the lock and given the session a turn, so what made it due is read
+// again once the lock is taken.
 func (m *Manager) send(ctx context.Context, c *Continued, s *claude.Session) {
 	unlock, err := LockSend(ctx, m.stateDir, c.Workspace.ID)
 	if err != nil {
@@ -243,6 +259,14 @@ func (m *Manager) send(ctx context.Context, c *Continued, s *claude.Session) {
 		return
 	}
 	defer unlock()
+	sessions, err := m.claude.Agents(ctx, claude.ListOptions{All: true})
+	if err != nil {
+		c.Err = fmt.Errorf("continuing Claude Code session %s: %w", s.ID, err)
+		return
+	}
+	if s = m.dueSession(c, sessions); s == nil {
+		return
+	}
 	m.ensureTrust(ctx, &c.Workspace, s.ID)
 	m.route(&c.Workspace, s.ID)
 	if err := m.claude.Send(ctx, s, ContinueMessage); err != nil {

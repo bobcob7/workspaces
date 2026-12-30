@@ -149,10 +149,8 @@ func (m *followMail) poll(ctx context.Context, delivered map[string]bool) error 
 			return nil
 		}
 		m.warned = false
-		for i := range got.Messages {
-			if err := m.line(&got.Messages[i], delivered); err != nil {
-				return err
-			}
+		if err := m.lines(got.Messages, delivered); err != nil {
+			return err
 		}
 		advanced := got.NextSeq > m.after
 		if advanced {
@@ -162,6 +160,20 @@ func (m *followMail) poll(ctx context.Context, delivered map[string]bool) error 
 			return nil
 		}
 	}
+}
+
+// lines prints the entries of a watch that are mail to or from the child. The
+// watch also carries the decisions on requests to the child, which are neither.
+func (m *followMail) lines(entries []mailapi.Entry, delivered map[string]bool) error {
+	for i := range entries {
+		if e := &entries[i]; e.From.Workspace != m.child && e.To.Workspace != m.child {
+			continue
+		}
+		if err := m.line(&entries[i], delivered); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // watch is one Mail.Watch from m.after, or nil when the daemon did not answer

@@ -120,9 +120,11 @@ func (a *App) typeInto(ctx context.Context, ws *workspace.Workspace, s *claude.S
 
 // typeWith types message into s, the Claude Code session of ws: it writes the
 // trust the session needs (ADR 0101), routes the session to its config
-// directory (ADR 0085), and sends. Everything that types into a session goes
-// through here; the caller holds the session's send lock. A trust that can't
-// be written is a warning, as the folder may be trusted already.
+// directory (ADR 0085), and sends. Everything in this package that types into a
+// session goes through here; ws continue's lifetime.Manager.send does the same
+// steps itself, so a new step before a send is needed in both. The caller holds
+// the session's send lock. A trust that can't be written is a warning, as the
+// folder may be trusted already.
 func (a *App) typeWith(ctx context.Context, ws *workspace.Workspace, s *claude.Session, message string, warn func(...string)) error {
 	trustErr := trustKeeper{app: a, warn: warn}.EnsureTrust(ctx, ws)
 	if trustErr != nil {

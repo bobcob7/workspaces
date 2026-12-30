@@ -831,6 +831,17 @@ func TestFollowMail_poll(t *testing.T) {
 		require.NoError(t, m.poll(t.Context(), nil))
 		assert.Equal(t, int64(5), m.after)
 	})
+	t.Run("a decision the watch carries for a request to the child is not a mail row of it", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		// The person decided the request of a's own child: neither to nor from a.
+		decision := mailEntry("m9", mail.StateQueued)
+		decision.Kind, decision.To.Workspace = mail.KindDecision, "grandchild"
+		e.app.dialMail = watchedMail(t, decision, mailEntry("m1", mail.StateQueued))
+		m := &followMail{app: e.app, child: "a", printed: map[string]bool{}}
+		require.NoError(t, m.poll(t.Context(), nil))
+		assert.Contains(t, e.stdout.String(), `"m1"`)
+		assert.NotContains(t, e.stdout.String(), `"m9"`)
+	})
 }
 
 func TestStripTerminalControls(t *testing.T) {
