@@ -905,3 +905,16 @@ func (e *tickEnv) writersApp(stdout, stderr io.Writer) *App {
 	e.app.stderr = stderr
 	return e.app
 }
+
+func TestApp_startLoopRunnerRun(t *testing.T) {
+	e := newRunnerEnv(t, runnerToml)
+	e.app.loopData = loop.NewDataStore(e.app.paths.State)
+	run, ws, err := e.app.startLoopRunnerRun(t.Context(), &loop.Loop{Name: "deps", Runner: loop.RunnerWS}, "bump")
+	require.NoError(t, err)
+	assert.Equal(t, ws.ID, run.Workspace)
+	assert.Equal(t, "deps", readRun(t, e, ws.ID).Loop)
+	mark, found, err := e.app.loopData.ReadRunMark(ws.ID)
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, "deps", mark.Loop)
+}
