@@ -58,6 +58,7 @@ func TestApprover_request(t *testing.T) {
 		assert.Equal(t, "Bash", data.Tool)
 		assert.Equal(t, "req-1", data.RequestID)
 		assert.Contains(t, data.Input, "touch x")
+		assert.NotContains(t, string(e.Data), "input_truncated", "a whole input is not marked")
 	})
 	t.Run("the tool input is redacted and clipped before it reaches the parent", func(t *testing.T) {
 		t.Parallel()
@@ -68,9 +69,13 @@ func TestApprover_request(t *testing.T) {
 		got := r.requests(t)
 		require.Len(t, got, 1)
 		var data struct {
-			Input string `json:"input"`
+			Input     string `json:"input"`
+			Truncated bool   `json:"input_truncated"`
 		}
 		require.NoError(t, json.Unmarshal(got[0].Data, &data))
+		assert.True(t, data.Truncated, "a clipped input is marked")
+		assert.Contains(t, got[0].Body, "--deny")
+		assert.NotContains(t, got[0].Body, "--allow")
 		assert.NotContains(t, data.Input, testAPIKey)
 		assert.Contains(t, data.Input, "echo ")
 		assert.LessOrEqual(t, len(data.Input), textLimit)
@@ -205,6 +210,26 @@ func TestApprover_decision(t *testing.T) {
 		r.awaitStatus(t, "needs approval", needsApproval)
 		require.NoError(t, s.Approve(t.Context(), session.Decision{RequestID: "req-1", Allow: true}))
 		assert.Equal(t, "person", r.events(t, "approval")[0]["by"])
+	})
+	t.Run("an input too long to show is never allowed, whoever decides, and may be denied", func(t *testing.T) {
+		t.Parallel()
+		for name, tc := range map[string]struct{ approver, by string }{
+			"the person":         {config.ApproverPerson, ""},
+			"the parent":         {config.ApproverParent, "parent:parent-1"},
+			"the person for one": {config.ApproverParent, ""},
+		} {
+			r := parentRig(t, tc.approver)
+			r.cfg.Run.Prompt = "ask echo " + strings.Repeat("x", 3*textLimit)
+			s := r.open(t)
+			r.awaitStatus(t, "needs approval", needsApproval)
+			err := s.Approve(t.Context(), session.Decision{RequestID: "req-1", Allow: true, By: tc.by})
+			require.ErrorIs(t, err, session.ErrInputNotShown, name)
+			assert.Equal(t, "needs_approval", r.status(t).State, name)
+			assert.Empty(t, r.events(t, "approval"), name)
+			require.NoError(t, s.Approve(t.Context(), session.Decision{RequestID: "req-1", By: tc.by}), name)
+			r.awaitStatus(t, "idle", idleWithTurns(1))
+			assert.Equal(t, false, r.events(t, "approval")[0]["allow"], name)
+		}
 	})
 	t.Run("an unanswered request is denied after approval_timeout", func(t *testing.T) {
 		t.Parallel()

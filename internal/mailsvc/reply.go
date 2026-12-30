@@ -144,6 +144,16 @@ func (s *Service) approve(ctx context.Context, q *mail.Entry, d *mail.Decision, 
 	}
 }
 
+// inputTruncated is whether q, an approval request, doesn't show the whole
+// input of its call. Data that can't be read is taken as not showing it.
+func inputTruncated(q *mail.Entry) bool {
+	var data mail.ApprovalData
+	if len(q.Data) == 0 {
+		return false
+	}
+	return json.Unmarshal(q.Data, &data) != nil || data.InputTruncated
+}
+
 // personRoot is the mailbox that holds a person's message, from a workspace of
 // its tree: a person has no tree of its own.
 func (s *Service) personRoot(workspace string) (string, error) {
@@ -176,6 +186,9 @@ func (s *Service) replyMessage(f *sender, q *mail.Entry, r *mailapi.ReplyRequest
 	}
 	if err := s.checkAnswerable(f, q); err != nil {
 		return mail.Message{}, err
+	}
+	if kind == mail.KindDecision && *r.Allow && inputTruncated(q) {
+		return mail.Message{}, mailapi.Errorf(mailapi.CodeUsage, "%s can't be allowed: its tool input is too long to show whole; deny it", q.ID)
 	}
 	if kind == mail.KindAnswer {
 		if err := needText(r.Body); err != nil {

@@ -320,6 +320,16 @@ describe("ConversationView messages and approvals", () => {
     expect(api.mailReply).toHaveBeenCalledWith("m-9", "", false);
   });
 
+  it("offers only Deny for an input too long to show whole, and says why", async () => {
+    const data = { tool: "Bash", input: "echo harmless", input_truncated: true, request_id: "r1" };
+    const api = renderRunner([], [{ ...approval, data }]);
+    const card = await screen.findByRole("group", { name: "Approval requested" });
+    expect(card).toHaveTextContent("too long to show whole");
+    expect(screen.queryByRole("button", { name: "Allow" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Deny" }));
+    expect(api.mailReply).toHaveBeenCalledWith("m-9", "", false);
+  });
+
   it("shows no card for an answered approval", async () => {
     renderRunner([messageItem], [{ ...approval, state: "answered" }]);
     await screen.findByText("Use the cache");

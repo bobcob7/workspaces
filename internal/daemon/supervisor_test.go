@@ -1541,6 +1541,14 @@ func TestSupervisor_SendApprove(t *testing.T) {
 		sup := f.supervisorWith(f.starter(), hs, nil)
 		assertRemoteCode(t, sup.Approve(t.Context(), "ws-1", session.Decision{RequestID: "r"}), "no_approval")
 	})
+	t.Run("an allow of an input that was not shown is input_not_shown", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		hs := headlessMock(true)
+		hs.ApproveFunc = func(context.Context, string, session.Decision) error { return session.ErrInputNotShown }
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		assertRemoteCode(t, sup.Approve(t.Context(), "ws-1", session.Decision{RequestID: "r", Allow: true}), "input_not_shown")
+	})
 	t.Run("a remote error exposes its code to the session package", func(t *testing.T) {
 		var coded interface{ ErrorCode() string } = &RemoteError{Code: "x"}
 		assert.Equal(t, "x", coded.ErrorCode())

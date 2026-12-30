@@ -110,6 +110,7 @@ reach.
 | No text, a `--kind` a person doesn't send, or a bad flag; `watch` with no workspace, a negative `--after-seq`, or `--wait` over 30s; `feed` with `--wait` over 30s; `read` with more than 100 ids; `allow` without `--sha256`, of an item that can't be allowed, or with another command's hash | `usage` | 2 |
 | Text over 32 KiB | `message_too_large` | 2 |
 | `read` with a child's question | `not_in_tree` | 4 |
+| `reply --allow` of an approval request whose tool input is too long to show whole: only `--deny` | `usage` | 2 |
 | `allow` of an item that is closed or no longer the newest blocked action | `not_a_question` | 4 |
 | A message that takes no answer, or is already answered | `not_a_question`, `already_answered` | 4 |
 | The ws daemon, which owns the mail, is not running: nothing was stored (`list` read nothing). Ask the person to start it, then retry; with `details.idempotency_key` the message may have been stored: run `ws message list` | `daemon_unavailable` | 1 |

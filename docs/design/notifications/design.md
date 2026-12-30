@@ -490,6 +490,8 @@ inbox.
   does, and only for state `read` on a message to the person.
 - `Reply`: the addressee check gets two exceptions, `lateForPerson(q, now)` and a
   child's approval request to an ancestor, which the person may decide at once.
+  Whoever decides, an allow of a request whose input was cut
+  (`input_truncated`, over 2 KiB) is refused: an allow runs the whole input.
 - Reply and withdraw read the state, then append. Two at once could both pass
   the check, so both run under one lock per root in `mailsvc`.
 

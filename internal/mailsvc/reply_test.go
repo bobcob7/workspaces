@@ -282,6 +282,25 @@ func TestServiceReply_approves(t *testing.T) {
 		}
 		assert.Empty(t, f.appr.ApproveCalls())
 	})
+	t.Run("nobody allows a request whose input was cut, and it may still be denied", func(t *testing.T) {
+		for name, c := range map[string]struct {
+			by        Identity
+			workspace string
+		}{"the parent": {by: agent("boss")}, "the person": {by: Identity{Kind: mailapi.KindPerson}, workspace: "kid"}} {
+			f := newFixture(t)
+			q := approvalAsk(f, `{"tool":"Bash","input":"echo","input_truncated":true,"request_id":"req-1"}`)
+			before := len(f.mem.appends)
+			_, err := f.svc.Reply(t.Context(), c.by, mailapi.ReplyRequest{Workspace: c.workspace, ID: q.ID, Allow: new(true)})
+			assertCode(t, err, mailapi.CodeUsage)
+			assert.ErrorContains(t, err, "deny", name)
+			assert.Len(t, f.mem.appends, before, "nothing is stored: %s", name)
+			assert.Empty(t, f.appr.ApproveCalls(), name)
+			_, err = f.svc.Reply(t.Context(), c.by, mailapi.ReplyRequest{Workspace: c.workspace, ID: q.ID, Allow: new(false)})
+			require.NoError(t, err, name)
+			require.Len(t, f.appr.ApproveCalls(), 1, name)
+			assert.False(t, f.appr.ApproveCalls()[0].D.Allow, name)
+		}
+	})
 	t.Run("a deny is handed over as a deny", func(t *testing.T) {
 		f := newFixture(t)
 		q := approvalAsk(f, `{"request_id":"req-2"}`)
