@@ -66,7 +66,8 @@ type mailSentJSON struct {
 // mailAskJSON is the output of ask.
 type mailAskJSON struct {
 	mailSentJSON
-	// TimedOut is whether the wait ended with no answer; null without a wait.
+	// TimedOut is whether the wait passed with the question still open; null
+	// without a wait.
 	TimedOut *bool `json:"timed_out"`
 	// Closed is why the question takes no answer any more, or null.
 	Closed *string `json:"closed"`
@@ -337,7 +338,8 @@ func (a *App) finishAsk(ctx context.Context, caller mailapi.Caller, out *mailAsk
 	if err != nil {
 		return err
 	}
-	out.TimedOut = new(waited.Entry == nil)
+	// A closed question ends the wait early: it is not a timeout.
+	out.TimedOut = new(waited.Entry == nil && waited.Closed == "")
 	if waited.Entry != nil {
 		item := itemJSON(waited.Entry)
 		out.Answer = &item

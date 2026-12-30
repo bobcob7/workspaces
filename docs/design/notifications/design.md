@@ -457,8 +457,9 @@ flags.
 `--wait=forever` calls `Mail.Wait` in a loop of 9 min 30 s:
 
 - An answer: print it, exit 0.
-- `closed` set: print it, exit 0. `Mail.Wait` returns at once for a closed
-  question, so a loop that looks only at `timed_out` would spin.
+- `closed` set: print it, exit 0, with `timed_out` `false`, as `--wait DUR`
+  does too. `Mail.Wait` returns at once for a closed question, so a loop that
+  looks only at its own `TimedOut` would spin.
 - The daemon is gone: start it again and retry every 5 s for up to 10 minutes,
   then `daemon_unavailable`. The question stays stored.
 

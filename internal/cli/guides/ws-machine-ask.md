@@ -66,7 +66,8 @@ always JSON; `--json` changes nothing.
 
 With `--wait`, `answer` is the answering message (the shape of an `inbox`
 item), or `null` with `"timed_out": true` when `DUR` passed first; a
-timeout exits 0. Without `--wait` `answer` and `timed_out` are `null`.
+timeout exits 0. `timed_out` is `false` when the question closed, however you
+waited: check `closed` before waiting again. Without `--wait` `answer` and `timed_out` are `null`.
 
 A question that takes no answer any more ends the wait with `"closed"`:
 `"withdrawn"` or `"expired"`, and exit 0; otherwise `closed` is `null`. Ctrl-C ends the wait, and the
