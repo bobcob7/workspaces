@@ -145,6 +145,10 @@ so the run's history says how it went:
   `ws machine ask person` (`loop_run`). When the person answers in the conversation, the
   agent carries on and records `PASS`, `FAIL` or `BLOCKED` again; until
   it does, the run stays blocked.
+- `BLOCKED` works the same way on both runners, but a `ws` runner run ends when
+  it records it: it has no conversation to answer in, and the run stays
+  blocked. Its agent can also call `record_result` with `BLOCKED` and the
+  question as the report; it has no `ask` tool.
 
 A run that goes idle without recording a verdict needs attention: it is
 shown and notified the same way. End the prompt with the verdict step,
