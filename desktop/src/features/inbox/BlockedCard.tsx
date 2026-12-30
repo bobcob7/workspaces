@@ -177,7 +177,7 @@ export const BlockedCard = ({ item }: { readonly item: FeedItem }): JSX.Element 
               {blocked !== null && blocked.held_reason !== "" && <p className={styles.muted}>{plainText(blocked.held_reason)}</p>}
             </>
           )}
-          {item.open && blocked !== null && !blocked.allow && !unsure && !item.agentEnded && (
+          {item.open && blocked !== null && !blocked.allow && delivery === "" && !unsure && !item.agentEnded && (
             <Alert severity="warning" role="presentation">
               {refusal(blocked.allow_refused)}
             </Alert>

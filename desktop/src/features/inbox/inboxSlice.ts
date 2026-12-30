@@ -1,5 +1,5 @@
 import { createAction, createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import { toAppError, type FeedAnswer, FeedItem, type FeedItemType, type FeedState } from "../../api";
+import { toAppError, type FeedAnswer, type FeedItem, type FeedItemType, type FeedState } from "../../api";
 import { createRefreshQueue } from "../../refetch";
 import type { RootState } from "../../store";
 import { createAppThunk } from "../../thunk";

@@ -59,7 +59,9 @@ A `blocked_action` of an agent that isn't `claude` can't be allowed:
 `blocked.allow` is false and `blocked.allow_refused` is `no_terminal`, as it has
 no terminal to type into. Send the agent a message instead. One whose session
 record `ws` can't read is `unreadable_record`: it shows as `claude`, but `ws`
-can't tell how it runs, so it isn't typed into.
+can't tell how it runs, so it isn't typed into. Meanwhile one that may have been
+typed is still `maybe_sent`, and one whose approval waits keeps its `delivery`
+and `held_reason`, with `allow` false and an empty `allow_refused`.
 
 The `body` of a `blocked_action` item is empty: the command is
 `blocked.command`, which is never cut.

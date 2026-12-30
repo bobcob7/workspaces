@@ -155,6 +155,12 @@ describe("BlockedCard", () => {
     expect(screen.queryByRole("button", { name: "Allow this action" })).not.toBeInTheDocument();
   });
 
+  it("gives no refusal for an approval that waits while it can't be offered", () => {
+    show(item({}, { allow: false, delivery: "waiting" }));
+    expect(screen.getByText("Not typed yet")).toBeInTheDocument();
+    expect(screen.queryByText(/can't be allowed from here/)).not.toBeInTheDocument();
+  });
+
   const unsure: Partial<FeedBlocked> = {
     allow: false,
     allow_refused: "maybe_sent",
