@@ -47,6 +47,9 @@ type Input struct {
 	// Mail is the daemon's mail service, which the run reads its inbox through
 	// (ws runner children); nil reads none.
 	Mail mailClient
+	// AsksThroughWS gives the run its ask and send_message tools, with Mail;
+	// false for a workspace of another machine.
+	AsksThroughWS bool
 	// Sleep waits between retries; nil waits on the wall clock.
 	Sleep func(ctx context.Context, d time.Duration) error
 }
@@ -89,7 +92,8 @@ func (c runClock) Sleep(ctx context.Context, d time.Duration) error {
 // session is one process run's state.
 type session struct {
 	in        Input
-	mailSeq   int64 // the highest seq of a message the daemon listed to this run
+	mailSeq   int64           // the highest seq of a message the daemon listed to this run
+	seen      map[string]bool // ids of the messages a resumed run's history holds
 	run       Run
 	logOut    io.Writer
 	logFile   *os.File
@@ -409,6 +413,9 @@ func (s *session) resumeHistory() ([]llm.Message, int, error) {
 		return nil, 0, fmt.Errorf("reading transcript: %w", err)
 	}
 	history = dropUnanswered(history)
+	if s.seen, err = takenMessages(s.in.Files.Transcript(), history); err != nil {
+		return nil, 0, err
+	}
 	s.prior = resumePrior(s.prior, &s.run)
 	s.writeEvent(step, "restart", restartEvent{Restarts: s.restarts, Reason: "resume", TraceID: s.run.TraceID})
 	return history, step, nil
@@ -546,6 +553,9 @@ func (s *session) systemPrompt(toolset agent.Toolset) (string, error) {
 		Deferred:     deferred,
 		Unavailable:  s.mcpFailed(),
 		Instructions: instructions,
+		Asks:         s.mails(),
+		Sends:        s.mails(),
+		MailTo:       s.mailTo(),
 	})
 	if err != nil || s.in.SessionInstructions == "" {
 		return prompt, err

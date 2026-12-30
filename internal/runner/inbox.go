@@ -35,7 +35,7 @@ func (s *session) inbox(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("finding the lineage of %s: %w", id, err)
 	}
-	entries, err := s.in.Mail.Inbox(ctx, s.mailSeq)
+	entries, err := s.in.Mail.Inbox(ctx, s.mailSeq, 0)
 	if err != nil {
 		return nil, fmt.Errorf("reading the queued messages of %s: %w", id, err)
 	}
@@ -54,6 +54,9 @@ func (s *session) inbox(ctx context.Context) ([]string, error) {
 // frameEntry frames e for the model when mail.FramedDown admits it, marks it
 // delivered and writes its message_in event.
 func (s *session) frameEntry(ctx context.Context, e *mail.Entry, ancestors []string) (string, bool) {
+	if s.seen[e.ID] {
+		return "", false
+	}
 	rel, ok := mail.FramedDown(&e.Message, ancestors)
 	if !ok {
 		return "", false

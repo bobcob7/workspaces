@@ -44,6 +44,8 @@ func (r *run) handleCall(ctx context.Context, call llm.ToolCall) *exitInfo {
 		return ex
 	}
 	res, err := r.agent.cfg.Tools.Call(WithToolCallID(ctx, call.ID), call.Name, call.Arguments)
+	// Waiting for a person or agent doesn't use the time budget.
+	r.started = r.started.Add(res.Waited)
 	return r.answer(call, res, err)
 }
 

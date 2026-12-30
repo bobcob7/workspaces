@@ -121,7 +121,11 @@ verdict wins over these, and a child stopped on purpose with no verdict is
 A `ws` child records its own verdict, or `ws` records a fail verdict for
 it with a report whose first line gives the reason, such as `ws runner:
 looping`. Read its log with `ws machine logs <id>`, not `claude logs`. It
-can't be attached to or sent messages.
+can't be attached to. It reads the messages you send it before its next
+request, and asks you with its `ask` tool, which waits for your reply
+(`ws machine wait` returns with `outcome: "input"`); `send_message` tells you
+something without waiting. A `claude-headless` child asks with
+`ws machine ask parent` and ends its turn, and your reply starts its next one.
 
 ## Flags
 

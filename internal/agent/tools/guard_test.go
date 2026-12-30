@@ -3,6 +3,7 @@ package tools
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -121,4 +122,10 @@ func TestCheckCommand(t *testing.T) {
 			require.ErrorContains(t, err, tt.wantErr)
 		})
 	}
+}
+
+func TestCheckCommand_NamesTheMailTools(t *testing.T) {
+	err := CheckCommand("ws machine ask person hello", "feat/x")
+	require.Error(t, err)
+	assert.True(t, strings.HasSuffix(err.Error(), "; to ask or tell someone, use the ask or send_message tool"), err.Error())
 }

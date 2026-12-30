@@ -503,3 +503,16 @@ func TestApp_supervisorConfig(t *testing.T) {
 	assert.Equal(t, "/bin/ws", cfg.Exe)
 	assert.True(t, cfg.ResumeOnStart)
 }
+
+func TestApp_runnerInput(t *testing.T) {
+	a := &App{}
+	t.Run("a workspace of this machine asks through ws", func(t *testing.T) {
+		in := a.runnerInput(&workspace.Workspace{ID: "ws-1"}, false)
+		assert.True(t, in.AsksThroughWS)
+		assert.NotNil(t, in.Mail)
+	})
+	t.Run("a workspace of another machine does not", func(t *testing.T) {
+		in := a.runnerInput(&workspace.Workspace{ID: "ws-1", Environment: "laptop"}, false)
+		assert.False(t, in.AsksThroughWS)
+	})
+}
