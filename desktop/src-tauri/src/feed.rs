@@ -53,6 +53,10 @@ pub struct FeedItem {
     pub answer: Option<Value>,
     pub blocked: Option<Value>,
     pub untrusted: Option<Value>,
+    /// "claude", "claude-headless" or "ws"; "" from an older `ws`.
+    pub runner: String,
+    /// The agent has exited and can't be started again.
+    pub agent_ended: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -683,6 +687,20 @@ mod tests {
         let newest = crate::stats::time::parse_utc_ms("2026-12-08T10:00:00Z");
         assert!(newest.is_some());
         assert_eq!(runs.get("w1"), Some(&newest));
+    }
+
+    #[test]
+    fn the_runner_and_its_end_reach_the_app() {
+        let read = |json: &str| {
+            let item: FeedItem = serde_json::from_str(json).unwrap();
+            serde_json::to_value(item).unwrap()
+        };
+        let ended = read(r#"{"id":"m-1","runner":"ws","agent_ended":true}"#);
+        assert_eq!(ended["runner"], "ws");
+        assert_eq!(ended["agentEnded"], true);
+        let older = read(r#"{"id":"m-1"}"#);
+        assert_eq!(older["runner"], "");
+        assert_eq!(older["agentEnded"], false);
     }
 
     #[test]
