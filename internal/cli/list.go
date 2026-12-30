@@ -101,6 +101,8 @@ type listWorkspaceJSON struct {
 type listLoopRunJSON struct {
 	Loop      string  `json:"loop"`
 	Attention *string `json:"attention"`
+	// BlockedAt is when the run recorded BLOCKED, while attention is blocked.
+	BlockedAt *string `json:"blocked_at"`
 }
 
 type listSessionJSON struct {
@@ -707,12 +709,13 @@ func (a *App) loopRunInfo(e *lifetime.Entry) *listLoopRunJSON {
 		return nil
 	}
 	verdict := ""
+	var recordedAt time.Time
 	rec, err := machine.NewStore(a.paths.State).Read(id, id)
 	switch {
 	case err != nil:
 		a.warnOnce(fmt.Sprintf("couldn't read workspace %s's machine record: %v", id, err))
 	case rec.Result != nil:
-		verdict = rec.Result.Verdict
+		verdict, recordedAt = rec.Result.Verdict, rec.Result.RecordedAt
 	}
 	state := ""
 	if e.Session != nil {
@@ -721,6 +724,9 @@ func (a *App) loopRunInfo(e *lifetime.Entry) *listLoopRunJSON {
 	info := &listLoopRunJSON{Loop: mark.Loop}
 	if attention := loop.AttentionOf(state, verdict); attention != loop.AttentionNone {
 		info.Attention = optional(string(attention))
+		if attention == loop.AttentionBlocked {
+			info.BlockedAt = optional(formatTime(recordedAt))
+		}
 	}
 	return info
 }

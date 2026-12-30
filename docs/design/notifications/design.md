@@ -727,7 +727,11 @@ nothing. **The first run ever** marks everything as seen.
 While an agent has an open question, the listing's own "needs input" and "done"
 events for it are dropped, or each question would alert twice, unless the
 question is quiet or the agent is showing a prompt or dialog. In the same way a
-blocked loop run's item stands in for the listing's own alert for that run.
+blocked loop run's item stands in for the listing's own alert for that run,
+but only the item of this block: one made no earlier than the run's
+`loop_run.blocked_at`. An item from an earlier block stands in for nothing, so a
+report that failed leaves the listing to alert (which ADR 0057 does once per run
+while the app runs).
 
 | Item | Title | Body |
 |---|---|---|

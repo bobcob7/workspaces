@@ -122,7 +122,9 @@ sent, so they can be out of date; see `stale` below.
 - `loop_run`: the loop a workspace runs, and what its run asks of a person,
   or `null` for any other workspace. `attention` is `blocked` (the run
   recorded `BLOCKED`), `needs_attention` (it went idle without a verdict),
-  or `null`. For example `{"loop": "deps-bump", "attention": "blocked"}`.
+  or `null`. `blocked_at` is when a blocked run recorded it, else `null`. For
+  example `{"loop": "deps-bump", "attention": "blocked",
+  "blocked_at": "2026-12-08T10:00:00Z"}`.
   A hidden loop run with attention is listed without `-a` and is not
   counted in `hidden_count`; the table shows it as `(blocked)` or
   `(needs attention)` in place of `(hidden)`.

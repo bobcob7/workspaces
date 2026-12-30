@@ -8,7 +8,7 @@ use crate::runner::{AppError, Runner};
 use crate::tray::attention::{truncate, Attention, Event};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -190,14 +190,21 @@ pub fn asking(feed: &Feed) -> BTreeSet<String> {
 }
 
 /// The workspaces of the loop runs whose block the feed alerts on, read since or
-/// not; the listing's own alert for one would be a second. A quiet item never
-/// alerts, so it stands in for nothing.
-pub fn blocked_runs(feed: &Feed) -> BTreeSet<String> {
-    feed.items
-        .iter()
-        .filter(|item| !item.quiet && item.kind == "loop_blocked")
-        .map(|item| item.workspace.clone())
-        .collect()
+/// not; the listing's own alert for one would be a second. Each has when its
+/// newest item was made (ms since the epoch, None when unparseable), for the
+/// caller to tell that item from an earlier block's. A quiet item never alerts,
+/// so it stands in for nothing.
+pub fn blocked_runs(feed: &Feed) -> BTreeMap<String, Option<i64>> {
+    let mut runs = BTreeMap::new();
+    for item in &feed.items {
+        if item.quiet || item.kind != "loop_blocked" {
+            continue;
+        }
+        let made = crate::stats::time::parse_utc_ms(&item.created_at);
+        let newest = runs.entry(item.workspace.clone()).or_insert(made);
+        *newest = made.max(*newest);
+    }
+    runs
 }
 
 /// `text` without control characters, cut to TEXT_MAX.

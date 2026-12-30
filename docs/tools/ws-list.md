@@ -173,10 +173,11 @@ workspace and for a record that can't be read, which is a warning
 ([0039](../adrs/0039-ws-review-command.md)). The desktop app matches
 reviews to pull requests by its `pr.number` and `ref`.
 
-`loop_run` is `{"loop": <name>, "attention": …}` for a loop run's
+`loop_run` is `{"loop": <name>, "attention": …, "blocked_at": …}` for a loop run's
 workspace, else `null`, including for an unreadable run mark, which is a
 warning. `attention` is `"blocked"` or `"needs_attention"` while the run is
-waiting for a person, else `null`. It is computed on each call, from the
+waiting for a person, else `null`; `blocked_at` is when the run recorded
+`BLOCKED`, else `null`. `attention` is computed on each call, from the
 session's state and the run's recorded verdict, so it changes as soon as the
 agent records a verdict or carries on. An unreadable machine record counts
 as no verdict.

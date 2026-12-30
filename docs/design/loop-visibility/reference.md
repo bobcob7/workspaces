@@ -210,7 +210,7 @@ Each workspace (and each `ws machine children` workspace, which shares
 `listWorkspaceJSON`) gains, after `"review"`:
 
 ```json
-"loop_run": {"loop": "deps-bump", "attention": "blocked"}
+"loop_run": {"loop": "deps-bump", "attention": "blocked", "blocked_at": "2026-11-11T10:00:00Z"}
 ```
 
 - `null` for a workspace with no `state/<id>/loop.toml`, and for
@@ -224,6 +224,9 @@ Each workspace (and each `ws machine children` workspace, which shares
   `attention` is computed with verdict `""`.
 - Without `-a`, a hidden workspace whose `loop_run.attention` is not
   null is listed, and not counted in `hidden_count`.
+- `blocked_at` is the verdict's `RecordedAt` while `attention` is
+  `"blocked"`, else `null`. The app uses it to tell this block's Inbox item
+  from an earlier block's.
 - Text output: such a workspace's NAME column reads `<name> (blocked)`
   or `<name> (needs attention)` in place of `<name> (hidden)`.
 
@@ -233,6 +236,7 @@ Go:
 type listLoopRunJSON struct {
 	Loop      string  `json:"loop"`
 	Attention *string `json:"attention"`
+	BlockedAt *string `json:"blocked_at"`
 }
 // listWorkspaceJSON gains:
 	LoopRun *listLoopRunJSON `json:"loop_run"`
