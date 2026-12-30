@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -17,6 +18,9 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/daemon"
+	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/runner"
+	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
 // newDaemonTestApp is a test App whose config directory is a temporary one,
@@ -221,5 +225,47 @@ func TestEnvironmentsSummary(t *testing.T) {
 			},
 		}
 		assert.Equal(t, "environments: listening on 0.0.0.0:8883, enroll on 0.0.0.0:8884, api on 0.0.0.0:8885; 1 online, 1 offline, 1 pending", environmentsSummary(&env))
+	})
+}
+
+func TestApp_headlessFactory(t *testing.T) {
+	// hooksWritten opens the factory's session of a workspace made for
+	// environment and returns the hooks of the settings.json it wrote. The
+	// conversation is recorded as started with no turn in flight, so no claude
+	// is started.
+	hooksWritten := func(t *testing.T, environment string) map[string]any {
+		t.Helper()
+		e := newMockedApp()
+		e.app.paths = config.NewPaths(t.TempDir())
+		ws := workspace.Workspace{ID: "hl-1", Path: t.TempDir(), Environment: environment}
+		e.store.FindFunc = func(string) (workspace.Workspace, error) { return ws, nil }
+		files := runner.FilesFor(e.app.paths.State, ws.ID)
+		require.NoError(t, os.MkdirAll(files.Dir, 0o700))
+		require.NoError(t, files.WriteRun(&runner.Run{
+			Session: "rn-1", Kind: runner.KindClaudeHeadless,
+			Claude: &runner.ClaudeRun{Conversation: "11111111-2222-4333-8444-555555555555", Model: "haiku", Policy: "strict"},
+		}))
+		require.NoError(t, files.WriteStatus(&runner.Status{Session: "rn-1", ConversationStarted: true, State: "idle"}))
+		cfg := daemon.SupervisorConfig{StateDir: e.app.paths.State, ConfigDir: e.app.paths.Root, BaseEnv: []string{"ANTHROPIC_API_KEY=sk-ant-fake-key-0001"}}
+		log := slog.New(slog.NewJSONHandler(io.Discard, nil))
+		session, err := e.app.headlessFactory(&cfg, mail.NewFileStore(e.app.paths.State, nil), log)(t.Context(), ws.ID)
+		require.NoError(t, err)
+		require.NoError(t, session.Open(t.Context()))
+		t.Cleanup(func() { _ = session.Shutdown(context.Background()) })
+		data, err := os.ReadFile(filepath.Join(files.Dir, "settings.json"))
+		require.NoError(t, err)
+		var settings struct {
+			Hooks map[string]any `json:"hooks"`
+		}
+		require.NoError(t, json.Unmarshal(data, &settings))
+		return settings.Hooks
+	}
+	t.Run("the session's settings.json has the PermissionDenied hook", func(t *testing.T) {
+		t.Parallel()
+		assert.Contains(t, hooksWritten(t, ""), "PermissionDenied")
+	})
+	t.Run("a workspace made for another machine gets no hook", func(t *testing.T) {
+		t.Parallel()
+		assert.NotContains(t, hooksWritten(t, "laptop"), "PermissionDenied")
 	})
 }
