@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -137,7 +136,7 @@ func blockedItems(t *testing.T, env *testEnv, name string) []string {
 	var out []string
 	for _, item := range feed.Items {
 		if item.Type == "loop_blocked" && item.Loop == name {
-			assert.True(t, strings.Contains(item.Title, name), "title %q", item.Title)
+			assert.Contains(t, item.Title, name)
 			out = append(out, item.Body)
 		}
 	}
