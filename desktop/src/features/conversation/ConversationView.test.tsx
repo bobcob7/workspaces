@@ -259,7 +259,7 @@ describe("ConversationView messages and approvals", () => {
     to: { kind: "person", workspace: "", environment: "" },
     subject: "Edit a.go",
     body: "",
-    data: { tool: "Edit", input: "{\"file\":\"a.go\"}", request_id: "r1" },
+    data: { tool: "Edit", input: "{\"file\":\"a.go\"}", request_id: "r1" } as { tool: string; input: string; request_id: string; input_clipped?: boolean },
     options: [],
     decision: null,
     state: "delivered",
@@ -318,6 +318,31 @@ describe("ConversationView messages and approvals", () => {
     const api = renderRunner([], [approval]);
     await userEvent.click(await screen.findByRole("button", { name: "Deny" }));
     expect(api.mailReply).toHaveBeenCalledWith("m-9", "", false);
+  });
+
+  it("offers only Deny for an approval whose input was cut, and says so", async () => {
+    const api = renderRunner([], [{ ...approval, data: { ...approval.data, input_clipped: true } }]);
+    const card = await screen.findByRole("group", { name: "Approval requested" });
+    expect(card).toHaveTextContent("The input was cut, so this request can't be allowed.");
+    expect(card).toHaveTextContent("a.go");
+    expect(screen.queryByRole("button", { name: "Allow" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Deny" }));
+    expect(api.mailReply).toHaveBeenCalledWith("m-9", "", false);
+  });
+
+  it("says nothing about a cut for a whole input", async () => {
+    renderRunner([], [{ ...approval, data: { ...approval.data, input_clipped: false } }]);
+    const card = await screen.findByRole("group", { name: "Approval requested" });
+    expect(card).not.toHaveTextContent("was cut");
+    expect(screen.getByRole("button", { name: "Allow" })).toBeInTheDocument();
+  });
+
+  it("lets the keyboard scroll a long approval input, all of it shown", async () => {
+    const input = `${"x".repeat(64 * 1024)}END`;
+    renderRunner([], [{ ...approval, data: { ...approval.data, input } }]);
+    const box = await screen.findByRole("region", { name: "Tool input" });
+    expect(box).toHaveAttribute("tabindex", "0");
+    expect(box.textContent).toBe(input);
   });
 
   it("shows no card for an answered approval", async () => {

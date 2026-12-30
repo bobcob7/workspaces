@@ -221,6 +221,8 @@ const ApprovalCard = ({ message, workspaceId, environment }: ApprovalCardProps):
   const data = typeof message.data === "object" && message.data !== null ? (message.data as Record<string, unknown>) : {};
   const tool = typeof data.tool === "string" ? data.tool : message.subject;
   const input = typeof data.input === "string" ? data.input : "";
+  // Allowing runs the whole call, so a request that doesn't carry all of its input can only be denied.
+  const clipped = data.input_clipped === true;
   const decide = async (allow: boolean): Promise<void> => {
     setDeciding(true);
     try {
@@ -232,11 +234,18 @@ const ApprovalCard = ({ message, workspaceId, environment }: ApprovalCardProps):
   return (
     <div className={styles.approval} role="group" aria-label="Approval requested">
       <strong>{tool}</strong>
-      {input !== "" && <pre className={styles.approvalInput}>{input}</pre>}
+      {input !== "" && (
+        <pre className={styles.approvalInput} role="region" aria-label="Tool input" tabIndex={0}>
+          {input}
+        </pre>
+      )}
+      {clipped && <div className={styles.warning}>The input was cut, so this request can't be allowed.</div>}
       <div className={styles.approvalActions}>
-        <Button size="small" variant="contained" disabled={deciding} onClick={() => void decide(true)}>
-          Allow
-        </Button>
+        {!clipped && (
+          <Button size="small" variant="contained" disabled={deciding} onClick={() => void decide(true)}>
+            Allow
+          </Button>
+        )}
         <Button size="small" color="error" disabled={deciding} onClick={() => void decide(false)}>
           Deny
         </Button>

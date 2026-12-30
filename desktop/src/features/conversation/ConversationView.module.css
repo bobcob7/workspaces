@@ -309,6 +309,9 @@
 }
 
 .approvalInput {
+  flex: none;
+  max-height: 40vh;
+  overflow-y: auto;
   margin: 0;
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
