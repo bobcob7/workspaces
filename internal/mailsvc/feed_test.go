@@ -644,3 +644,59 @@ func BenchmarkServiceFeed(b *testing.B) {
 		require.NoError(b, err)
 	}
 }
+
+func TestServiceFeed_unreadableRecord(t *testing.T) {
+	// unreadable makes kid's session record unreadable from now on.
+	unreadable := func(t *testing.T, f *allowFixture) {
+		t.Helper()
+		tree, ok := f.svc.tree.(*fakeTree)
+		require.True(t, ok)
+		tree.unreadable = map[string]bool{"kid": true}
+	}
+	t.Run("a spent item still says the approval may have been sent", func(t *testing.T) {
+		f := newAllowFixture(t)
+		item := f.block(t, bash("ls", ""))
+		f.typer.err = errors.New("broken pipe")
+		_, err := f.allow(t, &item)
+		require.NoError(t, err)
+		f.at(t, 0)
+		unreadable(t, f)
+		f.spent(t, &item)
+		_, err = f.allow(t, &item)
+		require.ErrorContains(t, err, item.ID+" was approved already")
+		f.dismiss(t, &item)
+		got := f.item(t, item.ID).Blocked
+		assert.False(t, got.Allow)
+		assert.Equal(t, "maybe_sent", got.AllowRefused)
+		assert.Empty(t, got.Delivery)
+	})
+	t.Run("a pending approval still says where it has got to", func(t *testing.T) {
+		f := newAllowFixture(t)
+		item := f.block(t, bash("ls", ""))
+		f.typer.err = refusal{reason: "a dialog is open", retry: true}
+		_, err := f.allow(t, &item)
+		require.NoError(t, err)
+		unreadable(t, f)
+		got := f.item(t, item.ID).Blocked
+		assert.False(t, got.Allow)
+		assert.Empty(t, got.AllowRefused)
+		assert.Equal(t, "waiting", got.Delivery)
+		f.at(t, 0)
+		got = f.item(t, item.ID).Blocked
+		assert.False(t, got.Allow)
+		assert.Empty(t, got.AllowRefused)
+		assert.Equal(t, "held", got.Delivery)
+		assert.Equal(t, "a dialog is open", got.HeldReason)
+		_, err = f.allow(t, &item)
+		require.ErrorContains(t, err, item.ID+" can't be allowed from here (unreadable_record)")
+	})
+	t.Run("any other item is unreadable_record", func(t *testing.T) {
+		f := newAllowFixture(t)
+		item := f.block(t, bash("ls", ""))
+		unreadable(t, f)
+		got := f.item(t, item.ID).Blocked
+		assert.False(t, got.Allow)
+		assert.Equal(t, "unreadable_record", got.AllowRefused)
+		assert.Empty(t, got.Delivery)
+	})
+}

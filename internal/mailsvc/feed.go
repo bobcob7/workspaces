@@ -439,9 +439,17 @@ func (f *found) fillBlocked(b *mailapi.FeedBlocked) {
 	if f.askedAnswer != nil {
 		b.Answer = f.askedAnswer.Body
 	}
-	if refused := untypable(&f.info); refused != "" {
+	refused := untypable(&f.info)
+	switch {
+	case refused == refusedNoTerminal:
 		b.Allow, b.AllowRefused = false, refused
 		return
+	case refused == "":
+	case f.pending != nil:
+		// The record may read again, and the approval be typed then.
+		b.Allow = false
+	default:
+		b.Allow, b.AllowRefused = false, refused
 	}
 	if f.pending == nil {
 		if isSpent(f.entry) {

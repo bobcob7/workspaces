@@ -156,8 +156,10 @@ func (s *Service) Allow(ctx context.Context, c Identity, r mailapi.AllowRequest)
 		return mailapi.Sent{}, err
 	}
 	info, _ := tree.Describe(e.From.Workspace)
-	if refused := untypable(&info); refused != "" {
-		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "%s can't be allowed from here (%s): send the agent a message instead", e.ID, refused)
+	refused := untypable(&info)
+	refusal := mailapi.Errorf(mailapi.CodeUsage, "%s can't be allowed from here (%s): send the agent a message instead", e.ID, refused)
+	if refused == refusedNoTerminal {
+		return mailapi.Sent{}, refusal
 	}
 	defer s.lockRoot(root)()
 	if e, err = s.entryByID(ctx, root, e.ID); err != nil {
@@ -169,6 +171,10 @@ func (s *Service) Allow(ctx context.Context, c Identity, r mailapi.AllowRequest)
 		return mailapi.Sent{}, err
 	}
 	_, pending := s.changes.approvalOf(root, e.ID)
+	// An unreadable record leaves a spent item to say so, as the feed does.
+	if refused != "" && (pending || !isSpent(&e)) {
+		return mailapi.Sent{}, refusal
+	}
 	data, err := allowable(&e, pending)
 	if err != nil {
 		return mailapi.Sent{}, err
